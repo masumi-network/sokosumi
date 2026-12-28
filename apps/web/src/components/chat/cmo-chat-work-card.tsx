@@ -484,7 +484,7 @@ function CmoWorkWordsCard({
         )}
         <span
           className="text-muted-foreground text-xs font-medium"
-          role={work.state === "making" ? "status" : undefined}
+          role="status"
         >
           {statusText}
         </span>

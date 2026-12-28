@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { requireTaskWriteAccess } from "@/helpers/access-control";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
@@ -17,13 +17,7 @@ import { requireOwnerUserContext } from "@/middleware/auth";
 import { taskSchema } from "@/schemas/task.schema";
 import { archiveTaskRecord } from "@/services/task-domain-archive";
 import { buildTaskIncludeForViewer } from "@/types/task";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../params";
 
 const route = createRoute({
   method: "delete",
@@ -32,7 +26,7 @@ const route = createRoute({
     "Archive task. The owner, or any member of the task's organization for a public task, may archive it, including a parked task awaiting vendor workspace grant approval. A public task without an owner needs an organization owner or admin. A Task created by a Task Schedule archives like any other Task.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(taskSchema, "Archive task"),

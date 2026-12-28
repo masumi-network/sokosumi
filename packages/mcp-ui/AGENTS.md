@@ -38,6 +38,13 @@ The MCP Apps views for Sokosumi's MCP server ([ADR 0083](../../docs/adr/0083-mcp
 - `SchemaForm` labels a field the agent named only by its key (`name` equal to `id`, such as `mediaType`) in words (`Media type`).
 - Task views share `src/views/task.tsx`: the assignee, initials, status words (`task.status.*`) and the Task's Web URL.
 
+## CMO.xyz's views (`src/cmo/`, `src/views/cmo-<name>/`)
+
+- A `cmo-<name>` view is CMO.xyz's, for its own MCP server (ADR 0083's 2026-12-17 amendment). The build puts it in `CMO_MCP_UI` under `ui://cmo/<name>.<hash8>.html`; `MCP_UI` holds only Sokosumi's. Core's `apps/core/src/lib/cmo-mcp/views.ts` serves them, and each needs its show tool in `cmo-mcp/server.ts`.
+- `mountCmoView` (`src/cmo/shell.tsx`) is `mountView` in CMO's look: `cmo.css` over CMO's tokens (`src/cmo/tokens.css`, copied from `apps/cmo/src/app/globals.css`; `tokens.test.ts` fails on drift), Inter plus Dela Gothic One for the one headline (`src/cmo/font.ts`), and CMO's own error, empty and person states. Both brands share `BrandedShell`.
+- Follow `apps/cmo/design-system.md` and `apps/cmo/DESIGN.md`: `CmoButton` stands on the Iris shadow (`cmo-button`) and the one that answers the view is `primary`; a 1px `border-line` on every box; Iris, green and yellow only as fills; network tiles on `bg-net-*` under a black mark; "strategy", never "plan", for the month.
+- Nothing names Sokosumi: words come from `messages/cmo.en.json` through `ct()`, and links open only under `_meta.cmo.webBaseUrl` (app.cmo.xyz). Never import `shell/text.ts`'s `t` or `Shell.tsx` into a CMO view; the build test fails when the HTML contains "sokosumi".
+
 ## Rules
 
 - No `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `dangerouslySetInnerHTML`. Biome fails on them here (`biome-plugins/no-raw-html.grit`). Record text renders as React text.
@@ -47,4 +54,4 @@ The MCP Apps views for Sokosumi's MCP server ([ADR 0083](../../docs/adr/0083-mcp
 
 ## Harness
 
-`pnpm --filter @sokosumi/mcp-ui harness` serves the host harness at `http://localhost:5173/?view=tasks-board&fixture=default&theme=dark`; `pnpm --filter @sokosumi/mcp-ui screenshots` writes Playwright screenshots, light and dark, 320/402/768px and a theme switch, into `screenshots/`. Both read `dist/`, so build first. Fixtures live in `harness/fixtures.ts`; add one per state a view has. A fixture's `host` sets host context such as `displayMode`; the `default` and `fullscreen` fixtures, and any with `allWidths`, are shot at every width. `calls` answers the view's `tools/call` by tool name (a result, `"pending"` or `"fail"`; `false` offers no `serverTools`), and `play` fills fields and clicks buttons before the shot, for states such as confirm and submitting. Set `PLAYWRIGHT_CHANNEL=chrome` when Playwright's own browser is not downloaded.
+`pnpm --filter @sokosumi/mcp-ui harness` serves the host harness at `http://localhost:5173/?view=tasks-board&fixture=default&theme=dark`; `pnpm --filter @sokosumi/mcp-ui screenshots` writes Playwright screenshots, light and dark, 320/402/768px and a theme switch, into `screenshots/`. Use Playwright's own Chromium (`pnpm exec playwright install chromium`): the system Chrome (159, December 2026) shoots the sandboxed iframe at half scale, so only the view's top-left quarter shows. Both read `dist/`, so build first. Fixtures live in `harness/fixtures.ts`; add one per state a view has. A fixture's `host` sets host context such as `displayMode`; the `default` and `fullscreen` fixtures, and any with `allWidths`, are shot at every width. `calls` answers the view's `tools/call` by tool name (a result, `"pending"` or `"fail"`; `false` offers no `serverTools`), and `play` fills fields and clicks buttons before the shot, for states such as confirm and submitting. Set `PLAYWRIGHT_CHANNEL=chrome` only when Playwright's own browser cannot be downloaded, and expect that cropping.

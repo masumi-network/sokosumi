@@ -23,8 +23,8 @@ describe("sentenceStarts", () => {
         { text: "search!", start: 1.6 },
       ]),
     ).toEqual([
-      { start: 0.1, text: "New in Sokosumi." },
-      { start: 1.2, text: "Contacts search!" },
+      { start: 0.1, end: 0.45, text: "New in Sokosumi." },
+      { start: 1.2, end: 1.6, text: "Contacts search!" },
     ]);
   });
 
@@ -34,8 +34,8 @@ describe("sentenceStarts", () => {
       start: index / 10,
     }));
     expect(sentenceStarts(timings)).toEqual([
-      { start: 0, text: "Hi." },
-      { start: 0.4, text: "Go" },
+      { start: 0, end: 0.2, text: "Hi." },
+      { start: 0.4, end: 0.5, text: "Go" },
     ]);
   });
 });
@@ -68,8 +68,8 @@ describe("speakVoiceover", () => {
     const spoken = await speakVoiceover({ text: "Hi. Go" });
     expect(spoken.durationSeconds).toBe(1.25);
     expect(spoken.sentences).toEqual([
-      { start: 0.2, text: "Hi." },
-      { start: 0.8, text: "Go" },
+      { start: 0.2, end: 0.5, text: "Hi." },
+      { start: 0.8, end: 1.25, text: "Go" },
     ]);
   });
 
@@ -117,9 +117,9 @@ describe("speakVoiceover", () => {
     const spoken = await speakVoiceover({ text: "Hi there. Second! Is it?" });
     expect(spoken.durationSeconds).toBe(3.36);
     expect(spoken.sentences).toEqual([
-      { start: 0, text: "Hi there." },
-      { start: 0.96, text: "Second!" },
-      { start: 2.4, text: "Is it?" },
+      { start: 0, end: 0.76, text: "Hi there." },
+      { start: 0.96, end: 2.2, text: "Second!" },
+      { start: 2.4, end: 3.36, text: "Is it?" },
     ]);
   });
 

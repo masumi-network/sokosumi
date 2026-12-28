@@ -11,7 +11,7 @@
   import Vision
 
   extension NativeWindowTests {
-    /// Row 04a: the history gap row follows web's `TranscriptBoundaryRow`.
+    /// The history gap row follows web's `TranscriptBoundaryRow`.
     @MainActor struct HistoryGapRowTests {
       /// Reading toward the gap fills it without a tap, and the rows already on screen stay where they are.
       @Test func aGapRowLoadsItselfOnceItScrollsIntoViewAndKeepsTheReadingPosition() async throws {

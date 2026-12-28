@@ -10,13 +10,16 @@ import {
   liveMonthGeneration,
   monthGivenUp,
   monthStatus,
+  onlyLaterPostsLeft,
   planningLine,
   productionShare,
   productionSteps,
+  readyThroughLabel,
   retryWhen,
   stoppedNote,
   withoutPictureLine,
 } from "./production";
+import { todayLine } from "./today";
 
 const production = {
   state: "running" as const,
@@ -129,8 +132,8 @@ describe("liveMonthGeneration", () => {
       strategy: {
         ...cmoStrategy,
         channels: [
-          { channel: "x", cadence: "6 a day" },
-          { channel: "linkedin", cadence: "1 a day" },
+          { channel: "x", cadence: "4 a day" },
+          { channel: "linkedin", cadence: "4 a week" },
         ],
         monthWriter: { state: "examples", attempts: 0 },
       },
@@ -148,8 +151,37 @@ describe("liveMonthGeneration", () => {
       percent: null,
       hasVisuals: true,
     });
-    expect(live?.countLabel).toBe("At least 196 posts");
+    expect(live?.countLabel).toBe("At least 128 posts");
     expect(live?.detail).not.toMatch(/\b6 posts\b/);
+  });
+
+  it("says when he tries again while planning waits between tries", () => {
+    const overview = cmoOverview({
+      ...approved,
+      timeZone: "UTC",
+      strategy: {
+        ...cmoStrategy,
+        monthWriter: { state: "writing", attempts: 3, stalled: 3 },
+      },
+      production: {
+        ...production,
+        state: "planning",
+        retryAt: "2026-12-18T22:34:00.000Z",
+      },
+    });
+    const live = liveMonthGeneration(
+      overview,
+      new Date("2026-12-18T19:40:00Z"),
+    );
+    expect(live).toMatchObject({
+      stage: "planning",
+      title: "Planning is taking longer",
+      countLabel: "tries again at 22:34",
+      percent: null,
+    });
+    expect(live?.detail).toBe(
+      "He couldn't plan every post yet. He tries the rest again at 22:34. You can close this tab; we'll email you as soon as all your posts are ready.",
+    );
   });
 
   it("keeps showing active production for the approved strategy even when a newer unapproved draft exists", () => {
@@ -160,8 +192,8 @@ describe("liveMonthGeneration", () => {
       approvedStrategy: {
         ...cmoStrategy,
         channels: [
-          { channel: "x", cadence: "6 a day" },
-          { channel: "linkedin", cadence: "1 a day" },
+          { channel: "x", cadence: "4 a day" },
+          { channel: "linkedin", cadence: "4 a week" },
         ],
         monthWriter: { state: "examples", attempts: 0 },
       },
@@ -174,8 +206,43 @@ describe("liveMonthGeneration", () => {
     });
     expect(liveMonthGeneration(overview)).toMatchObject({
       stage: "planning",
-      countLabel: "At least 196 posts",
+      countLabel: "At least 128 posts",
     });
+  });
+
+  it("goes quiet once today and tomorrow are ready and only later posts are left", () => {
+    const now = new Date("2026-12-20T16:00:00Z");
+    const later = (unreadyFrom: string | null) =>
+      cmoOverview({
+        ...approved,
+        production: {
+          ...production,
+          state: "running",
+          total: 54,
+          written: 54,
+          pictured: 32,
+          needPictures: 43,
+          ready: 43,
+          unreadyFrom,
+        },
+      });
+    // NMKR, 2026-12-20: everything through the 23rd ready, videos for the 24th on.
+    const quiet = later("2026-12-24");
+    expect(onlyLaterPostsLeft(quiet, now)).toBe(true);
+    expect(liveMonthGeneration(quiet, now)).toBeNull();
+    expect(readyThroughLabel(quiet)).toBe("23 Dec");
+    expect(todayLine(quiet, 0, now)).toBe(
+      "Everything through 23 Dec is ready. I'm making the rest.",
+    );
+
+    // Tomorrow's post still waits: the strip stays.
+    const tomorrow = later("2026-12-21");
+    expect(onlyLaterPostsLeft(tomorrow, now)).toBe(false);
+    expect(liveMonthGeneration(tomorrow, now)).toMatchObject({
+      stage: "media",
+      title: "Making visuals and videos",
+    });
+    expect(onlyLaterPostsLeft(later(null), now)).toBe(false);
   });
 
   it("reports writing, visuals, and scheduling stages using Core's active production cohort", () => {
@@ -381,6 +448,19 @@ describe("monthStatus", () => {
     });
   });
 
+  it("says when the month runs again against the caller's clock", () => {
+    const retryAt = "2026-11-11T14:00:00Z";
+    const stuck = at({ state: "stuck", writerFailed: true, retryAt });
+    expect(monthStatus(stuck, new Date("2026-11-11T08:00:00Z"))).toMatchObject({
+      countLabel: "tries again at 14:00",
+      detail: expect.stringMatching(/tries again at 14:00\.$/),
+    });
+    expect(monthStatus(stuck, new Date("2026-11-10T20:00:00Z"))).toMatchObject({
+      countLabel: "tries again tomorrow at 14:00",
+      detail: expect.stringMatching(/tries again tomorrow at 14:00\.$/),
+    });
+  });
+
   it("says a run that made nothing new is tried again", () => {
     expect(monthStatus(at({ state: "stuck", retryAt: soon }))).toMatchObject({
       stage: "paused",
@@ -425,6 +505,18 @@ describe("monthStatus", () => {
       countLabel: "trying every ten minutes",
       detail:
         "He couldn't resume your month yet. He keeps trying every ten minutes.",
+    });
+  });
+
+  it("says a month the owner paused waits for him, and never that it is being made", () => {
+    const paused = at({ state: "paused", ready: 12, total: 40, written: 20 });
+    expect(liveMonthGeneration(paused)).toBeNull();
+    expect(monthStatus(paused)).toMatchObject({
+      stage: "paused",
+      title: "Month paused",
+      countLabel: "until you say go on",
+      detail:
+        "You asked him to pause. He makes no new posts until you tell him to go on. Scheduled posts still go out.",
     });
   });
 

@@ -1,11 +1,13 @@
 import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import { useQueryState } from "nuqs";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
@@ -13,8 +15,12 @@ import { WorkspaceCalendar } from "./workspace-calendar";
 
 const {
   isMobileMock,
+  localeMock,
   urlUpdates,
+  urlOptions,
   refreshMock,
+  pushMock,
+  pendingPathnameMock,
   patchConnectionMock,
   postEventMock,
   deleteEventMock,
@@ -22,8 +28,12 @@ const {
   openTaskMock,
 } = vi.hoisted(() => ({
   isMobileMock: vi.fn(() => false),
+  localeMock: vi.fn(() => "en-US"),
   urlUpdates: [] as URLSearchParams[],
+  urlOptions: [] as { shallow?: boolean }[],
   refreshMock: vi.fn(),
+  pushMock: vi.fn(),
+  pendingPathnameMock: vi.fn((): string | null => null),
   patchConnectionMock: vi.fn(),
   postEventMock: vi.fn(),
   deleteEventMock: vi.fn(),
@@ -33,9 +43,11 @@ const {
 
 vi.mock("next-intl", async () => {
   const { createTestFormatter } = await import("@/test/intl-formatter");
-  const formatter = createTestFormatter({ locale: "en-US" });
+  const formatters = new Map(
+    ["en-US", "de"].map((locale) => [locale, createTestFormatter({ locale })]),
+  );
   return {
-    useFormatter: () => formatter,
+    useFormatter: () => formatters.get(localeMock())!,
     useLocale: () => "en",
     useNow: () => new Date(),
     useTranslations: () =>
@@ -47,7 +59,10 @@ vi.mock("next-intl", async () => {
   };
 });
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
+  useRouter: () => ({ push: pushMock, refresh: refreshMock }),
+}));
+vi.mock("@/components/navigation-progress.client", () => ({
+  usePendingPathname: pendingPathnameMock,
 }));
 vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => isMobileMock(),
@@ -245,19 +260,31 @@ const ITEMS: WorkspaceCalendarEntry[] = [
   },
 ];
 
+/** Sets `entry` from inside the page, as a Search link does on an open Calendar. */
+let linkToEntry: (entry: string) => void = () => {};
+function LinkFromSearch() {
+  const [, setEntry] = useQueryState("entry");
+  linkToEntry = (entry) => void setEntry(entry);
+  return null;
+}
+
 function renderCalendar(
   search = "",
   props: Partial<React.ComponentProps<typeof WorkspaceCalendar>> = {},
 ) {
   urlUpdates.length = 0;
+  urlOptions.length = 0;
   return render(
     <NuqsTestingAdapter
-      onUrlUpdate={({ searchParams }) => urlUpdates.push(searchParams)}
+      onUrlUpdate={({ searchParams, options }) => {
+        urlUpdates.push(searchParams);
+        urlOptions.push(options);
+      }}
       searchParams={search}
     >
       <CalendarSidebarSlot />
+      <LinkFromSearch />
       <WorkspaceCalendar
-        activeOrganizationId="org"
         canViewAs
         connections={[
           {
@@ -268,17 +295,16 @@ function renderCalendar(
             hiddenEventCount: 0,
             status: "CONNECTED",
             connectedAt: null,
+            sync: null,
           },
         ]}
         currentUserId={PATRICK.id}
         initialDate="2026-12-01"
         items={ITEMS}
         latestDate="2027-02-28"
-        loadedView="week"
         newsletterEnabled
         people={[PATRICK, ALBINA]}
         renderedTimezone="UTC"
-        sources={[]}
         todayKey="2026-11-30"
         workspaceId="ws"
         {...props}
@@ -291,6 +317,7 @@ describe("WorkspaceCalendar", () => {
   beforeEach(() => {
     document.cookie = "sokosumi.calendar=; path=/; max-age=0";
     isMobileMock.mockReturnValue(false);
+    localeMock.mockReturnValue("en-US");
     vi.stubGlobal("Intl", Intl);
   });
 
@@ -393,12 +420,56 @@ describe("WorkspaceCalendar", () => {
     await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("day"));
   });
 
+  it("opens and focuses the search on Cmd+F or Ctrl+F, and leaves the browser's find alone otherwise", async () => {
+    renderCalendar("?view=week&timezone=UTC");
+    expect(
+      fireEvent.keyDown(document, { key: "f", altKey: true, metaKey: true }),
+    ).toBe(true);
+    const field = screen.getByRole("searchbox", { name: "toolbar.search" });
+    expect(field).not.toHaveFocus();
+
+    expect(fireEvent.keyDown(document, { key: "f", ctrlKey: true })).toBe(
+      false,
+    );
+    await waitFor(() => expect(field).toHaveFocus());
+
+    fireEvent.change(field, { target: { value: "standup" } });
+    field.blur();
+    expect(fireEvent.keyDown(document, { key: "f", metaKey: true })).toBe(
+      false,
+    );
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  it("filters an embed by the host page's search and draws no second one", () => {
+    const url = "?view=week&timezone=UTC&date=2026-12-02";
+    const entries = () => screen.queryAllByTestId("calendar-away").length;
+    const own = renderCalendar(url, { preset: "leave" });
+    expect(
+      screen.getByRole("button", { name: "toolbar.search" }),
+    ).toBeInTheDocument();
+    own.unmount();
+
+    const matching = renderCalendar(url, {
+      preset: "leave",
+      pageQuery: "albina",
+    });
+    expect(
+      screen.queryByRole("button", { name: "toolbar.search" }),
+    ).not.toBeInTheDocument();
+    expect(entries()).toBeGreaterThan(0);
+    matching.unmount();
+
+    renderCalendar(url, { preset: "leave", pageQuery: "nobody" });
+    expect(entries()).toBe(0);
+  });
+
   it("draws one column in Day view", () => {
     const { container } = renderCalendar(
       "?view=day&timezone=UTC&date=2026-12-01",
     );
     expect(container.querySelectorAll("[data-grid]")).toHaveLength(1);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
       "Tuesday",
     );
   });
@@ -438,10 +509,11 @@ describe("WorkspaceCalendar", () => {
     // 24 hours of 44px, then at most the padding class (pb-2 = 8px).
     expect(grid).toHaveClass("pb-2");
     expect(week.querySelector("[data-grid]")).toHaveStyle({ height: "1056px" });
-    // The phone's calendar stops above the floating tab bar, not behind it.
-    expect(screen.getByTestId("workspace-calendar").className).toContain(
-      "env(safe-area-inset-bottom)",
-    );
+    // The phone's calendar stops above the floating tab bar, not behind it: it
+    // fills only what the app shell leaves, and the shell reserves the bar.
+    const calendar = screen.getByTestId("workspace-calendar");
+    expect(calendar).toHaveClass("flex-1", "basis-0");
+    expect(calendar.className).not.toContain("100dvh");
   });
 
   it("scrolls the 24-hour grid with no Earlier or Later buttons", () => {
@@ -469,6 +541,102 @@ describe("WorkspaceCalendar", () => {
     expect(screen.queryByTestId("calendar-detail")).toBeNull();
     fireEvent.keyDown(document, { key: "?" });
     expect(screen.getByTestId("calendar-keys")).toBeInTheDocument();
+  });
+
+  it("opens a linked entry's details on arrival and drops the link on close", async () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    const detail = screen.getByTestId("calendar-detail");
+    expect(detail).toHaveTextContent("Board call");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
+    await waitFor(() => expect(urlUpdates.at(-1)?.has("entry")).toBe(false));
+  });
+
+  it("opens a linked entry's details when the Calendar is already open", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
+    act(() => linkToEntry("meeting:c0:e2"));
+    expect(await screen.findByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("lets a link replace details the person opened on the same day", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
+      prefs: prefs(["tasks"]),
+    });
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.dataset.kind === "RUN")!,
+    );
+    expect(screen.getByTestId("calendar-detail")).toHaveTextContent(
+      "Competitor report",
+    );
+    act(() => linkToEntry("meeting:c0:e2"));
+    expect(await screen.findByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("opens a linked entry from a calendar switched off in the sidebar", () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&hideCal=${CONNECTION}&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    expect(
+      screen
+        .queryAllByTestId("calendar-entry")
+        .some((entry) => entry.textContent?.includes("Board call")),
+    ).toBe(false);
+    expect(screen.getByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("moves focus into a linked entry's details on arrival", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    act(() => linkToEntry("meeting:c0:e2"));
+    const detail = await screen.findByTestId("calendar-detail");
+    await waitFor(() =>
+      expect(detail.contains(document.activeElement)).toBe(true),
+    );
+  });
+
+  it("returns focus to the linked block when its details close", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    act(() => linkToEntry("meeting:c0:e2"));
+    const detail = await screen.findByTestId("calendar-detail");
+    await waitFor(() =>
+      expect(detail.contains(document.activeElement)).toBe(true),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByTestId("calendar-detail")).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-entry-id="meeting:c0:e2"]'),
+      ),
+    );
+  });
+
+  it("returns focus to the heading when the linked block is not shown", async () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&hideCal=${CONNECTION}&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    fireEvent.keyDown(screen.getByTestId("calendar-detail"), {
+      key: "Escape",
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("calendar-detail")).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector("[data-calendar-heading]"),
+      ),
+    );
   });
 
   describe("follow up", () => {
@@ -668,12 +836,264 @@ describe("WorkspaceCalendar", () => {
     );
   });
 
+  it("shows a new user the how-to-add empty state, not the filter one", () => {
+    renderCalendar("?view=week&timezone=UTC", { items: [] });
+    expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+    expect(screen.queryByText("empty.filtered")).toBeNull();
+  });
+
+  // Exact text: Node's Intl pads the dash with thin spaces and browsers may
+  // not, so anything but plain spaces would break hydration.
+  const heading = () => screen.getByRole("heading", { level: 2 }).textContent;
+
+  it.each([
+    ["en-US", "2026-12-16", "Dec 14 – 20 2026"],
+    ["en-US", "2026-12-02", "Nov 30 – Dec 6 2026"],
+    ["en-US", "2026-12-30", "Dec 28, 2026 – Jan 3, 2027"],
+    ["de", "2026-12-16", "14.–20. Dez. 2026"],
+  ])("heads the %s week of %s the locale's way", (locale, date, expected) => {
+    localeMock.mockReturnValue(locale);
+    renderCalendar(`?view=week&timezone=UTC&date=${date}`);
+    expect(heading()).toBe(expected);
+  });
+
+  describe("the picked day", () => {
+    const marked = () =>
+      Array.from(
+        document.querySelectorAll('[data-head] button[aria-pressed="true"]'),
+      ).map((node) => node.textContent);
+    const miniDay = (name: string) =>
+      screen.getAllByRole("button", { name })[0]!;
+
+    it("is marked in the week and follows a mini-calendar pick", async () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+      expect(marked()).toEqual(["1"]);
+      fireEvent.click(miniDay("3"));
+      await waitFor(() => expect(marked()).toEqual(["3"]));
+    });
+
+    it("is not marked again in Day view, which shows only that day", () => {
+      renderCalendar("?view=day&timezone=UTC&date=2026-12-01");
+      expect(marked()).toEqual([]);
+      expect(document.querySelector("[data-head] button[aria-pressed]")).toBe(
+        null,
+      );
+    });
+
+    it("keeps today's fill when today is the picked day", () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-11-30");
+      const today = document.querySelector<HTMLElement>(
+        '[data-head] button[aria-pressed="true"]',
+      )!;
+      expect(today).toHaveTextContent("30");
+      expect(today).toHaveClass("bg-primary", "ring-foreground");
+      // The hover tint would turn today's light text unreadable.
+      expect(today).not.toHaveClass("hover:bg-quinary");
+    });
+
+    it("tints a picked day that is not today on hover and keeps its ring", () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+      expect(
+        document.querySelector<HTMLElement>(
+          '[data-head] button[aria-pressed="true"]',
+        ),
+      ).toHaveClass("hover:bg-quinary", "ring-foreground");
+    });
+
+    it("dims the grid and holds back the empty message while the week loads", async () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
+        items: [],
+      });
+      const root = screen.getByTestId("workspace-calendar");
+      // The test adapter settles a URL update at once, so watch for the busy flash.
+      const busyFrames: boolean[] = [];
+      const watch = new MutationObserver(() => {
+        if (root.querySelector('[aria-busy="true"]'))
+          busyFrames.push(!!screen.queryByText("empty.nothingComing"));
+      });
+      watch.observe(root, {
+        attributes: true,
+        attributeFilter: ["aria-busy"],
+        subtree: true,
+      });
+      expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+      fireEvent.click(miniDay("10"));
+      await waitFor(() => expect(marked()).toEqual(["10"]));
+      await waitFor(() =>
+        expect(root.querySelector('[aria-busy="true"]')).toBeNull(),
+      );
+      watch.disconnect();
+      expect(busyFrames.length).toBeGreaterThan(0);
+      expect(busyFrames.every((empty) => !empty)).toBe(true);
+      expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+    });
+
+    it("picks a day inside the loaded week without asking the server or dimming", async () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
+        items: [],
+      });
+      const root = screen.getByTestId("workspace-calendar");
+      let dimmed = false;
+      const watch = new MutationObserver(() => {
+        if (root.querySelector('[aria-busy="true"]')) dimmed = true;
+      });
+      watch.observe(root, {
+        attributes: true,
+        attributeFilter: ["aria-busy"],
+        subtree: true,
+      });
+      fireEvent.click(miniDay("3"));
+      await waitFor(() => expect(marked()).toEqual(["3"]));
+      watch.disconnect();
+      expect(urlUpdates.at(-1)?.get("date")).toBe("2026-12-03");
+      // shallow: the URL changes, the server page is not read again.
+      expect(urlOptions.at(-1)?.shallow).toBe(true);
+      expect(dimmed).toBe(false);
+    });
+
+    it("loads the server range when the picked day is in another week", async () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+      fireEvent.click(miniDay("10"));
+      await waitFor(() => expect(marked()).toEqual(["10"]));
+      expect(urlOptions.at(-1)?.shallow).toBe(false);
+    });
+
+    // [view, phone, date shown, day picked, whether it stays in the loaded range]
+    it.each([
+      ["day", false, "2026-12-01", "2", false],
+      ["month", false, "2026-12-01", "10", true],
+      ["month", false, "2026-12-01", "31", true],
+      ["week", false, "2026-12-01", "3", true],
+      ["week", false, "2026-12-01", "10", false],
+    ] as const)(
+      "%s view (phone %s) on %s: picking day %s inside the range is shallow: %s",
+      async (view, phone, date, pick, shallow) => {
+        isMobileMock.mockReturnValue(phone);
+        renderCalendar(`?view=${view}&timezone=UTC&date=${date}`);
+        fireEvent.click(miniDay(pick));
+        await waitFor(() => expect(urlUpdates.length).toBeGreaterThan(0));
+        expect(urlOptions.at(-1)?.shallow).toBe(shallow);
+        isMobileMock.mockReturnValue(false);
+      },
+    );
+
+    it("reads the server again when a phone's 3-day week steps inside the same week", async () => {
+      isMobileMock.mockReturnValue(true);
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+      // Dec 4 is in the loaded week, but Dec 4 to 6 is not all of it on a phone.
+      fireEvent.wheel(screen.getByTestId("calendar-week"), {
+        deltaX: 200,
+        deltaY: 4,
+      });
+      await waitFor(() =>
+        expect(urlUpdates.at(-1)?.get("date")).toBe("2026-12-04"),
+      );
+      expect(urlOptions.at(-1)?.shallow).toBe(false);
+    });
+
+    it("does not dim the grid when the date shown is picked again", () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
+        items: [],
+      });
+      fireEvent.click(miniDay("1"));
+      expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+      expect(
+        screen.getByTestId("workspace-calendar").querySelector("[aria-busy]"),
+      ).toHaveAttribute("aria-busy", "false");
+    });
+  });
+
+  it("shows both years of a phone's range across New Year", () => {
+    isMobileMock.mockReturnValue(true);
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-30");
+    expect(heading()).toBe("Dec 30, 2026 – Jan 1, 2027");
+    // Wraps, so the phone's narrow row cannot cut the end year off.
+    expect(screen.getByRole("heading", { level: 2 })).toHaveClass(
+      "max-md:whitespace-normal",
+    );
+  });
+
+  it("opens a fresh sheet when a phone's tap lands while one is closing", async () => {
+    isMobileMock.mockReturnValue(true);
+    // jsdom runs no CSS: name an animation per state, so a closing sheet stays
+    // mounted until its `animationend`, as in a browser.
+    const computed = window.getComputedStyle.bind(window);
+    const styles = vi
+      .spyOn(window, "getComputedStyle")
+      .mockImplementation((node, pseudo) => {
+        const style = computed(node, pseudo);
+        return new Proxy(style, {
+          // Radix keeps the style object, so read the state on each access.
+          get: (target, key) => {
+            const state = node.getAttribute("data-state");
+            return key === "animationName" && state
+              ? `sheet-${state}`
+              : Reflect.get(target, key);
+          },
+        });
+      });
+    const part = (name: string) =>
+      document.querySelector(`[data-slot="sheet-${name}"]`);
+    // Radix listens for outside presses one tick after a sheet opens.
+    const tick = () => act(() => new Promise((resolve) => setTimeout(resolve)));
+    renderCalendar("?view=week&timezone=UTC");
+    const [newEvent] = screen.getAllByRole("button", {
+      name: "toolbar.newEvent",
+    });
+    fireEvent.click(newEvent!);
+    await tick();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    // The overlay's shorter animation ends first; the content is still leaving.
+    const ended = new Event("animationend", { bubbles: true });
+    Object.defineProperty(ended, "animationName", { value: "sheet-closed" });
+    fireEvent(part("overlay")!, ended);
+    expect(part("overlay")).toBeNull();
+    expect(part("content")).toHaveAttribute("data-state", "closed");
+
+    // A finger tap; jsdom has no PointerEvent, so `pointerType` is set by hand.
+    const down = new MouseEvent("pointerdown", { bubbles: true, button: 0 });
+    Object.defineProperty(down, "pointerType", { value: "touch" });
+    fireEvent(newEvent!, down);
+    fireEvent.click(newEvent!);
+
+    // Still open, and the scrim is under the sheet, not over it.
+    expect(part("content")).toHaveAttribute("data-state", "open");
+    expect(part("overlay")!.compareDocumentPosition(part("content")!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    styles.mockRestore();
+  });
+
   it("says when the browser is offline", () => {
     const online = vi.spyOn(window.navigator, "onLine", "get");
     online.mockReturnValue(false);
     renderCalendar("?view=week&timezone=UTC");
     expect(screen.getByText("offline")).toBeInTheDocument();
     online.mockRestore();
+  });
+
+  it("says while meetings load, and names whose calendar could not be read", () => {
+    const calendar = (name: string) => ({
+      connectionId: `connection-${name}`,
+      provider: "googlecalendar" as const,
+      person: { id: name, name, image: null },
+    });
+    const { unmount } = renderCalendar("?view=week&timezone=UTC", {
+      missingCalendars: { loading: [calendar("Ada")], unreadable: [] },
+    });
+    expect(screen.getByTestId("calendar-missing-meetings")).toHaveTextContent(
+      "meetingsLoading",
+    );
+    unmount();
+    renderCalendar("?view=week&timezone=UTC", {
+      missingCalendars: {
+        loading: [calendar("Ada")],
+        unreadable: [calendar("Albina"), calendar("Patrick")],
+      },
+    });
+    expect(screen.getByTestId("calendar-missing-meetings")).toHaveTextContent(
+      'meetingsUnreadable {"names":"Albina and Patrick"}',
+    );
   });
 
   it("cancels a drag on Escape and writes nothing", () => {
@@ -690,7 +1110,7 @@ describe("WorkspaceCalendar", () => {
   });
 
   it("opens the event form on C, fills it from a sentence and writes the event", async () => {
-    postEventMock.mockResolvedValue({
+    postEventMock.mockReset().mockResolvedValue({
       data: { data: { eventId: "e9", link: null } },
     });
     renderCalendar("?view=week&timezone=UTC");
@@ -722,7 +1142,64 @@ describe("WorkspaceCalendar", () => {
     expect(postEventMock.mock.calls[0]![0].body.startsAt.toISOString()).toBe(
       "2026-12-01T10:00:00.000Z",
     );
-    await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+    // The day shown is the day saved: a refresh, and no navigation beside it.
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    expect(urlUpdates).toHaveLength(0);
+  });
+
+  /** Saves an event on Thursday Dec 3 from Tuesday Dec 1. */
+  function saveOnThursday() {
+    refreshMock.mockClear();
+    pushMock.mockReset();
+    postEventMock.mockResolvedValue({
+      data: { data: { eventId: "e9", link: null } },
+    });
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.keyDown(document, { key: "c" });
+    fireEvent.change(screen.getByTestId("calendar-event-title"), {
+      target: { value: "Call with Albina Thu 10:00" },
+    });
+    expect(screen.getByLabelText("form.date")).toHaveValue("2026-12-03");
+    fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+  }
+
+  it("opens another day the event was saved on, then refreshes, with no delayed write", async () => {
+    saveOnThursday();
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    expect(pushMock).toHaveBeenCalledTimes(1);
+    expect(pushMock.mock.calls[0]?.[0]).toContain("date=2026-12-03");
+    expect(pushMock.mock.invocationCallOrder[0]).toBeLessThan(
+      refreshMock.mock.invocationCallOrder[0]!,
+    );
+    expect(urlUpdates).toHaveLength(0);
+  });
+
+  it("refreshes and opens no day when the reader leaves before the save lands", async () => {
+    pendingPathnameMock.mockReturnValue("/tasks");
+    saveOnThursday();
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    pendingPathnameMock.mockReturnValue(null);
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(urlUpdates).toHaveLength(0);
+  });
+
+  it("refreshes once when opening the saved day fails", async () => {
+    const failed = vi.fn((event: ErrorEvent) => event.preventDefault());
+    window.addEventListener("error", failed);
+    const error = new Error("no router");
+    saveOnThursday();
+    pushMock.mockImplementation(() => {
+      throw error;
+    });
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    window.removeEventListener("error", failed);
+
+    expect(pushMock).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ error }),
+    );
+    // The event is saved, so it is not written again.
+    expect(postEventMock).toHaveBeenCalledTimes(1);
   });
 
   it("says to reconnect the calendar when the write is refused for scope", async () => {
@@ -832,6 +1309,7 @@ describe("WorkspaceCalendar", () => {
       hiddenEventCount: 0,
       status: "CONNECTED" as const,
       connectedAt: null,
+      sync: null,
     };
 
     it("lists the Sokosumi calendar switched on, with one quiet optional connect row", () => {

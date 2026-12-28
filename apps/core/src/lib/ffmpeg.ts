@@ -1,12 +1,14 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { once as onceEvent } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
 import { getEnv } from "@/config/env";
+import { MIN_FREE_TEMP_BYTES, requireTempSpace } from "@/lib/temp-space";
 
 interface PinnedFile {
   url: string;
@@ -45,16 +47,28 @@ async function fetchPinned(file: PinnedFile): Promise<Buffer> {
   return bytes;
 }
 
-/** Writes `bytes` to `target` by rename, so a concurrent run never sees half a file. */
-async function writeOnce(
+/**
+ * Writes `bytes` to `target` by rename, so a concurrent run never sees half
+ * a file. Refuses with `DiskFull` before writing when the temp directory has
+ * no room, and never leaves the half-written file behind: on a full disk it
+ * would hold the space every later attempt needs.
+ */
+export async function writeOnce(
   target: string,
   bytes: Buffer,
   mode: number,
 ): Promise<void> {
-  await mkdir(path.dirname(target), { recursive: true });
+  const dir = path.dirname(target);
+  await mkdir(dir, { recursive: true });
+  await requireTempSpace(bytes.length + MIN_FREE_TEMP_BYTES, dir);
   const partial = `${target}.${randomUUID()}`;
-  await writeFile(partial, bytes, { mode });
-  await rename(partial, target);
+  try {
+    await writeFile(partial, bytes, { mode });
+    await rename(partial, target);
+  } catch (error) {
+    await rm(partial, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 function once<T>(load: () => Promise<T>): () => Promise<T> {
@@ -98,26 +112,98 @@ export const captionFontsDir = once(async () => {
 /** Runs ffmpeg and rejects with the end of its error output when it fails. */
 export async function runFfmpeg(
   args: string[],
-  options: { cwd: string; timeoutMs: number },
+  options: {
+    cwd: string;
+    timeoutMs: number;
+    /** Written to ffmpeg's input (`pipe:0`) chunk by chunk, as it reads. */
+    stdin?: AsyncIterable<Uint8Array>;
+  },
 ): Promise<void> {
+  await runFfmpegLogged(args, options, "error");
+}
+
+/**
+ * Runs ffmpeg at log level `info` and returns its log: the input's header
+ * (duration, streams) and what filters such as `metadata=print` write.
+ */
+export function readFfmpegLog(
+  args: string[],
+  options: { cwd: string; timeoutMs: number },
+): Promise<string> {
+  return runFfmpegLogged(["-nostats", ...args], options, "info");
+}
+
+async function runFfmpegLogged(
+  args: string[],
+  options: {
+    cwd: string;
+    timeoutMs: number;
+    stdin?: AsyncIterable<Uint8Array>;
+  },
+  logLevel: "error" | "info",
+): Promise<string> {
+  const { ensureBundledFontconfig } = await import("@/lib/fontconfig");
+  ensureBundledFontconfig();
   const binary = await ffmpegBinary();
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(binary, ["-v", "error", "-nostdin", "-y", ...args], {
-      cwd: options.cwd,
-      stdio: ["ignore", "ignore", "pipe"],
-      timeout: options.timeoutMs,
-    });
-    const errors: Buffer[] = [];
-    child.stderr.on("data", (chunk: Buffer) => errors.push(chunk));
-    child.on("error", reject);
-    child.on("close", (code) =>
-      code === 0
-        ? resolve()
-        : reject(
-            new Error(
-              `ffmpeg exited with ${code}: ${Buffer.concat(errors).toString().slice(-400)}`,
-            ),
-          ),
+  return await runChild(binary, args, options, options.stdin, logLevel);
+}
+
+function runChild(
+  binary: string,
+  args: string[],
+  options: { cwd: string; timeoutMs: number },
+  stdin: AsyncIterable<Uint8Array> | undefined,
+  logLevel: "error" | "info",
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const child = spawn(
+      binary,
+      ["-v", logLevel, ...(stdin ? [] : ["-nostdin"]), "-y", ...args],
+      {
+        cwd: options.cwd,
+        stdio: [stdin ? "pipe" : "ignore", "ignore", "pipe"],
+        timeout: options.timeoutMs,
+      },
     );
+    const errors: Buffer[] = [];
+    let feedError: unknown;
+    const closed = new AbortController();
+    child.stderr?.on("data", (chunk: Buffer) => errors.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      closed.abort();
+      if (feedError !== undefined) reject(feedError);
+      else if (code === 0) resolve(Buffer.concat(errors).toString());
+      else
+        reject(
+          new Error(
+            `ffmpeg exited with ${code}: ${Buffer.concat(errors).toString().slice(-400)}`,
+          ),
+        );
+    });
+    if (stdin && child.stdin) {
+      const pipe = child.stdin;
+      // ffmpeg closing its input early is reported by its exit code, not by
+      // the broken pipe the feed then meets.
+      let pipeBroke = false;
+      pipe.on("error", () => {
+        pipeBroke = true;
+      });
+      void (async () => {
+        try {
+          for await (const chunk of stdin) {
+            if (pipe.destroyed) break;
+            if (!pipe.write(chunk))
+              await onceEvent(pipe, "drain", { signal: closed.signal });
+          }
+          pipe.end();
+        } catch (error) {
+          if (!closed.signal.aborted && !pipeBroke) {
+            feedError = error;
+            child.kill();
+          }
+        }
+      })();
+    }
   });
 }

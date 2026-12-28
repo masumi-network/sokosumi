@@ -27,7 +27,7 @@ import {
   checkVersionToolReferences,
   evaluateContractFindings,
   KNOWN_LIVE_CONTRACT_DRIFT,
-} from "../versions/skill-contracts.js";
+} from "./support/skill-contracts.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 

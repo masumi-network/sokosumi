@@ -12,7 +12,7 @@ struct RoomSearchResultsView: View {
   let close: () -> Void
 
   var body: some View {
-    // Row 23a: the model decides; hits stay while the next query is pending, as on web.
+    // The model decides; hits stay while the next query is pending, as on web.
     let presentation = search.presentation(for: query)
     let selectedId = search.selectedId
     let placeholder = presentation.placeholder == .loading ? .loading

@@ -5,6 +5,7 @@
  * settles CANCELLED, deadline cleanup keeps the failure.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter @sokosumi/core test src/services/soko-bot-sandbox-turn-cancellation.postgres.test.ts
  */
+
 import { randomUUID } from "node:crypto";
 import type { RuntimeCancelInput, SokoBotRuntime } from "@sokosumi/soko-bot";
 import {
@@ -18,6 +19,7 @@ import {
 } from "vitest";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 
 vi.mock("@/lib/ably/client", async () =>
   (await import("@/test/ably-client")).fakeAblyClientModule(),
@@ -47,6 +49,8 @@ vi.mock("@/services/soko-bot-runtime.service", async (importOriginal) => ({
       const pause = hooks.afterAuthorized;
       hooks.afterAuthorized = undefined;
       await pause?.();
+      // An owner's turn: the sandbox refuses a guest's.
+      return { guest: undefined };
     },
   },
 }));
@@ -135,6 +139,7 @@ describe.skipIf(!enabled)(
       turnId = (
         await prisma.sokoBotTurn.create({
           data: {
+            contextSnapshot: ownerTurnSnapshot(),
             network: "mainnet",
             sokoBotId: botId,
             requestedByUserId: userId,

@@ -144,7 +144,7 @@ describe("the network clients", () => {
       }),
     ).rejects.toThrow(EvalExternalCallError);
     await expect(
-      zernioRequest(`/inbox/comments/p?accountId=${STAND_IN}`),
+      zernioRequest(`/comments?accountId=${STAND_IN}&postId=p`),
     ).rejects.toThrow(EvalExternalCallError);
     await expect(
       zernioRequest("/posts", {

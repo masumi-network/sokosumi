@@ -571,6 +571,7 @@ describe("claimCoupon validation", () => {
       stripeCustomerId: null,
     });
     createUserCustomerMock.mockResolvedValue({ id: "cus_new" });
+    userUpdateMock.mockResolvedValue({});
     getCouponByIdMock.mockResolvedValue({
       id: "coupon_1",
       percent_off: 100,
@@ -855,6 +856,25 @@ describe("getCheckoutSessionAnalytics ownership", () => {
     await expect(
       stripeBillingService.getCheckoutSessionAnalytics("cs_123", "user_1"),
     ).rejects.toThrow("Checkout session not found");
+  });
+
+  it("reports a session Stripe does not have as not found", async () => {
+    getCheckoutSessionMock.mockRejectedValue({ code: "resource_missing" });
+
+    await expect(
+      stripeBillingService.getCheckoutSessionAnalytics("cs_missing", "user_1"),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("passes other Stripe failures on as errors", async () => {
+    const failure = Object.assign(new Error("Stripe is down"), {
+      code: "api_error",
+    });
+    getCheckoutSessionMock.mockRejectedValue(failure);
+
+    await expect(
+      stripeBillingService.getCheckoutSessionAnalytics("cs_123", "user_1"),
+    ).rejects.toBe(failure);
   });
 
   it("rejects checkout session analytics when the session is not complete", async () => {

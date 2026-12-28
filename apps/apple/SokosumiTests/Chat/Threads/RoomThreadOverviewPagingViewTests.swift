@@ -9,7 +9,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 24e: the real `RoomThreadOverviewView` pages and fails like web's `ThreadListPanel`. The test host
+    /// The real `RoomThreadOverviewView` pages and fails like web's `ThreadListPanel`. The test host
     /// builds no accessibility tree, so text is read back with Vision (nil on the virtualized CI runner,
     /// where only the pixel and call checks run) and the failure's red is found by its colour.
     @MainActor struct RoomThreadOverviewPagingViewTests {
@@ -174,7 +174,7 @@
     }
   }
 
-  /// The overview states row 24e renders, each over the mixed 24d fixture with an older page to load.
+  /// The overview states under test, each over the mixed groups fixture with an older page to load.
   enum ThreadOverviewPagingState: String, CaseIterable, CustomTestStringConvertible {
     case loadingOlder = "loading-older", olderFailed = "older-failed", firstPageFailed = "first-page-failed", markingAll = "marking-all"
 

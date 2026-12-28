@@ -3,7 +3,7 @@ import { MemberRole } from "@sokosumi/core-client";
 import { Ellipsis, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,14 +40,19 @@ export default function InvitationActionsDropdown({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const resendInFlightRef = useRef(false);
 
   const handleResend = async () => {
+    if (resendInFlightRef.current) {
+      return;
+    }
+    resendInFlightRef.current = true;
     setLoading(true);
     try {
       const result = await authClient.organization.inviteMember({
         email,
         organizationId,
-        role: MemberRole.MEMBER,
+        role: invitation.role ?? MemberRole.MEMBER,
         resend: true,
       });
 
@@ -59,7 +64,11 @@ export default function InvitationActionsDropdown({
 
       toast.success(t("resendSuccess"));
       router.refresh();
+    } catch (error) {
+      console.error("Failed to resend invitation", error);
+      toast.error(t("resendError"));
     } finally {
+      resendInFlightRef.current = false;
       setLoading(false);
       setOpen(false);
     }
@@ -69,11 +78,11 @@ export default function InvitationActionsDropdown({
     openActionModal(invitation, InvitationAction.CANCEL);
   };
 
-  const handleOpenChange = (open: boolean) => {
-    if (loading) {
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (loading || resendInFlightRef.current) {
       return;
     }
-    setOpen(open);
+    setOpen(nextOpen);
   };
 
   const isOwnerOrAdmin =
@@ -81,19 +90,24 @@ export default function InvitationActionsDropdown({
 
   return (
     <DropdownMenu open={open} onOpenChange={handleOpenChange}>
-      <DropdownMenuTrigger asChild disabled={!isOwnerOrAdmin}>
+      <DropdownMenuTrigger asChild disabled={!isOwnerOrAdmin || loading}>
         <Button
           variant="outline"
           size="icon"
           className={cn("p-2!", className)}
-          onClick={() => setOpen(true)}
           aria-label={t("open")}
         >
           <Ellipsis />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
-        <DropdownMenuItem onClick={handleResend} disabled={loading}>
+        <DropdownMenuItem
+          onSelect={(event) => {
+            event.preventDefault();
+            void handleResend();
+          }}
+          disabled={loading}
+        >
           {loading && (
             <Loader2 className="mr-2 size-4 animate-spin motion-reduce:animate-pulse" />
           )}

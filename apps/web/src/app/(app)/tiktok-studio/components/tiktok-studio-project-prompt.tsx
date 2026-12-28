@@ -4,10 +4,10 @@ import { ProjectScopeRequired } from "@/app/components/project-scope/project-sco
 import { useProjectScopeSwitch } from "@/app/components/project-scope/use-project-scope";
 
 export function TikTokStudioProjectPrompt({
-  title,
+  pageTitle,
   body,
 }: {
-  title: string;
+  pageTitle: string;
   body: string;
 }) {
   const { select } = useProjectScopeSwitch();
@@ -16,7 +16,8 @@ export function TikTokStudioProjectPrompt({
       body={body}
       onSelect={select}
       testId="tiktok-studio-no-project"
-      title={title}
+      page="tiktok"
+      pageTitle={pageTitle}
     />
   );
 }

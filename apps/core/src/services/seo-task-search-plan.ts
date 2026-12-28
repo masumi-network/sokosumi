@@ -1,8 +1,15 @@
 import { z } from "@hono/zod-openapi";
 import type { Prisma, ProjectSeoObservation } from "@sokosumi/database";
+import { badRequest } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
-import { reportObject } from "@/helpers/project-seo-public-report";
-import type { PublicSeoPayload } from "@/helpers/project-seo-report";
+import {
+  reportObject,
+  withoutApprovedSearchConsole,
+} from "@/helpers/project-seo-public-report";
+import {
+  type PublicSeoPayload,
+  parsePublicSeoArtifact,
+} from "@/helpers/project-seo-report";
 import { readAuditPlan } from "@/helpers/seo-audit-plan";
 import prisma from "@/lib/db/prisma";
 import { seoVisibilityFor } from "@/lib/seo/data-visibility";
@@ -12,6 +19,10 @@ import {
   type SeoAuditPlan,
   seoAuditPlanSchema,
 } from "@/schemas/seo-audit-plan.schema";
+import {
+  storedSeoAuditAnalyticsSchema,
+  storedSeoAuditSearchConsoleSchema,
+} from "@/schemas/seo-task-indexing.schema";
 import { seoLinkedTaskWhere, seoOwnerWhere } from "./project-seo-store";
 
 const KIND = "task_search_plan";
@@ -33,19 +44,83 @@ const evidence = z
   )
   .min(1);
 
-/** Keep the Task plan separate from the public report even when both contain the same first step. */
+interface TaskPlan {
+  source: "search_console" | "ga4";
+  plan: SeoAuditPlan;
+}
+
+/** Older deliveries adjusted the visible lead and ratings after saving the Task plan.
+ * Only keep a separate public recommendation when its advice is independent. */
+function separatePublicPlan(visible: unknown, scoped: unknown) {
+  const plan = reportObject(visible);
+  const task = reportObject(scoped);
+  if (!plan || !task || !task.action || !task.why) return false;
+  return ["action", "why", "summary", "strategy", "thesis", "source"].every(
+    (key) => !plan[key] || plan[key] !== task[key],
+  );
+}
+
+function searchConsolePlan(site: Record<string, unknown> | null) {
+  if (site?.kind !== "site" || !Array.isArray(site.pages)) return;
+  const first = site.pages[0];
+  return reportObject(reportObject(first)?.report ?? first)?.searchConsolePlan;
+}
+
+export function readSeoTaskReport(
+  raw: unknown,
+  taskId: string,
+  auditRequest: unknown,
+) {
+  const access =
+    storedSeoAuditSearchConsoleSchema.safeParse(auditRequest).data
+      ?.searchConsoleAccess;
+  const site = reportObject(raw);
+  const search = searchConsolePlan(site);
+  const field = reportObject(search);
+  const analytics = site?.taskAnalyticsPlan !== undefined;
+  let publicReport = raw;
+  if (
+    analytics &&
+    (site?.kind !== "site" ||
+      site.taskAnalyticsPlan !== taskId ||
+      !storedSeoAuditAnalyticsSchema.safeParse(auditRequest).data
+        ?.analyticsAccess ||
+      search !== undefined)
+  )
+    throw badRequest(
+      "The Analytics plan does not match the approved audit Task",
+    );
+  if (
+    site &&
+    (analytics ||
+      (search !== undefined &&
+        !separatePublicPlan(site.recommendedPlan, field?.plan)))
+  ) {
+    const { taskAnalyticsPlan: _task, recommendedPlan: _plan, ...rest } = site;
+    publicReport = rest;
+  }
+  if (access) publicReport = withoutApprovedSearchConsole(publicReport);
+  const payload = parsePublicSeoArtifact(publicReport);
+  const plan = readAuditPlan(publicReport, payload);
+  if (plan) payload.plan = plan;
+  const task = analytics
+    ? readAuditPlan(raw, payload)
+    : readTaskSearchPlan(raw, payload, access?.propertyId);
+  const taskPlan: TaskPlan | undefined = task && {
+    source: analytics ? "ga4" : "search_console",
+    plan: task,
+  };
+  return { publicReport, payload, taskPlan, access };
+}
+
 export function readTaskSearchPlan(
   raw: unknown,
   payload: PublicSeoPayload,
   property: string | undefined,
 ) {
   const site = reportObject(raw);
-  if (!property || site?.kind !== "site" || !Array.isArray(site.pages)) return;
-  const first = reportObject(
-    reportObject(site.pages[0])?.report ?? site.pages[0],
-  );
-  const field = reportObject(first?.searchConsolePlan);
-  if (!field) return;
+  const field = reportObject(searchConsolePlan(site));
+  if (!site || !field || !property) return;
   const rows = evidence.safeParse(field.evidence);
   if (
     !rows.success ||
@@ -65,7 +140,7 @@ export function readTaskSearchPlan(
 export async function saveTaskSearchPlan(
   tx: Prisma.TransactionClient,
   actor: SeoActor,
-  plan: SeoAuditPlan,
+  taskPlan: TaskPlan,
   observation: PlanReport &
     Pick<ProjectSeoObservation, "scopeVersion" | "observedAt">,
 ) {
@@ -79,11 +154,11 @@ export async function saveTaskSearchPlan(
       artifactHash: observation.artifactHash,
       observedAt: observation.observedAt,
       kind: KIND,
-      source: "search_console",
+      source: taskPlan.source,
       sourceKey: sourceKey(observation.id),
       ownerId: actor.userId,
       visibility: seoVisibilityFor(actor),
-      payload: jsonInput(plan),
+      payload: jsonInput(taskPlan.plan),
     },
   });
 }
@@ -116,7 +191,7 @@ export async function loadTaskSearchPlans(
     where: {
       ...seoOwnerWhere(actor),
       kind: KIND,
-      source: "search_console",
+      source: { in: ["search_console", "ga4"] },
       visibility: seoVisibilityFor(actor),
       ownerId: actor.organizationId ? { not: null } : actor.userId,
       sourceKey: { in: [...byKey.keys()] },

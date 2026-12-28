@@ -3,7 +3,6 @@ import { expect, it } from "vitest";
 import {
   describeStageMeasure,
   isUnmeasuredText,
-  monthPostCount,
   postsGoingOut,
 } from "./strategy";
 
@@ -16,7 +15,7 @@ const entry = (id: string, extra: Record<string, unknown> = {}) =>
     title: id,
     status: "idea",
     ...extra,
-  }) as Parameters<typeof monthPostCount>[0][number];
+  }) as Parameters<typeof postsGoingOut>[0][number];
 
 it("counts the same month the same before and after approval", () => {
   const video = entry("v1", {
@@ -31,8 +30,13 @@ it("counts the same month the same before and after approval", () => {
     entry("v1-facebook", { channel: "facebook", videoOf: "v1" }),
     entry("v1-instagram", { channel: "instagram", videoOf: "v1" }),
   ];
-  expect(monthPostCount(draft)).toBe(4);
-  expect(monthPostCount(approved)).toBe(4);
+  expect(postsGoingOut(draft, new Set(["a", "v1"]))).toBe(4);
+  expect(
+    postsGoingOut(
+      approved,
+      new Set(["a", "v1", "v1-facebook", "v1-instagram"]),
+    ),
+  ).toBe(4);
 });
 
 it("counts search ads as ads, not posts", () => {
@@ -42,10 +46,10 @@ it("counts search ads as ads, not posts", () => {
     entry("ad1", { channel: "google_ads", format: "search ad" }),
     entry("ad2", { channel: "google_ads", format: "search ad" }),
   ];
-  expect(monthPostCount(month)).toBe(2);
+  expect(postsGoingOut(month, new Set(month.map(({ id }) => id)))).toBe(2);
 });
 
-it("counts a shared short video once on each network, and newsletter issues, like the month's total", () => {
+it("counts a shared short video once on each network, and newsletter issues", () => {
   const calendar = [
     entry("x1"),
     entry("t1", {
@@ -58,7 +62,6 @@ it("counts a shared short video once on each network, and newsletter issues, lik
   ];
   const made = new Set(["x1", "t1", "n1"]);
   expect(postsGoingOut(calendar, made)).toBe(5);
-  expect(postsGoingOut(calendar, made)).toBe(monthPostCount(calendar));
 });
 
 it("explains what to connect when a stage measure is unknown, and keeps measured values", () => {

@@ -3,11 +3,17 @@
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { TableCell } from "@/components/ui/table";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+
 import { cn } from "@/lib/utils";
 import { SeoDate } from "./seo-date";
 import type { SeoKeywordGroup } from "./seo-keyword-rows-model";
 import { SeoTooltip } from "./seo-tooltip";
+
+/** Preserve authored feature names. Some older assessments used a format code instead. */
+export function useSeoFeatureLabel(feature: SeoKeywordGroup["feature"]) {
+  const t = useTranslations("App.Seo.keywords.conversion");
+  return feature === "comparison_table" ? t("comparisonTable") : feature;
+}
 
 const CONVERSION_TOOLTIP_KEY = {
   high: "tooltips.conversionHigh",
@@ -36,13 +42,13 @@ export function hasConversionDetails({
  */
 export function SeoConversionCell({
   conversion,
-  feature,
+  feature: rawFeature,
   estimateAt,
   intentClass,
   fit,
 }: ConversionProps) {
-  const ui = useTranslations("App.Seo");
-  const t = useSeoResultTranslations("App.Seo");
+  const feature = useSeoFeatureLabel(rawFeature);
+  const t = useTranslations("App.Seo");
   const tooltipParts = conversion
     ? [
         intentClass && fit
@@ -56,20 +62,16 @@ export function SeoConversionCell({
     : [];
   const hint = tooltipParts.length ? tooltipParts.join(" · ") : undefined;
   const fallbackHint = conversion
-    ? ui(CONVERSION_TOOLTIP_KEY[conversion])
+    ? t(CONVERSION_TOOLTIP_KEY[conversion])
     : undefined;
   return (
     <TableCell
-      lang="en"
       // An estimate the check did not make shows nothing: the cell is empty on a desktop, and a phone row hides
       // an empty cell. "Not available" was a line without information, on one viewport only.
-      className="whitespace-nowrap"
+      className="max-sm:whitespace-normal"
     >
       {conversion ? (
-        <SeoTooltip
-          content={hint ?? fallbackHint}
-          lang={hint ? "en" : undefined}
-        >
+        <SeoTooltip content={hint ?? fallbackHint}>
           <span className="inline-flex cursor-default items-center">
             <span className="max-sm:hidden">
               {conversion === "low" ? (
@@ -106,12 +108,13 @@ export function SeoConversionCell({
 /** Full intent, product-fit, feature and check-date context shown inside an expanded keyword row. */
 export function SeoConversionDetails({
   conversion,
-  feature,
+  feature: rawFeature,
   estimateAt,
   intentClass,
   fit,
 }: ConversionProps) {
-  const t = useSeoResultTranslations("App.Seo");
+  const feature = useSeoFeatureLabel(rawFeature);
+  const t = useTranslations("App.Seo");
   if (
     !conversion ||
     !hasConversionDetails({ conversion, feature, estimateAt, intentClass, fit })
@@ -119,10 +122,7 @@ export function SeoConversionDetails({
     return null;
   }
   return (
-    <div
-      lang="en"
-      className="text-muted-foreground flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs"
-    >
+    <div className="text-muted-foreground flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs">
       {intentClass && fit ? (
         <span className="text-foreground">
           {t("keywords.conversion.reason", {
@@ -141,7 +141,7 @@ export function SeoConversionDetails({
       {estimateAt ? (
         <span>
           {t.rich("keywords.conversion.checkedOn", {
-            date: () => <SeoDate value={estimateAt} day report />,
+            date: () => <SeoDate value={estimateAt} day />,
           })}
         </span>
       ) : null}
@@ -151,9 +151,9 @@ export function SeoConversionDetails({
 
 /** Under a table that shows the estimate, once: it is a judgement of the check, not a measured rate. */
 export function SeoConversionNote() {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   return (
-    <p lang="en" className="text-muted-foreground border-t px-4 py-2 text-xs">
+    <p className="text-muted-foreground border-t px-4 py-2 text-xs">
       {t("keywords.conversion.note")}
     </p>
   );

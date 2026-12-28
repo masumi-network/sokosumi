@@ -80,6 +80,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     const spend = await view.daily({
       ...range,
+      coworkerId: query.coworkerId,
       kinds: query.types,
       projectId: query.projectId === "null" ? null : query.projectId,
       q: query.q,

@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { validateUIMessages } from "ai";
 
 import { LIMITS } from "@/config/constants";
@@ -23,16 +23,7 @@ import {
 } from "@/schemas/chat-ui-message.schema";
 
 import { requireChatRoomUserMembership } from "../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -42,7 +33,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Load persisted room messages as AI SDK UIMessage[] for coworker stream UI hydrate. Uncursored requests return the newest page (reading order); nextCursor walks older history. Prefer Ably realtime updates for new messages; use HTTP for history and bounded fallback recovery.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       query: getRoomChatUiMessagesQuerySchema,
     },
     responses: {

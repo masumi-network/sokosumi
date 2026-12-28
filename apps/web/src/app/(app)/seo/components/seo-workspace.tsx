@@ -8,14 +8,13 @@ import {
   Bot,
   ChartLine,
   ChevronDown,
-  Info,
   ListChecks,
   ListOrdered,
   type LucideIcon,
   RotateCw,
   Settings2,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -26,6 +25,7 @@ import {
 import { SEO_TABS, type SeoTab } from "@/app/seo/seo-query";
 import { ChunkBoundary } from "@/components/lazy-chunk";
 import { Button } from "@/components/ui/button";
+import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import {
   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
   SEGMENTED_TABS_LIST_CLASS_NAME,
@@ -35,16 +35,19 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
+import { useSeoStickyTabsScrollPadding } from "@/hooks/effects/use-seo-ask-button-toast-offset";
+import { useSeoNavigationFocus } from "@/hooks/effects/use-seo-navigation-focus";
 import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";
 import { useSeoFixesQueue } from "./seo-action-counts";
 import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import { SeoAgentHome } from "./seo-agent-home";
-import { SEO_ASK_BUTTON_CLEARANCE_CLASS, SeoAskButton } from "./seo-ask-button";
+import { SeoAskButton } from "./seo-ask-button";
 import { SeoChatPanel } from "./seo-chat-panel";
 import { SeoPageError } from "./seo-page-error";
 import { seoReportVersions } from "./seo-report-files-model";
 import { SeoRunButton } from "./seo-run-button";
+import { SeoRunDatesButton } from "./seo-run-dates-button";
 import { SeoRuns } from "./seo-runs";
 import { seoRunDays, seoRunsRow } from "./seo-runs-model";
 import {
@@ -81,6 +84,7 @@ import {
 } from "./seo-workspace-chunks";
 import { SeoWorkspaceHeader } from "./seo-workspace-header";
 import { useSelectedSeoPlan } from "./use-selected-seo-plan";
+import { SEO_FILTER_RESETS } from "./use-seo-filters";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
 const SEO_TAB_ICONS: Record<SeoTab, LucideIcon> = {
@@ -108,6 +112,7 @@ export function SeoWorkspace({
   listProjectId?: string | null;
   workspace: ProjectSeoWorkspace;
 }) {
+  const locale = useLocale();
   const t = useTranslations("App.Seo");
   const tError = useTranslations("Components.DefaultErrorBoundary");
   const model = useSeoWorkspace(workspace);
@@ -158,9 +163,18 @@ export function SeoWorkspace({
     setHealthJump(target);
     void model.setFilters({ tab: "health" });
   };
+  // Menu items live in a portal and unmount before the check dialog closes.
+  const runOpener = useRef<HTMLElement | null>(null);
   // The tab bar scrolls sideways on a phone; keep the open tab in view.
   const tabBar = useRef<HTMLDivElement>(null);
   const activeTab = model.filters.tab;
+  useSeoNavigationFocus(
+    runOpener,
+    tabBar,
+    Boolean(model.dialog),
+    activeTab,
+    model.loadingScope,
+  );
   // Scroll the bar only; scrolling the tab into view could move the page.
   useScrollChildIntoViewX(
     tabBar,
@@ -191,7 +205,7 @@ export function SeoWorkspace({
     !setup &&
     !unavailable &&
     Boolean(model.data.auditId) &&
-    hasWrittenPlan;
+    (hasWrittenPlan || Boolean(model.filters.pageId));
   // Clear floating sheet visibility whenever inline chat owns the Agent tab so switching tabs later never reopens it.
   if (inlineChatActive && model.chatOpen) {
     model.setChatOpen(false);
@@ -209,13 +223,22 @@ export function SeoWorkspace({
     if (
       activeTab === "actions" &&
       pageId === model.filters.pageId &&
+      !model.filters.focus &&
+      !model.filters.category &&
+      !model.filters.actionsPage &&
+      model.filters.actions !== "promotion" &&
       actionsPanel.current
     ) {
       showActions(actionsPanel.current);
       return;
     }
     pickedPage.current = pageId;
-    void model.setFilters({ tab: "actions", pageId, scopeId: null });
+    void model.setFilters({
+      ...SEO_FILTER_RESETS.actions,
+      actions: "fixes",
+      pageId,
+      scopeId: null,
+    });
   };
   // A new function each render on purpose: React calls it again after each render, so the pick lands with its read.
   const holdActionsPanel = (panel: HTMLDivElement | null) => {
@@ -235,10 +258,11 @@ export function SeoWorkspace({
     showActions(panel);
   };
   const loadStatus = seoLoadErrorStatus(model.result.error);
-  if (
+  const showingPageError =
     model.result.isError &&
-    (model.loadingScope || seoLoadRecovery({ status: loadStatus }).contextual)
-  )
+    (model.loadingScope || seoLoadRecovery({ status: loadStatus }).contextual);
+  useSeoStickyTabsScrollPadding(!showingPageError && !model.waitingForContext);
+  if (showingPageError)
     return (
       <SeoPageError
         resetHref={seoIndexHref(listProjectId)}
@@ -282,17 +306,39 @@ export function SeoWorkspace({
     !(model.filters.tab === "agent" && setup);
   return (
     // Phone buttons and fields are at least 40 px tall; the tab row keeps its 36 px bar.
-    // The space under the last row keeps it clear of the floating button.
     // Reaching for any control warms the dialog chunks.
     <div
+      onFocusCapture={(event) => {
+        if (event.currentTarget.contains(event.target))
+          runOpener.current = event.target;
+      }}
+      onPointerDownCapture={(event) => {
+        if (
+          event.target instanceof Element &&
+          event.currentTarget.contains(event.target)
+        ) {
+          const trigger = event.target.closest<HTMLElement>(
+            "button, a[href], summary, input",
+          );
+          if (trigger) runOpener.current = trigger;
+        }
+      }}
       onPointerOver={preloadOnControlIntent}
       onTouchStart={preloadOnControlIntent}
       onFocus={preloadOnControlIntent}
       className={cn(
         "space-y-6 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10",
-        !inlineChatActive && SEO_ASK_BUTTON_CLEARANCE_CLASS,
       )}
     >
+      {model.addedId && !model.setupGoalPageId && model.setupGoalSuggestion && (
+        <button
+          type="button"
+          className="self-start text-sm underline underline-offset-2"
+          onClick={() => model.setDialog("brief")}
+        >
+          {t("setup.goal.reviewAdded")}
+        </button>
+      )}
       <SeoWorkspaceHeader
         model={model}
         listProjectId={listProjectId}
@@ -308,11 +354,30 @@ export function SeoWorkspace({
             />
           ) : null
         }
+        actions={
+          <>
+            {runsRow ? <SeoRunDatesButton model={model} /> : null}
+            {runAudit ? (
+              <SeoRunButton
+                model={model}
+                run={runAudit}
+                ready={runReady}
+                unavailable={unavailable}
+                // The last line of the checks card says checks are off.
+                describedBy={
+                  canRequestAnalysis || unavailable
+                    ? undefined
+                    : SEO_DISPATCH_PAUSED_ID
+                }
+              />
+            ) : null}
+          </>
+        }
         checksCard={checksCard}
       />
       {model.result.isError ? (
         <div role="alert" className="space-y-2">
-          <p className="text-sm">{t("refreshFailed")}</p>
+          <p className="text-destructive text-sm">{t("refreshFailed")}</p>
           <Button
             variant="outline"
             size="sm"
@@ -337,94 +402,80 @@ export function SeoWorkspace({
         <SeoRuns
           model={model}
           shown={runsRow}
-          // The full timeline answers "did it get better" on Agent, so a visit that starts there opens it; a tab switch keeps the reader's choice.
-          startCompact={activeTab !== "agent"}
-          runButton={
-            runAudit ? (
-              <SeoRunButton
-                model={model}
-                run={runAudit}
-                ready={runReady}
-                unavailable={unavailable}
-                // The last line of the checks card says checks are off.
-                describedBy={
-                  canRequestAnalysis || unavailable
-                    ? undefined
-                    : SEO_DISPATCH_PAUSED_ID
-                }
-              />
-            ) : undefined
-          }
           notice={
-            pausedNotice ? (
-              <p
-                id={SEO_DISPATCH_PAUSED_ID}
-                className="flex items-start gap-1.5"
-              >
-                <Info aria-hidden className="mt-px size-3.5 shrink-0" />
-                {t("dispatchPaused")}
-              </p>
-            ) : undefined
+            pausedNotice
+              ? { id: SEO_DISPATCH_PAUSED_ID, text: t("dispatchPaused") }
+              : undefined
           }
         />
         <div
-          ref={tabBar}
-          // On a phone the tabs fill the row; a fifth tab still scrolls, without a scroll track: the edges fade
-          // where a tab is cut. Under the checks card the tab gap and this room make 20 px, the room over the card;
+          data-seo-sticky-tabs
+          // On a phone the tabs scroll horizontally. Keep the active label fully legible. Under the checks card the tab gap and this room make 20 px, the room over the card;
           // a phone keeps the 16 px gap. The row stays in reach on long tabs: `main` is the scroller, and on a
           // phone its padding edge sits 1rem below the fixed header, so -top-4 docks the row flush under it.
           // A desktop docks it 1rem higher too, and its own 1rem of top padding (cancelled by the margin in the flow)
           // fills the strip of `main` padding above it: no text shows through over the tabs while it scrolls.
           className={cn(
-            "app-scrollbar bg-background sticky -top-4 z-20 w-full overflow-x-auto max-sm:[scrollbar-width:none] max-sm:scroll-edge-x md:pt-4",
+            "bg-background sticky -top-4 z-20 flex w-full items-center gap-2 md:pt-4",
             checksCard ? "sm:mt-1 md:-mt-3" : "md:-mt-4",
           )}
         >
-          <TabsList
-            className={cn(
-              SEGMENTED_TABS_LIST_CLASS_NAME,
-              // Phone triggers are taller than the default list; a fixed list height would clip their focus ring.
-              "w-max max-sm:h-auto max-sm:min-w-full",
-            )}
+          <div
+            ref={tabBar}
+            className="app-scrollbar min-w-0 flex-1 overflow-x-auto max-sm:[scrollbar-width:none] max-sm:scroll-px-6"
           >
-            {SEO_TABS.map((tab) => (
-              <TabsTrigger
-                key={tab}
-                value={tab}
-                aria-describedby={
-                  tab === "actions" && !unavailable && actionsBadgeCount > 0
-                    ? actionsBadgeId
-                    : undefined
-                }
-                // Warm the tab's chunk on the way to a click or a key press.
-                onPointerEnter={() => preloadSeoTab(tab)}
-                onTouchStart={() => preloadSeoTab(tab)}
-                onFocus={() => preloadSeoTab(tab)}
-                className={cn(
-                  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-                  "gap-1.5 max-sm:min-h-9 max-sm:flex-1 max-sm:px-1.5",
-                )}
-              >
-                <TabIcon tab={tab} />
-                {t(`tabs.${tab}`)}
-                {tab === "actions" && !unavailable && actionsBadgeCount > 0 ? (
-                  <SeoTooltip
-                    content={t("tooltips.actionsTabBadge", {
-                      count: actionsBadgeCount,
-                    })}
-                  >
-                    <span
-                      aria-hidden="true"
-                      data-testid="seo-actions-tab-count"
-                      className="bg-border text-foreground rounded-full px-1.5 text-2xs font-medium tabular-nums"
+            <TabsList
+              className={cn(
+                SEGMENTED_TABS_LIST_CLASS_NAME,
+                // Phone triggers are taller than the default list; a fixed list height would clip their focus ring.
+                "w-max max-sm:h-auto max-sm:min-w-full",
+              )}
+            >
+              {SEO_TABS.map((tab) => (
+                <TabsTrigger
+                  key={tab}
+                  value={tab}
+                  aria-describedby={
+                    tab === "actions" && !unavailable && actionsBadgeCount > 0
+                      ? actionsBadgeId
+                      : undefined
+                  }
+                  // Warm the tab's chunk on the way to a click or a key press.
+                  onPointerEnter={() => preloadSeoTab(tab)}
+                  onTouchStart={() => preloadSeoTab(tab)}
+                  onFocus={() => preloadSeoTab(tab)}
+                  className={cn(
+                    SEGMENTED_TAB_TRIGGER_CLASS_NAME,
+                    "gap-1.5 max-sm:min-h-9 max-sm:flex-1 max-sm:px-1.5",
+                  )}
+                >
+                  <TabIcon tab={tab} />
+                  {t(`tabs.${tab}`)}
+                  {tab === "actions" &&
+                  !unavailable &&
+                  actionsBadgeCount > 0 ? (
+                    <SeoTooltip
+                      nested
+                      content={t("tooltips.actionsTabBadge", {
+                        count: actionsBadgeCount,
+                      })}
                     >
-                      {actionsBadgeCount}
-                    </span>
-                  </SeoTooltip>
-                ) : null}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+                      <span
+                        aria-hidden="true"
+                        data-testid="seo-actions-tab-count"
+                        className="bg-border text-foreground rounded-full px-1.5 text-2xs font-medium tabular-nums"
+                      >
+                        {actionsBadgeCount}
+                      </span>
+                    </SeoTooltip>
+                  ) : null}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+          {model.data.auditId && !inlineChatActive ? (
+            <SeoAskButton model={model} />
+          ) : null}
           {/* The tab keeps its name; a screen reader reads the count as its description. Outside the tab, so its
               text is no part of the tab's own. */}
           {!unavailable && actionsBadgeCount > 0 ? (
@@ -435,6 +486,11 @@ export function SeoWorkspace({
             </span>
           ) : null}
         </div>
+        {locale !== "en" &&
+        !unavailable &&
+        model.data.observations.length > 0 ? (
+          <p className="text-muted-foreground text-xs">{t("reportLanguage")}</p>
+        ) : null}
         {/* Filters sit under the tabs, so the tab row stays put when a tab has none. */}
         {foldFilters ? (
           <Button
@@ -505,7 +561,9 @@ export function SeoWorkspace({
         ) : null}
         {unavailable ? (
           model.result.isError ? (
-            <SeoEmpty title={t("errorTitle")} body={t("errorBody")} />
+            <div className={HOLDER_CLASS}>
+              <SeoEmpty title={t("errorTitle")} body={t("errorBody")} />
+            </div>
           ) : model.invalidDates ? (
             <p
               role="status"
@@ -566,10 +624,7 @@ export function SeoWorkspace({
         )}
       </Tabs>
       {model.data.auditId && !inlineChatActive ? (
-        <>
-          <SeoAskButton model={model} />
-          <SeoChatPanel model={model} />
-        </>
+        <SeoChatPanel model={model} />
       ) : null}
       {!unavailable ? (
         // A dialog opens once its chunk is in; the page around it stays as it is. A dialog that fails (its chunk
@@ -594,6 +649,17 @@ export function SeoWorkspace({
               key={`${dialogKey}:${model.setupScopeKey}`}
               model={model}
               monitor={model.dialog === "monitor"}
+              onCloseAutoFocus={(event) => {
+                if (
+                  !runOpener.current?.isConnected ||
+                  document.querySelector(
+                    '[data-slot="dialog-content"][data-state="open"]',
+                  )
+                )
+                  return;
+                event.preventDefault();
+                runOpener.current.focus();
+              }}
             />
           ) : null}
           {model.dialog === "page_change" ? (

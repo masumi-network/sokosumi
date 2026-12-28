@@ -1,5 +1,8 @@
 "use client";
 
+import { type RefObject, useRef } from "react";
+import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
+
 export interface SlashItem {
   id: string;
   /** Message key under `App.Documents.slash`. */
@@ -101,6 +104,7 @@ export const SLASH_ITEMS: SlashItem[] = [
 ];
 
 export function SlashMenu(props: {
+  menuRef?: RefObject<HTMLDivElement | null>;
   x: number;
   y: number;
   items: SlashItem[];
@@ -108,16 +112,30 @@ export function SlashMenu(props: {
   labels: Record<string, string>;
   onPick(item: SlashItem): void;
 }) {
+  const activeOptionRef = useRef<HTMLButtonElement | null>(null);
+  useScrollIntoViewWhen(activeOptionRef, props.items.length > 0, {
+    block: "nearest",
+    resetKey: props.index,
+  });
+
   // Flip above the caret when there is no room below.
   const below =
     typeof window === "undefined" || window.innerHeight - props.y > 320;
+  const menuWidth = 240;
+  const maxLeft =
+    typeof window === "undefined"
+      ? props.x
+      : Math.max(8, window.innerWidth - menuWidth - 8);
+  const left = Math.max(8, Math.min(props.x, maxLeft));
+
   return (
     <div
+      ref={props.menuRef}
       role="listbox"
       aria-label={props.labels.slashTitle}
-      className="fixed z-50 max-h-72 w-60 overflow-auto rounded-lg border bg-popover p-1 text-sm shadow-lg"
+      className="fixed z-50 max-h-72 w-60 max-w-[calc(100vw-16px)] overflow-auto rounded-lg border bg-popover p-1 text-sm shadow-lg"
       style={{
-        left: props.x,
+        left,
         ...(below
           ? { top: props.y + 6 }
           : { bottom: window.innerHeight - props.y + 28 }),
@@ -127,10 +145,11 @@ export function SlashMenu(props: {
       {props.items.map((item, i) => (
         <button
           key={item.id}
+          ref={i === props.index ? activeOptionRef : undefined}
           type="button"
           role="option"
           aria-selected={i === props.index}
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left aria-selected:bg-accent"
+          className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left aria-selected:bg-accent md:min-h-8"
           onClick={() => props.onPick(item)}
         >
           <span>{props.labels[`slash_${item.label}`]}</span>

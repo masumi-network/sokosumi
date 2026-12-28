@@ -9,7 +9,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 31c: the title bar's room name reaches the window's one Channel settings sheet, its Members inspector or
+    /// The title bar's room name reaches the window's one Channel settings sheet, its Members inspector or
     /// its Name Group sheet — the places the sidebar row menu and the inspector already open — as web's header title
     /// opens its shell's dialog or members panel (`rooms-client.tsx`:2135-2152, :1982-1985).
     @MainActor struct RoomTitleRoutingTests {

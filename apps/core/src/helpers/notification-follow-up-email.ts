@@ -9,6 +9,10 @@ import {
 } from "@sokosumi/utils";
 
 import type { SendEmailInput } from "@/clients/email.client";
+import {
+  buildCusoRoomChatEmail,
+  type CusoRoom,
+} from "@/helpers/cuso-room-chat-email";
 import { taskAttentionReasonOf } from "@/helpers/notification-email";
 import {
   notificationEmailLink,
@@ -34,6 +38,8 @@ import {
 
 /** What the notification is about, spelled the way the reminder email needs it. */
 export interface FollowUpEmailInput {
+  /** The Cuso whose shared room a chat reminder is about, or null for any other room. */
+  cusoRoom?: CusoRoom | null;
   kind: NotificationKind;
   referenceId: string;
   messageKey: string;
@@ -62,6 +68,12 @@ export interface FollowUpEmailInput {
   unreadCount?: null | number;
 }
 
+/** The chat reminders a Cuso's room sends CMO's email for. */
+const CHAT_FOLLOW_UP_KEYS: ReadonlySet<string> = new Set([
+  CHAT_DIRECT_MESSAGE_FOLLOW_UP_MESSAGE_KEY,
+  CHAT_MENTION_FOLLOW_UP_MESSAGE_KEY,
+]);
+
 /** Only a low balance mails: Stripe already wrote when a payment failed. */
 const BILLING_REASONS: readonly BillingFollowUpReason[] = ["lowBalance"];
 
@@ -84,6 +96,22 @@ export async function buildFollowUpEmail(
   input: FollowUpEmailInput,
   locale = "en",
 ): Promise<null | SendEmailInput> {
+  if (input.cusoRoom && CHAT_FOLLOW_UP_KEYS.has(input.messageKey)) {
+    const several = (input.unreadCount ?? 1) > 1;
+    return buildCusoRoomChatEmail(
+      input.cusoRoom,
+      {
+        // The reminded row may be the oldest of several: none is quoted.
+        messageParams: several ? {} : input.messageParams,
+        recipientEmail: input.recipientEmail,
+        recipientName: input.recipientName,
+        tag: "notification-follow-up",
+        unreadCount: input.unreadCount ?? null,
+      },
+      locale,
+    );
+  }
+
   // Loaded on first send, as in `notification-email.ts`.
   const {
     renderBillingFollowUpEmail,

@@ -1,5 +1,5 @@
 import type { SocialPostProvider } from "@sokosumi/utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { createSessionMock, executeToolMock, deleteSessionMock } = vi.hoisted(
   () => ({
@@ -9,19 +9,27 @@ const { createSessionMock, executeToolMock, deleteSessionMock } = vi.hoisted(
   }),
 );
 
-vi.mock("@/clients/composio.client", () => ({
+vi.mock("@/clients/composio.client", async (original) => ({
+  ...(await original<typeof import("@/clients/composio.client")>()),
   deleteComposioToolSession: deleteSessionMock,
 }));
 
-vi.mock("@/clients/social-post-providers/tools", () => ({
+vi.mock("@/clients/social-post-providers/tools", async (original) => ({
+  ...(await original<typeof import("@/clients/social-post-providers/tools")>()),
   createComposioToolSession: createSessionMock,
   executeComposioTool: executeToolMock,
 }));
+
+vi.mock("@/config/env", () => ({
+  getEnv: () => ({ ZERNIO_API_KEY: "test-key" }),
+}));
+afterEach(() => vi.unstubAllGlobals());
 
 import {
   publishSocialPostFirstComment,
   socialPostFirstCommentTool,
 } from "./first-comment";
+import { ComposioPublishOutcomeUnknownError, ComposioToolError } from "./tools";
 
 const base = {
   connectedAccountId: "ca_1",
@@ -53,6 +61,84 @@ describe("socialPostFirstCommentTool", () => {
 });
 
 describe("publishSocialPostFirstComment", () => {
+  it.each([408, 409, 503])(
+    "does not offer a blind retry after an ambiguous %i",
+    async (providerStatus) => {
+      executeToolMock.mockRejectedValue(
+        new ComposioToolError({ message: "uncertain", providerStatus }),
+      );
+      await expect(
+        publishSocialPostFirstComment({ ...base, provider: "x" }),
+      ).rejects.toBeInstanceOf(ComposioPublishOutcomeUnknownError);
+      expect(deleteSessionMock).toHaveBeenCalledOnce();
+    },
+  );
+  it("requires a comment receipt, even if the parent succeeded", async () => {
+    executeToolMock.mockResolvedValue({});
+    await expect(
+      publishSocialPostFirstComment({ ...base, provider: "x" }),
+    ).resolves.toBe("unknown");
+    await expect(
+      publishSocialPostFirstComment({ ...base, provider: "tiktok" }),
+    ).resolves.toBe("manual");
+  });
+  describe("Zernio v2 createComment", () => {
+    const input = {
+      ...base,
+      provider: "linkedin" as const,
+      connectedAccountId: "zernio:acct",
+      externalId: "zernio-post",
+    };
+    const receipt = {
+      id: "acct:post:comment",
+      platformCommentId: "urn:li:comment:(activity:123,456)",
+      platform: "linkedin",
+      isReply: false,
+    };
+    it("posts a top-level comment with the Zernio post id and reuses the key on retry", async () => {
+      const request = vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () =>
+          Response.json(receipt, { status: 201 }),
+        );
+      vi.stubGlobal("fetch", request);
+      await expect(publishSocialPostFirstComment(input)).resolves.toBe("sent");
+      await expect(publishSocialPostFirstComment(input)).resolves.toBe("sent");
+      expect(request).toHaveBeenCalledTimes(2);
+      for (const [url, options] of request.mock.calls) {
+        expect(url).toBe("https://api.zernio.com/v2/comments");
+        expect(options).toMatchObject({
+          method: "POST",
+          headers: {
+            "Idempotency-Key": "first-comment:acct:zernio-post",
+            "Content-Type": "application/json",
+          },
+        });
+        expect(JSON.parse(String(options?.body))).toEqual({
+          accountId: "acct",
+          postId: "zernio-post",
+          text: "#launch",
+        });
+      }
+      expect(createSessionMock).not.toHaveBeenCalled();
+    });
+    it.each([
+      { id: "job" },
+      { data: { commentId: "legacy" } },
+      { ...receipt, id: " " },
+      { ...receipt, platformCommentId: "" },
+      { ...receipt, isReply: true },
+      { ...receipt, platform: "facebook" },
+    ])("does not confirm a partial or unrelated receipt %j", async (body) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(Response.json(body, { status: 201 })),
+      );
+      await expect(publishSocialPostFirstComment(input)).resolves.toBe(
+        "unknown",
+      );
+    });
+  });
   beforeEach(() => {
     vi.resetAllMocks();
     createSessionMock.mockResolvedValue("sess_1");
@@ -254,7 +340,10 @@ describe("publishSocialPostFirstComment", () => {
   );
 
   it("deletes the session when the comment tool refuses", async () => {
-    executeToolMock.mockRejectedValue(new Error("refused"));
+    const { ComposioToolError } = await import("./tools");
+    executeToolMock.mockRejectedValue(
+      new ComposioToolError({ message: "refused" }),
+    );
     await expect(
       publishSocialPostFirstComment({ ...base, provider: "x" }),
     ).rejects.toThrow("refused");

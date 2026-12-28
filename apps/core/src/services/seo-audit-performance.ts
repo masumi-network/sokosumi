@@ -24,10 +24,15 @@ export function auditSearchConsolePeriod(createdAt: Date) {
   return { from: start.toISOString().slice(0, 10), to };
 }
 
+/**
+ * With `reader`, a human member of the same organization report also passes: they read the audit's stored Google
+ * data (ADR 0095). Only the requester takes new reads, because those go through the requester's connection.
+ */
 export async function readAuditSearchConsoleBinding(
   tx: Prisma.TransactionClient,
   taskId: string,
   requester?: SeoActor,
+  reader = false,
 ) {
   const analysis = await tx.projectSeoAnalysis.findUnique({
     where: { taskId },
@@ -65,7 +70,8 @@ export async function readAuditSearchConsoleBinding(
       task.status !== "COMPLETED" ||
       // An archived audit Task leaves the workspace, so its report takes no new Google reads.
       task.archivedAt ||
-      requester.userId !== actor.userId ||
+      (requester.userId !== actor.userId &&
+        !(reader && requester.organizationId)) ||
       requester.workspaceId !== actor.workspaceId ||
       requester.organizationId !== actor.organizationId ||
       requester.owner.kind !== actor.owner.kind ||
@@ -104,6 +110,8 @@ export async function collectSeoAuditPerformance(
     return;
   }
   const { actor, access, pages, period } = binding;
+  if (access.cmo && (requestPropertyTotals || requestPageDiscovery))
+    throw conflict("CMO approval covers the audited pages only.");
   const authorize = async (tx: Prisma.TransactionClient) => {
     const current = await readAuditSearchConsoleBinding(tx, taskId, requester);
     if (JSON.stringify(current) !== JSON.stringify(binding))
@@ -126,6 +134,7 @@ export async function collectSeoAuditPerformance(
     {
       taskId,
       connectionVersion: access.connectionVersion,
+      ...(access.cmo && { cmoProof: { ...access, cmo: access.cmo } }),
       pageDiscovery: Boolean(
         access.includePageDiscovery ||
           (requester && requestPageDiscovery && requestPropertyTotals),

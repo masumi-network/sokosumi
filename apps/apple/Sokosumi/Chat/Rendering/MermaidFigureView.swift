@@ -5,7 +5,7 @@ import SwiftUI
 /// The String Catalog for Mermaid figures (`ChatMermaid.xcstrings`, web `Components.Mermaid`).
 let mermaidTable = "ChatMermaid"
 
-/// Web `MermaidBlock` (row 10d): a fenced `mermaid` block in a message body, drawn as a flowchart once its fence
+/// Web `MermaidBlock`: a fenced `mermaid` block in a message body, drawn as a flowchart once its fence
 /// closes and web's policy accepts it, with its source always one disclosure away. Each figure owns its render task,
 /// as `MessageCodeBlock` owns its highlighting, so hovering or scrolling never draws it again.
 struct MermaidFigureView: View {

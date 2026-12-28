@@ -23,6 +23,8 @@ import { aiGatewayApiKey } from "@/lib/ai-gateway-purpose";
 import { loadSokoBotTurnPurpose } from "@/lib/ai-gateway-turn-purpose";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { actionInputHash } from "@/lib/soko-bot/action-receipts";
 import type { PreparedDeferredTools } from "@/lib/soko-bot/deferred-tools";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
@@ -44,6 +46,10 @@ import {
   truncateUtf8,
 } from "@/lib/soko-bot/persisted-value";
 import {
+  type ModelProviderOptions,
+  reasoningOptions,
+} from "@/lib/soko-bot/reasoning-effort";
+import {
   logRunnerDiagnostic,
   type RunnerDiagnostic,
 } from "@/lib/soko-bot/runner-log-events";
@@ -56,6 +62,7 @@ import {
   readUntilIdle,
 } from "@/lib/soko-bot/stream-model-call";
 import {
+  agentOutputLimit,
   announceTurn,
   changeTools,
   closeTurn,
@@ -75,21 +82,20 @@ import {
   turnRequiresActionProof,
   WEB_TAINT_EVENT,
 } from "@/lib/soko-bot/turn-loop";
-import {
-  turnReasoningEffortOptions,
-  turnRunModel,
-} from "@/lib/soko-bot/turn-model";
+import { turnRunModel } from "@/lib/soko-bot/turn-model";
 import {
   modelUserMessage,
   withReplyLanguage,
 } from "@/lib/soko-bot/turn-model-context";
 import { wellFormed } from "@/lib/soko-bot/well-formed";
+import { cmoTurnPictures } from "@/services/cmo-chat-picture.service";
 import {
   type SokoBotSandboxShell,
   sandboxShellFor,
   sandboxShellNote,
 } from "@/services/soko-bot-secrets.service";
 import { resolveRunnableSokoBotVersion } from "@/services/soko-bot-version.service";
+import type { TurnPicture } from "@/soko-bot-runner/turn-picture";
 
 /**
  * Core's half of a turn whose loop runs in a sandbox VM. The runner holds no
@@ -130,9 +136,9 @@ const PROMPT_CACHE_KEY = /^[\w.-]{1,40}:[0-9a-f]{16}$/;
 export function reasoningSummaryOptions(
   value: unknown,
   model: string,
-): Record<string, Record<string, unknown>> {
+): ModelProviderOptions {
   const options = asRecord(value) ?? {};
-  const out: Record<string, Record<string, unknown>> = {};
+  const out: ModelProviderOptions = {};
   const openai = asRecord(options.openai);
   const summary = openai?.reasoningSummary;
   if (summary === "auto" || summary === "detailed")
@@ -171,18 +177,53 @@ function turnInactive(error: unknown) {
   );
 }
 
+async function refuseSandboxTurn(
+  turnId: string,
+  reason: unknown,
+): Promise<never> {
+  const { sokoBotControlPlane } = await import(
+    "@/services/soko-bot-control-plane.service"
+  );
+  try {
+    await sokoBotControlPlane.endPreCutoverGuestTurn(turnId);
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "soko_bot_guest_sandbox_cleanup" },
+      {
+        message: "Guest sandbox cleanup will retry",
+        why: "The provider or database did not confirm cleanup",
+        fix: "The turns sweep retries the cleanup.",
+      },
+      { turnId, failure: messageSafeErrorFields(error) },
+    );
+  }
+  throw turnInactive(reason);
+}
+
+/**
+ * A guest turn runs in Core only, so a VM started for one before that rule
+ * (with its stored plan and disk) is refused on every call, stopped, and its
+ * turn ended.
+ */
 async function authorizeTurn(claims: TurnTokenClaims) {
   const { sokoBotRuntimeService } = await import(
     "@/services/soko-bot-runtime.service"
   );
+  let authorized: Awaited<ReturnType<typeof sokoBotRuntimeService.authorize>>;
   try {
-    return await sokoBotRuntimeService.authorize({
+    authorized = await sokoBotRuntimeService.authorize({
       sessionId: claims.sessionId,
       turnId: claims.turnId,
     });
   } catch (error) {
-    throw turnInactive(error);
+    return refuseSandboxTurn(claims.turnId, error);
   }
+  if (authorized.guest)
+    return refuseSandboxTurn(
+      claims.turnId,
+      new Error("A guest turn does not run in a sandbox"),
+    );
+  return authorized;
 }
 
 /**
@@ -212,6 +253,8 @@ export interface SandboxTurnStart
     | "deferredTools"
   > {
   message: string;
+  /** Pictures sent with the message, for a Cuso who works with them. */
+  pictures?: TurnPicture[];
   deadlineAt: string;
   budgetMs: number;
   maxSteps: number;
@@ -239,7 +282,7 @@ export async function startSandboxTurn(
       prepareTurn(claims.sessionId, claims.turnId, { sandbox: true }),
     );
   } catch (error) {
-    throw turnInactive(error);
+    return refuseSandboxTurn(claims.turnId, error);
   }
   const started = await prisma.sokoBotRuntimeEvent.findFirst({
     where: { turnId: claims.turnId, type: "turn.started" },
@@ -278,11 +321,13 @@ export async function startSandboxTurn(
     stored.userMessage,
     replyLanguage,
   );
+  const sent = await cmoTurnPictures(claims.turnId, stored.userMessage);
   const durationMs = stored.deadlineAt.getTime() - stored.createdAt.getTime();
   const budgetClass = storedTurnBudgetClass(stored.classification);
   return {
     ...turn,
-    message: shellNote ? `${message}\n\n${shellNote}` : message,
+    message: [message, shellNote, sent?.note].filter(Boolean).join("\n\n"),
+    ...(sent ? { pictures: sent.pictures } : {}),
     ...(shell ? { shell } : {}),
     ...(turn.planLoop || turn.completionDecider
       ? { changeTools: [...changeTools()] }
@@ -319,6 +364,7 @@ export async function runSandboxTool(
   input: { capability: string; toolCallId?: string; toolInput: unknown },
 ): Promise<unknown> {
   const { capability } = input;
+  await authorizeTurn(claims);
   // Search runs in Core, straight against the search API, not as a model call.
   if (capability === "web_search") {
     const { runCoreWebTool } = await import("@/lib/soko-bot/core-web-tools");
@@ -704,27 +750,17 @@ export async function proxySandboxModelCall(
     purpose,
   });
   const summary = reasoningSummaryOptions(payload.providerOptions, model);
-  const effort = turnReasoningEffortOptions({
-    version,
-    model,
-    complexity: authorized.complexity,
-    clientTurnId: authorized.turn.clientTurnId,
-  });
-  const openaiOptions = {
-    ...summary.openai,
-    ...effort.openai,
-    ...(version.parallelReads && model.startsWith("openai/")
-      ? { parallelToolCalls: true }
-      : {}),
-  };
-  const reasoning = {
-    ...summary,
-    ...(Object.keys(openaiOptions).length > 0 ? { openai: openaiOptions } : {}),
-  };
+  delete payload.reasoning;
+  payload.maxOutputTokens = agentOutputLimit(payload.maxOutputTokens);
   payload.providerOptions = {
     // The runner may only ask for a reasoning summary and a well-formed
     // prompt cache key; routing, region, retention and effort stay Core's.
-    ...reasoning,
+    ...reasoningOptions(
+      model,
+      authorized.reasoningEffort,
+      summary,
+      version.parallelReads,
+    ),
     // No Gateway caching: "auto". A promptCacheKey only comes from a version
     // whose system prompt and tools stay the same across turns: tried while
     // the packet sat in the system prompt (the Personal CRM run), a key
@@ -885,6 +921,7 @@ export async function completeSandboxTurn(
       log,
       turnId: claims.turnId,
       text: input.text,
+      ownerRequest: authorized.ownerRequest,
       finishReason: input.finishReason,
       // Same tools and rule the prompt was built with, so the answer is
       // parsed the way the model was told to write it.

@@ -41,8 +41,7 @@ describe("NewsletterTabs", () => {
     render(<NewsletterTabs ariaLabel="Newsletter sections" tabs={TABS} />);
 
     const nav = screen.getByRole("navigation", { name: "Newsletter sections" });
-    expect(nav).toHaveClass("bg-card-background", "rounded-lg", "w-fit");
-    expect(nav).toHaveClass("overflow-x-auto");
+    expect(nav).toHaveClass("w-max", "h-10", "md:h-8");
     expect(nav).not.toHaveClass("border-b");
     expect(screen.queryByRole("tablist")).toBeNull();
 

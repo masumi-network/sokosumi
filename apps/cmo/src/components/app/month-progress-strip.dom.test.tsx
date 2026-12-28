@@ -58,7 +58,7 @@ function render(
     messages: [];
     work: [];
   }>,
-  initialView: View = "chat",
+  initialView: View = "results",
 ) {
   act(() =>
     root.render(
@@ -112,14 +112,16 @@ function go(page: string) {
   act(() => link?.click());
 }
 
-it("sits on top of every page but Today while the month is made, and opens the Calendar", () => {
+it("sits on top of every page, Today included, while the month is made, and opens the Calendar", () => {
   render(month({}), undefined, "today");
-  expect(host.querySelector(".month-strip")).toBeNull();
+  expect(host.querySelector(".month-strip")?.textContent).toContain(
+    "4 of 10 ready",
+  );
   expect(
     host.querySelector(".today-month .month-status")?.textContent,
   ).toContain("Making visuals and videos");
 
-  go("Chat");
+  go("Results");
   const strip = host.querySelector(".month-strip[role='status']");
   expect(strip?.textContent).toContain("Making visuals and videos");
   expect(strip?.textContent).toContain("4 of 10 ready");
@@ -147,7 +149,7 @@ it("leaves once the month is made", async () => {
   render(
     polled,
     async () => ({ overview: polled, messages: [], work: [] }),
-    "chat",
+    "results",
   );
   expect(host.querySelector(".month-strip")).not.toBeNull();
 
@@ -167,7 +169,7 @@ it("leaves a stopped month to Today and the chat card, since the owner can't act
       retryAt: new Date(Date.now() + 60_000).toISOString(),
     }),
     undefined,
-    "chat",
+    "results",
   );
   expect(host.querySelector(".month-strip")).toBeNull();
 });
@@ -181,8 +183,8 @@ it("follows the approved strategy while a newer draft waits", () => {
     approvedStrategy: {
       ...cmoStrategy,
       channels: [
-        { channel: "x", cadence: "6 a day" },
-        { channel: "linkedin", cadence: "1 a day" },
+        { channel: "x", cadence: "4 a day" },
+        { channel: "linkedin", cadence: "4 a week" },
       ],
       monthWriter: { state: "examples", attempts: 0 },
     },
@@ -191,7 +193,7 @@ it("follows the approved strategy while a newer draft waits", () => {
   render(overview);
   const strip = host.querySelector(".month-strip");
   expect(strip?.textContent).toContain("Planning your month, topic by topic");
-  expect(strip?.textContent).toContain("At least 196 posts");
+  expect(strip?.textContent).toContain("At least 128 posts");
 });
 
 it("says Scheduling, not Making visuals, when the only picture left was given up", () => {

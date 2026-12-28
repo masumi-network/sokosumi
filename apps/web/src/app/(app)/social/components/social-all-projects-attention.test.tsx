@@ -3,6 +3,7 @@ import { SOCIAL_PUBLIC_PROVIDERS } from "@sokosumi/utils";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "@/../messages/en.json";
 import { SocialProviderAvailabilityProvider } from "@/contexts/social-provider-availability-context";
@@ -40,15 +41,17 @@ function setup(items: WorkspaceSocialPost[], hasMore = false, query = "") {
       timeZone="UTC"
       formats={createFormats()}
     >
-      <SocialProviderAvailabilityProvider
-        enabledProviders={SOCIAL_PUBLIC_PROVIDERS}
-      >
-        <SocialAllProjectsAttention
-          query={query}
-          hasMore={hasMore}
-          items={items}
-        />
-      </SocialProviderAvailabilityProvider>
+      <NuqsTestingAdapter searchParams={query ? { q: query } : {}}>
+        <SocialProviderAvailabilityProvider
+          enabledProviders={SOCIAL_PUBLIC_PROVIDERS}
+        >
+          <SocialAllProjectsAttention
+            query={query}
+            hasMore={hasMore}
+            items={items}
+          />
+        </SocialProviderAvailabilityProvider>
+      </NuqsTestingAdapter>
     </NextIntlClientProvider>,
   );
 }

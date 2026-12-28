@@ -99,8 +99,9 @@ vi.mock("@/helpers/compensating-refund", async (importOriginal) => {
         outside.hold = undefined;
         // Which backend holds the rows, for the probe of who waits for it.
         // `observe` leaves this one statement out of what it records.
-        const [backend] =
-          await tx.$queryRawUnsafe<{ pid: number }[]>(HELD_BACKEND_SQL);
+        const [backend] = await tx.$queryRaw<
+          { pid: number }[]
+        >`SELECT pg_backend_pid() AS pid`;
         held.reached(backend?.pid ?? -1);
         await held.release;
       }

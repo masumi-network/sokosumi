@@ -15,12 +15,15 @@ import { LazyOnboardingFlow } from "../components/onboarding/flow-entry";
 import { SignedIn } from "../components/signed-in";
 import { getAuth } from "../lib/auth";
 import { cusoRoom } from "../lib/chat-messages";
+import { commercialCalendarId } from "../lib/commercials";
 import {
   adsReturnErrorFromCode,
   connectReturnError,
+  connectReturnNotice,
   measureReturnError,
 } from "../lib/connect-return";
 import { asSignedInPersonInPage, renderRequestHeaders } from "../lib/core";
+import { GOOGLE_SOURCES } from "../lib/google-setup";
 import { LAST_CUSO_COOKIE } from "../lib/last-cuso";
 import { monthRevision } from "../lib/month";
 import { isValidPersonName, personName } from "../lib/person-name";
@@ -32,6 +35,7 @@ import {
   addCompetitorMoveToStrategy,
   addNewsletterSubscriber,
   addTrendSource,
+  adminRestartCmo,
   answerBrandQuestion,
   answerPlanQuestion,
   applyPlanAnswers,
@@ -49,6 +53,7 @@ import {
   connectSetupChannel,
   createMetaCampaign,
   createNewsletterIssue,
+  decideAdChange,
   declineDraft,
   disconnectChannel,
   discoverTrendWatchlist,
@@ -59,14 +64,18 @@ import {
   importNewsletterSubscribers,
   launchAd,
   loadAdCampaigns,
+  loadAdReviews,
   loadApp,
   loadBrandMedia,
   loadChatWork,
   loadChatWorkTable,
   loadChatWorkText,
+  loadComments,
+  loadCommercial,
   loadCompetitors,
   loadCusos,
   loadMessages,
+  loadMetaPreview,
   loadNewsletter,
   loadOverview,
   loadPictures,
@@ -79,7 +88,10 @@ import {
   loadTrendBreakouts,
   loadTrendPost,
   loadTrendWatchlist,
+  managedGoogleAds,
+  markChatRead,
   markLandingPageLive,
+  markPosted,
   markUpgradeSeen,
   onboard,
   openPortal,
@@ -90,20 +102,31 @@ import {
   removeCompetitor,
   removeTrendSource,
   requestStrategy,
+  retryCommercial,
+  retryFirstComment,
   retryLearning,
   revertUpdate,
   saveBrandBrain,
   saveNewsletterSettings,
+  scheduleCommercial,
   searchKeywords,
   sendMessage,
   sendNewsletterIssue,
   sendNewsletterTestEmail,
+  sendSeoChangesToBuilder,
   setAdBudget,
   setAdCampaignStatus,
+  setAuditAccess,
   setChannelMode,
+  setEmailAsks,
+  setMetaAdBudget,
   setNewsletterSendingDomain,
+  setPostingMode,
   setPresenter,
+  setRecoveryEmails,
   setSeoSuggestionStatus,
+  setSeoSuggestionText,
+  setSiteBuilder,
   setTimeZone,
   shareStrategy,
   skipBrandQuestions,
@@ -116,9 +139,11 @@ import {
   updateNewsletterIssue,
   updatePieceText,
   updateVideoSettings,
+  uploadChatPicture,
   verifyNewsletterDomain,
 } from "./cmo-actions";
 import { saveName } from "./name-actions";
+import { runSpotCheck } from "./spot-check-action";
 
 /** A repeated query param arrives as a list; the first one counts. */
 function first(value: string | string[] | undefined): string | undefined {
@@ -160,7 +185,7 @@ async function signUpWebsite(
 /** The organizations the person belongs to, for the hire form's "Where". */
 async function organizationsOf(
   asPerson: Awaited<ReturnType<typeof asSignedInPersonInPage>>,
-): Promise<{ id: string; name: string }[]> {
+): Promise<{ id: string; name: string }[] | null> {
   const { data, response } = await getUsersByIdOrganizations({
     ...asPerson,
     path: { id: "me" },
@@ -168,7 +193,7 @@ async function organizationsOf(
   if (!data) {
     // Without them the form still hires into a new organization.
     console.error(`Core did not list the organizations (${response?.status})`);
-    return [];
+    return null;
   }
   return data.data.map(({ id, name }) => ({ id, name }));
 }
@@ -225,13 +250,20 @@ export interface HomeSearchParams {
   cusos?: string | string[];
   /** "Hire a new Cuso" and Start over: the hire form. */
   hire?: string | string[];
+  /** With `hire`: they just claimed an invite, so no way back to "Your Cusos". */
+  invited?: string | string[];
   /** With `hire`: the Project of the Cuso to hire a test copy of. */
   testCopyOf?: string | string[];
   connect?: string | string[];
   ads?: string | string[];
   measure?: string | string[];
+  retry?: string | string[];
   from?: string | string[];
   signed_in?: string | string[];
+  /** A post to open on Today: the QR code on a computer points here. */
+  post?: string | string[];
+  /** Optional weekly commercial job id to open directly on the Calendar. */
+  commercial?: string | string[];
 }
 
 interface HomeProps {
@@ -318,14 +350,14 @@ export async function Home({ searchParams, view }: HomeProps) {
     // Cuso goes into a new organization or one the person belongs to (ADR 0065).
     const [websiteUrl, organizations] = await Promise.all([
       signUpWebsite(asPerson),
-      organizationsOf(asPerson),
+      organizationsOf(asPerson).catch(() => null),
     ]);
     return (
       <Onboarding
         websiteUrl={websiteUrl}
         organizations={organizations}
         signOut={signOut}
-        cusoPicker={opened.cusoPicker}
+        cusoPicker={opened.cusoPicker && first(params.invited) === undefined}
         testCopyOf={first(params.testCopyOf) || undefined}
         onboard={onboard}
       />
@@ -344,6 +376,7 @@ export async function Home({ searchParams, view }: HomeProps) {
   const room = cusoRoom(overview);
   const adsError = adsReturnErrorFromCode(first(params.ads) ?? null);
   const measureError = measureReturnError(first(params.measure) ?? null);
+  const retry = first(params.retry);
   if (overview.onboardingStep !== "done" || backInHiring) {
     const skipped = await skippedSteps(projectId);
     // The app's pages open once onboarding ends; until then it is the first run.
@@ -363,7 +396,17 @@ export async function Home({ searchParams, view }: HomeProps) {
         plans={
           overview.onboardingStep === "accounts"
             ? []
-            : await loadPlans().catch(() => [])
+            : ((await loadPlans().catch(() => null)) ?? [])
+        }
+        googleSetup={
+          first(params.from) === "research"
+            ? {
+                error: measureError,
+                initial: GOOGLE_SOURCES.filter(
+                  (source) => !retry || retry === "both" || retry === source,
+                ),
+              }
+            : null
         }
         returnedFromCheckout={step === "subscribed"}
         actions={{
@@ -383,11 +426,11 @@ export async function Home({ searchParams, view }: HomeProps) {
           applyPlanAnswers: applyPlanAnswers.bind(null, projectId),
           skipBrandQuestions: skipBrandQuestions.bind(null, projectId),
           finishAccounts: finishAccounts.bind(null, projectId),
+          setChannelMode: setChannelMode.bind(null, projectId),
+          setPostingMode: setPostingMode.bind(null, projectId),
           connectChannel: connectSetupChannel.bind(null, projectId),
           connectMeasurement: connectMeasurement.bind(null, projectId),
           connectAds: connectAds.bind(null, projectId),
-          setPresenter: setPresenter.bind(null, projectId),
-          clearPresenter: clearPresenter.bind(null, projectId),
           startPlanCheckout: startPlanCheckout.bind(null, projectId),
           startOver: startOver.bind(null, projectId),
           startTopUp: startTopUp.bind(null, projectId),
@@ -417,13 +460,14 @@ export async function Home({ searchParams, view }: HomeProps) {
   ]);
   return (
     <LazyCmoApp
+      viewerId={person.data.data.id}
       overview={overview}
       monthRevision={revision}
       manyCusos={manyCusos}
       mayHire={mayHire}
       plans={
         overview.billing.viewerCanManage && overview.billing.tier
-          ? await loadPlans().catch(() => [])
+          ? await loadPlans().catch(() => null)
           : []
       }
       messages={messages}
@@ -432,15 +476,30 @@ export async function Home({ searchParams, view }: HomeProps) {
       email={session.user.email}
       image={session.user.image ?? null}
       initialView={initialView}
+      initialPostId={first(params.post) || null}
+      initialFocusEntry={
+        initialView === "calendar" && first(params.commercial)
+          ? commercialCalendarId(first(params.commercial)!)
+          : null
+      }
       connectError={
         step === "connect"
           ? connectReturnError(first(params.connect) ?? null)
+          : null
+      }
+      connectNotice={
+        step === "connect"
+          ? connectReturnNotice(first(params.connect) ?? null)
           : null
       }
       adsError={adsError}
       measureError={measureError}
       actions={{
         loadApp: loadApp.bind(null, projectId),
+        loadPlans,
+        markChatRead: markChatRead.bind(null, room),
+        uploadChatPicture: uploadChatPicture.bind(null, projectId),
+        loadComments: loadComments.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),
         sendMessage: sendMessage.bind(null, projectId, room),
@@ -448,10 +507,18 @@ export async function Home({ searchParams, view }: HomeProps) {
         updatePieceText: updatePieceText.bind(null, projectId),
         regenerateVisual: regenerateVisual.bind(null, projectId),
         generateEntry: generateEntry.bind(null, projectId),
+        loadCommercial: loadCommercial.bind(null, projectId),
+        retryCommercial: retryCommercial.bind(null, projectId),
+        scheduleCommercial: scheduleCommercial.bind(null, projectId),
         loadResults: loadResults.bind(null, projectId),
         loadSeo: loadSeo.bind(null, projectId),
+        checkEvidence: runSpotCheck.bind(null, projectId),
+        setAuditAccess: setAuditAccess.bind(null, projectId),
         searchKeywords: searchKeywords.bind(null, projectId),
         setSeoSuggestionStatus: setSeoSuggestionStatus.bind(null, projectId),
+        setSeoSuggestionText: setSeoSuggestionText.bind(null, projectId),
+        setSiteBuilder: setSiteBuilder.bind(null, projectId),
+        sendSeoChangesToBuilder: sendSeoChangesToBuilder.bind(null, projectId),
         markLandingPageLive: markLandingPageLive.bind(null, projectId),
         askCusoForArticles: askCusoForArticles.bind(null, projectId),
         approveStrategy: approveStrategy.bind(null, projectId),
@@ -462,7 +529,10 @@ export async function Home({ searchParams, view }: HomeProps) {
         retryLearning: retryLearning.bind(null, projectId),
         saveBrandBrain: saveBrandBrain.bind(null, projectId),
         pauseEntry: pauseEntry.bind(null, projectId),
+        retryFirstComment: retryFirstComment.bind(null, projectId),
         setChannelMode: setChannelMode.bind(null, projectId),
+        setPostingMode: setPostingMode.bind(null, projectId),
+        markPosted: markPosted.bind(null, projectId),
         approveDraft: approveDraft.bind(null, projectId),
         readTikTokCreator: readTikTokCreator.bind(null, projectId),
         declineDraft: declineDraft.bind(null, projectId),
@@ -504,15 +574,23 @@ export async function Home({ searchParams, view }: HomeProps) {
         disconnectChannel: disconnectChannel.bind(null, projectId),
         connectMeasurement: connectMeasurement.bind(null, projectId),
         connectAds: connectAds.bind(null, projectId),
+        managedGoogleAds: managedGoogleAds.bind(null, projectId),
         launchAd: launchAd.bind(null, projectId),
         createMetaCampaign: createMetaCampaign.bind(null, projectId),
         setAdCampaignStatus: setAdCampaignStatus.bind(null, projectId),
+        loadAdReviews: loadAdReviews.bind(null, projectId),
+        decideAdChange: decideAdChange.bind(null, projectId),
+        loadMetaPreview: loadMetaPreview.bind(null, projectId),
         loadAdCampaigns: loadAdCampaigns.bind(null, projectId),
+        setMetaAdBudget: setMetaAdBudget.bind(null, projectId),
         setTimeZone: setTimeZone.bind(null, projectId),
+        setEmailAsks: setEmailAsks.bind(null, projectId),
+        setRecoveryEmails: setRecoveryEmails.bind(null, projectId),
         setPresenter: setPresenter.bind(null, projectId),
         clearPresenter: clearPresenter.bind(null, projectId),
         updateVideoSettings: updateVideoSettings.bind(null, projectId),
         markUpgradeSeen: markUpgradeSeen.bind(null, projectId),
+        adminRestart: adminRestartCmo.bind(null, projectId),
         startOver: startOver.bind(null, projectId),
         startTopUp: startTopUp.bind(null, projectId),
         skipSubscription: skipSubscription.bind(null, projectId),

@@ -8,7 +8,7 @@ import {
 } from "@sokosumi/utils";
 import type * as Ably from "ably";
 import { useAbly } from "ably/react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { authorizeAbly } from "@/lib/ably/authorize.client";
 import { organizationIdsFromAblyCapability } from "@/lib/ably/organization-ids-from-ably-capability";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
@@ -292,24 +292,4 @@ export function useOrgPresenceMapSync(
       // instances. Detach here would leave this client from org presence.
     };
   }, [ably, organizationId, store]);
-}
-
-/**
- * Live org presence map: userId → online | afk.
- * Users absent from the map are offline (caller uses fallback).
- */
-export function useOrgPresenceMap(
-  organizationId: string | null | undefined,
-): Map<string, ChatPresenceState> {
-  const [store] = useState(createOrgPresenceStore);
-  useOrgPresenceMapSync(organizationId, store);
-  const snapshot = useSyncExternalStore(
-    store.subscribe,
-    store.getSnapshot,
-    store.getServerSnapshot,
-  );
-
-  return organizationId && snapshot.organizationId === organizationId
-    ? snapshot.map
-    : EMPTY_ORG_PRESENCE_MAP;
 }

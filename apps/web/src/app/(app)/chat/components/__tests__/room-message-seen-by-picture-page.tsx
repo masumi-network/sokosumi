@@ -108,7 +108,7 @@ export function PicturePage() {
 export function hydratePicturePage() {
   const host = document.getElementById("fixture");
   if (!host) throw new Error("Missing picture fixture host");
-  hydrateRoot(host, <PicturePage />, {
+  return hydrateRoot(host, <PicturePage />, {
     onRecoverableError(error) {
       document.body.dataset.hydrationError = String(error);
     },

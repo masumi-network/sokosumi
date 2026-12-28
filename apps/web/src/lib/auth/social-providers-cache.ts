@@ -8,8 +8,11 @@ import { CORE_AUTH_REQUEST_TIMEOUT_MS } from "./core-auth-timeout";
 
 export const CORE_SOCIAL_PROVIDERS_PATH = "/auth/social-providers";
 
+/** The optional sign-in buttons Core has credentials for. */
 export interface CoreSocialProviders {
   twitter: boolean;
+  /** Sign in with Claude, for CMO.xyz's MCP connector (ADR 0097). */
+  claude: boolean;
 }
 
 export class CoreSocialProvidersFetchError extends Error {
@@ -70,8 +73,11 @@ export async function getCachedCoreSocialProviders(
   }
 
   try {
-    const body = (await response.json()) as { twitter?: unknown } | null;
-    return { twitter: body?.twitter === true };
+    const body = (await response.json()) as {
+      twitter?: unknown;
+      claude?: unknown;
+    } | null;
+    return { twitter: body?.twitter === true, claude: body?.claude === true };
   } catch (error) {
     if (isHangingPromiseRejection(error)) {
       throw error;

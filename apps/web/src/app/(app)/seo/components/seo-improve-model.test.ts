@@ -1,6 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
 import {
-  SEO_CAPABILITIES,
   SEO_STATISTICS_ANALYTICS_NO_AGGREGATE_NOTE,
   SEO_STATISTICS_ANALYTICS_THRESHOLDING_NOTE,
   SEO_STATISTICS_ANALYTICS_TIME_ZONE_NOTE,
@@ -14,14 +12,9 @@ import {
   seoStatisticsQueryRowsCutNote,
 } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
-import de from "../../../../../messages/de.json";
-import messages from "../../../../../messages/en.json";
-import es from "../../../../../messages/es.json";
 import {
   seoAuditGaps,
-  seoCapabilityGroups,
   seoCustomerAuditGaps,
-  seoCustomerLimitations,
   seoViewNarrowed,
 } from "./seo-improve-model";
 import {
@@ -29,39 +22,6 @@ import {
   seoTestObservation,
   seoTestWorkspace,
 } from "./seo-test-fixture";
-
-describe("seoCapabilityGroups", () => {
-  it("lists every item not built, in the doc's groups and order", () => {
-    const groups = seoCapabilityGroups();
-    const ids = groups.flatMap((group) => group.items.map((item) => item.id));
-    expect(ids).not.toContain(34);
-    expect(ids).toHaveLength(
-      SEO_CAPABILITIES.filter((item) => item.status !== "built").length,
-    );
-    expect(groups.map((group) => group.group)).toEqual([
-      "technical",
-      "content",
-      "keywords",
-      "links",
-      "local",
-      "measurement",
-      "ai",
-      "workflow",
-    ]);
-  });
-
-  it("drops a group left with no open item", () => {
-    const catalog = [
-      { ...SEO_CAPABILITIES[0], status: "partial" as const },
-      { ...SEO_CAPABILITIES[21], status: "planned" as const },
-      { ...SEO_CAPABILITIES[33], status: "built" as const },
-    ];
-    expect(seoCapabilityGroups(catalog).map((group) => group.group)).toEqual([
-      "technical",
-      "keywords",
-    ]);
-  });
-});
 
 describe("customer-facing limitations", () => {
   it("keeps indexing results distinct from missing search traffic, without a manual sync action", () => {
@@ -133,22 +93,6 @@ describe("customer-facing limitations", () => {
       { ...evidence, pageUrls: ["https://unrelated.example/"] },
     ];
     expect(gaps()).toContain("noSearchConsole");
-  });
-
-  it("groups the open catalog into five limits and omits completed areas", () => {
-    expect(seoCustomerLimitations()).toEqual([
-      "site",
-      "content",
-      "research",
-      "measurement",
-      "publishing",
-    ]);
-    const onlyTechnical = SEO_CAPABILITIES.map((item) => ({
-      ...item,
-      status: item.group === "technical" ? item.status : ("built" as const),
-    }));
-    expect(seoCustomerLimitations(onlyTechnical)).toEqual(["site"]);
-    expect(seoCustomerLimitations([])).toEqual([]);
   });
 
   it("keeps a statistics recovery action when a later truncated-data note has no action", () => {
@@ -393,65 +337,5 @@ describe("seoAuditGaps", () => {
       { message: "paidOff", fix: null },
       { message: "historyLimited", count: 200, fix: null },
     ]);
-  });
-});
-
-describe("Item 38", () => {
-  it("names each section table that has no export", () => {
-    // A Table inside a section is a data table; a folded <table> beside a chart is its text alternative.
-    const dir = new URL(".", import.meta.url);
-    const withoutCsv = readdirSync(dir)
-      .filter((file) => file.endsWith(".tsx") && !file.includes(".test."))
-      // The Overview lists the top rows of sections that export their whole table one "View all" away.
-      .filter((file) => file !== "seo-traffic-overview.tsx")
-      .filter((file) => {
-        const source = readFileSync(new URL(file, dir), "utf8");
-        return (
-          /<Table[\s>]/.test(source) &&
-          /<(SeoSection|SeoFold)[\s>]/.test(source) &&
-          !source.includes("<SeoExportMenu")
-        );
-      });
-    const names: Record<string, string> = {
-      "seo-ai-assistants.tsx": "AI assistants",
-      "seo-breakdown.tsx": "Countries and devices",
-      "seo-landing-engagement.tsx":
-        messages.App.Seo.traffic.landingEngagement.title,
-      "seo-markets.tsx": messages.App.Seo.markets.title,
-      "seo-site-speed.tsx": messages.App.Seo.siteSpeed.title,
-    };
-    expect(withoutCsv.sort()).toEqual(Object.keys(names).sort());
-    const missing = SEO_CAPABILITIES.find((item) => item.id === 38)?.missing;
-    for (const name of Object.values(names)) expect(missing).toContain(name);
-    for (const { App } of [messages, de, es])
-      expect(App.Seo.improve.items["38"].missing).toContain(
-        App.Seo.traffic.landingEngagement.title,
-      );
-    // seoCsv picks the separator from the app language; Excel reads the computer's region.
-    expect(missing).toContain("separator follows the app language");
-  });
-});
-
-describe("Improve messages", () => {
-  it("start each button's accessible name with its visible text (WCAG 2.5.3)", () => {
-    for (const { App } of [messages, de, es]) {
-      const seo = App.Seo;
-      for (const [visible, label] of [
-        [seo.improve.request, seo.improve.requestLabel],
-      ])
-        expect(label.startsWith(visible), label).toBe(true);
-    }
-  });
-
-  it("say each item in English as the catalog does", () => {
-    const items = messages.App.Seo.improve.items as Record<
-      string,
-      { title: string; missing: string }
-    >;
-    for (const item of SEO_CAPABILITIES)
-      expect(items[String(item.id)], `item ${item.id}`).toEqual({
-        title: item.title,
-        missing: item.missing ?? "",
-      });
   });
 });

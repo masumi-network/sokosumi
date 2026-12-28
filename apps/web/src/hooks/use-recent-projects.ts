@@ -27,9 +27,6 @@ export type RecentProjectsScope = VisitLogScope;
 
 export const recentProjectsStorageKey = recentProjects.storageKey;
 
-/** Newest visit first, each project once. Pure — no storage. */
-export const appendProjectVisit = recentProjects.append;
-
 /** Distinct project ids for this user and workspace, most recently opened first. */
 export const useRecentProjectIds = recentProjects.useLog;
 

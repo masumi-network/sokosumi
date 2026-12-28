@@ -188,7 +188,7 @@ export function GuestInviteSection({ roomId }: GuestInviteSectionProps) {
       </div>
 
       {/* Email invite — direct, known recipient */}
-      <div className="bg-card-background min-w-0 space-y-3 overflow-hidden rounded-lg border p-3">
+      <div className="bg-card-background min-w-0 space-y-3 overflow-hidden rounded-lg p-3">
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-medium">{t("emailTitle")}</p>
           <p className="text-muted-foreground text-xs">
@@ -277,7 +277,7 @@ export function GuestInviteSection({ roomId }: GuestInviteSectionProps) {
       </div>
 
       {/* Shareable link — multi-use, no email required */}
-      <div className="bg-card-background min-w-0 space-y-3 overflow-hidden rounded-lg border p-3">
+      <div className="bg-card-background min-w-0 space-y-3 overflow-hidden rounded-lg p-3">
         <div className="min-w-0 space-y-1">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Link2 className="size-4 shrink-0" aria-hidden />

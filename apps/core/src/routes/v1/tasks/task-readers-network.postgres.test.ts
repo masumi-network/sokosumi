@@ -434,7 +434,7 @@ describe.runIf(enabled)("Task event readers", () => {
         },
       },
     });
-    expectCursorPageSql(statements, "taskEvent", onSplitLayout ? 16 : 17, {
+    expectCursorPageSql(statements, "taskEvent", onSplitLayout ? 17 : 18, {
       retained: first.id,
       lookahead: lookahead.id,
     });
@@ -459,7 +459,7 @@ describe.runIf(enabled)("Task event readers", () => {
         },
       },
     });
-    expect(poll.statements).toHaveLength(onSplitLayout ? 12 : 13);
+    expect(poll.statements).toHaveLength(onSplitLayout ? 13 : 14);
   });
 
   it.each([

@@ -9,13 +9,7 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmi4gmksz000104l8wps8p7fp",
-  }),
-});
+import { jobParamsSchema } from "../../params";
 
 const inputRequestSchema = z.object({
   eventId: z.string().openapi({ example: "event_123" }),
@@ -33,7 +27,7 @@ const route = withCoworkerContextHeaderParameters(
     description: "Get pending input request for a job",
     tags: ["Jobs"],
     request: {
-      params,
+      params: jobParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

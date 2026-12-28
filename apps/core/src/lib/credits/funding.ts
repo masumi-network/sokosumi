@@ -142,6 +142,7 @@ export async function getCurrentSubscriptionCredits(params: {
   const buckets = await params.scope.networkDb.creditBucket.findMany({
     select: {
       amount: true,
+      consumedCents: true,
       id: true,
     },
     where: currentPeriodBucketWhere,
@@ -156,17 +157,9 @@ export async function getCurrentSubscriptionCredits(params: {
   }
 
   const bucketIds = buckets.map((bucket) => bucket.id);
-  const [lifetimeUsedRows, periodUsedRows] = await Promise.all([
-    params.scope.networkDb.creditConsumption.groupBy({
-      by: ["bucketId"],
-      where: {
-        bucketId: { in: bucketIds },
-      },
-      _sum: {
-        amount: true,
-      },
-    }),
-    params.scope.networkDb.creditConsumption.groupBy({
+  // Lifetime usage is the bucket's own total; only the period needs dated rows.
+  const periodUsedRows = await params.scope.networkDb.creditConsumption.groupBy(
+    {
       by: ["bucketId"],
       where: {
         bucketId: { in: bucketIds },
@@ -178,12 +171,9 @@ export async function getCurrentSubscriptionCredits(params: {
       _sum: {
         amount: true,
       },
-    }),
-  ]);
-
-  const lifetimeUsedByBucketId = new Map(
-    lifetimeUsedRows.map((row) => [row.bucketId, row._sum.amount ?? 0n]),
+    },
   );
+
   const periodUsedByBucketId = new Map(
     periodUsedRows.map((row) => [row.bucketId, row._sum.amount ?? 0n]),
   );
@@ -192,7 +182,7 @@ export async function getCurrentSubscriptionCredits(params: {
     buckets.map((bucket) =>
       currentPeriodBucketContribution(
         bucket.amount,
-        lifetimeUsedByBucketId.get(bucket.id) ?? 0n,
+        bucket.consumedCents,
         periodUsedByBucketId.get(bucket.id) ?? 0n,
       ),
     ),

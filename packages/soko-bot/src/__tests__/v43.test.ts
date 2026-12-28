@@ -7,12 +7,12 @@ import {
   getSokoBotVersion,
   SOKO_BOT_VERSIONS,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
 import {
   SLACK_INBOX_SKILL_ID,
   sokoBotReadsSlack,
 } from "../versions/slack-skills.js";
 import { sokoBotReadsXDms } from "../versions/x-dms-skills.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("v43", () => {
   const v42 = getSokoBotVersion("v42");
@@ -20,7 +20,7 @@ describe("v43", () => {
 
   it("is v42 plus the Slack skill, opt-in beside the v42 default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(SOKO_BOT_VERSIONS.at(-1)?.id).toBe("v43");
+    expect(SOKO_BOT_VERSIONS.map((v) => v.id)).toContain("v43");
     expect(v43.skills).toEqual([...v42.skills, SLACK_INBOX_SKILL_ID]);
     const behaviour = (version: typeof v42) => ({
       ...version,
@@ -39,7 +39,7 @@ describe("v43", () => {
     expect(sokoBotReadsSlack(v43.skills)).toBe(true);
     expect(sokoBotReadsXDms(v43.skills)).toBe(true);
     for (const version of SOKO_BOT_VERSIONS)
-      if (version.id !== "v43")
+      if (!["v43", "v44", "v45", "v46"].includes(version.id))
         expect(sokoBotReadsSlack(version.skills), version.id).toBe(false);
   });
 

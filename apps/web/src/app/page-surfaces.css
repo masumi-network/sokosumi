@@ -1,0 +1,155 @@
+/* Page surfaces and the header search (DESIGN.md, Page surfaces and Page
+   header). Unlayered on purpose: these rules win over the utilities on the
+   same element. */
+
+/* A holder has no look of its own. */
+.page-holder {
+  padding: 0;
+}
+
+/* Where nothing but items stack, they become one box with hairlines. The first
+   and last row take the box's corners instead of the box clipping them, so a
+   row's focus ring stays whole. */
+:is(.page-holder.flex-col, .page-holder .flex-col):has(> .page-holder-item):not(
+  :has(> :not(.page-holder-item))
+),
+.page-holder:is(ul, ol):not(.grid):has(> li > .page-holder-item),
+.page-holder :is(ul, ol):not(.grid):has(> li > .page-holder-item) {
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px);
+
+  > .page-holder-item,
+  > li > .page-holder-item {
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+  > li {
+    margin: 0;
+  }
+  > .page-holder-item:first-child,
+  > li:first-child > .page-holder-item {
+    border-start-start-radius: calc(var(--radius) + 3px);
+    border-start-end-radius: calc(var(--radius) + 3px);
+  }
+  > .page-holder-item:last-child,
+  > li:last-child > .page-holder-item {
+    border-bottom-width: 0;
+    border-end-start-radius: calc(var(--radius) + 3px);
+    border-end-end-radius: calc(var(--radius) + 3px);
+  }
+}
+
+/* One height for every control in a page header, whatever size the page gave
+   it: 40px for a finger, 32px from 48rem. */
+[data-page-header] {
+  --page-control: 2.5rem;
+
+  /* A Button that opens a menu or a popover carries that trigger's slot. */
+  :is([data-slot="button"], [data-slot$="-trigger"]):not(
+      .page-header-search *,
+      [role="tab"]
+    ) {
+    height: var(--page-control);
+    &:is(.size-7, .size-8, .size-9, .size-10) {
+      width: var(--page-control);
+    }
+  }
+  :is([role="tablist"], [data-slot="toggle-group"]) {
+    height: var(--page-control);
+    flex: none;
+    flex-wrap: nowrap;
+    padding: 0.125rem;
+    width: max-content;
+    max-width: none;
+
+    > :is(button, a) {
+      height: 100%;
+      min-height: 0;
+      padding-block: 0;
+      white-space: nowrap;
+    }
+  }
+}
+
+@media (width >= 48rem) {
+  [data-page-header] {
+    --page-control: 2rem;
+  }
+}
+
+/* The header's search is the field itself, only narrow: an icon that opens on
+   a click or on Ctrl/Cmd+F, so focus never moves. It stays open while it holds
+   a query. */
+.page-header-search {
+  flex: none;
+  width: 2.5rem;
+  min-width: 0;
+  max-width: 100%;
+
+  > input {
+    height: 2.5rem;
+    text-overflow: ellipsis;
+  }
+  &:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+    > input {
+      padding-inline: 0;
+      border-color: transparent;
+      background: transparent;
+      box-shadow: none;
+      color: transparent;
+      cursor: pointer;
+
+      &::placeholder {
+        color: transparent;
+      }
+      &:hover {
+        background: var(--accent);
+      }
+    }
+    > svg {
+      inset-inline-start: calc(50% - 0.5rem);
+      color: var(--foreground);
+    }
+  }
+  &:is(:focus-within, :has(> input:not(:placeholder-shown))) > input {
+    padding-inline-end: 2.75rem;
+  }
+}
+
+@media (width < 48rem) {
+  /* Open on a phone: a row of its own under the title. The row closes late,
+     so a tap on what sits below it still lands. */
+  .page-header-search {
+    transition:
+      flex 0s 200ms allow-discrete,
+      order 0s 200ms allow-discrete;
+  }
+  .page-header-search:is(:focus-within, :has(> input:not(:placeholder-shown))) {
+    order: 1;
+    flex: 1 0 100%;
+    transition-delay: 0s;
+  }
+}
+
+@media (width >= 48rem) {
+  .page-header-search {
+    width: 2rem;
+    /* Closes late, so a click on the button beside it still lands. */
+    transition: width 160ms ease-out 200ms;
+
+    > input {
+      height: 2rem;
+    }
+    &:is(:focus-within, :has(> input:not(:placeholder-shown))) {
+      width: 16rem;
+      transition-delay: 0ms;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-header-search {
+    transition-duration: 0ms;
+  }
+}

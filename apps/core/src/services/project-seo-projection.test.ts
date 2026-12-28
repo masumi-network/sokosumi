@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type PublicSeoPayload,
   parsePublicSeoArtifact,
+  seoRowReport,
 } from "@/helpers/project-seo-report";
 import { normalizeGscStatistics } from "@/lib/seo/native-statistics";
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
@@ -118,6 +119,35 @@ function metricObservation(input: Input, at: string, value: number) {
     },
   };
 }
+it("shows only the matching default statistics as partial for a larger report", () => {
+  const input = fixture();
+  const [main] = input.pages;
+  for (let i = 1; i < 12; i++) {
+    input.pages.push({
+      ...main!,
+      id: randomUUID(),
+      url: `https://example.test/related-${i}`,
+      relationship: "related",
+      relatedToPageId: main!.id,
+      createdAt: new Date(+now + i),
+    });
+  }
+  input.scope.pages = input.pages;
+  input.scope.pageIds = input.pages.map((page) => page.id);
+  const targets = input.pages.slice(0, 10);
+  const sync = metricObservation(input, now.toISOString(), 42);
+  sync.pageIds = targets.map((page) => page.id);
+  sync.payload.pageUrls = targets.map((page) => page.url);
+  input.observations = [sync];
+  const result = projectSeoProjection(input);
+  expect(result.scope.pageIds).toHaveLength(12);
+  expect(result.metrics).toMatchObject([{ value: 42, coverage: "partial" }]);
+  expect(result.metrics[0]?.notes[0]).toContain("10 of 12 pages");
+  sync.pageIds[0] = input.pages[10]!.id;
+  sync.payload.pageUrls[0] = input.pages[10]!.url;
+  expect(projectSeoProjection(input).metrics).toEqual([]);
+});
+
 function searchObservation(input: Input, at: string) {
   return {
     ...metricObservation(input, at, 2),
@@ -193,6 +223,27 @@ function actionFixture() {
 }
 
 describe("stored SEO workspace projections", () => {
+  it("shows whole-run rechecks only on that run, without stored item indices or unrelated page counts", () => {
+    const input = fixture();
+    const row = observation(
+      input,
+      parsePublicSeoArtifact(legacyReport()),
+      "2026-11-02T12:00:00Z",
+    );
+    const recheck = {
+      baselineId: randomUUID(),
+      baselineAt: "2026-10-25T10:00:00.000Z",
+      actions: { passed: 1, partial: 1, stillOpen: 0, unverified: 2 },
+      findings: { passed: 2, stillOpen: 0, unverified: 1 },
+    };
+    row.checkSummary = {
+      recheck: { ...recheck, actionIndices: { passed: [3] } },
+    };
+    input.observations = [row];
+    expect(projectSeoProjection(input).runs?.[0].recheck).toEqual(recheck);
+    input.query = { pageId: input.scope.pageIds[0] };
+    expect(projectSeoProjection(input).runs?.[0].recheck).toBeUndefined();
+  });
   it("projects historical focused module counts without adding phantom rule checks", () => {
     const input = fixture();
     const payload = parsePublicSeoArtifact(focusedReport());
@@ -2291,6 +2342,23 @@ describe("stored SEO workspace projections", () => {
     }
   });
 
+  it("reads each Report the workspace load parsed instead of parsing its payload again", () => {
+    const { input, pass } = actionFixture();
+    const expected = projectSeoProjection(input, now);
+    // An unreadable payload proves no reader parses it: each takes the parsed Report.
+    input.observations = input.observations.map((row) => ({
+      ...row,
+      payload: {},
+      report: seoRowReport(row),
+    }));
+    const projected = projectSeoProjection(input, now);
+    expect(projected).toEqual(expected);
+    expect(projected.actions[0]).toMatchObject({
+      status: "verified",
+      verifiedAt: pass.observedAt.toISOString(),
+    });
+  });
+
   it("requires a later compatible explicit pass to verify an implemented action", () => {
     const { input, pass } = actionFixture();
     // The dates a chart marks: the Task's completion and the check that confirmed the fix.
@@ -2359,6 +2427,64 @@ describe("stored SEO workspace projections", () => {
     expect(projectSeoProjection(input).findings).toHaveLength(1);
     pass.payload = payload;
     expect(projectSeoProjection(input).findings).toHaveLength(0);
+  });
+
+  it("keeps same-site warnings and requires agreement on weak matches per ranking URL", () => {
+    const input = fixture();
+    const raw = legacyReport();
+    const ranked = {
+      ...raw.rankingData.competitors[0],
+      url: "https://rival.example/a",
+      keywords: [{ keyword: "example", position: 2 }],
+    };
+    const weak = { ...ranked, relevance: "weak_match" };
+    const other = { ...weak, url: "https://rival.example/b" };
+    const own = { ...ranked, url: "https://example.test/other" };
+    const payload = parsePublicSeoArtifact({
+      ...raw,
+      rankingData: {
+        ...raw.rankingData,
+        competitors: [
+          weak,
+          ranked,
+          weak,
+          other,
+          other,
+          own,
+          { ...own, relevance: "same_site" },
+          own,
+          { ...weak, source: "owner", url: "https://picked.example/" },
+          { ...ranked, relevance: "same_site", url: "https://picked.example/" },
+          { ...weak, relevance: "future", url: "https://legacy.example/" },
+        ],
+      },
+    });
+    const older = parsePublicSeoArtifact({
+      ...raw,
+      rankingData: {
+        ...raw.rankingData,
+        competitors: [{ ...ranked, url: other.url }],
+      },
+    });
+    input.observations = [
+      observation(input, payload, raw.header.capturedAt),
+      observation(input, older, "2024-01-01T00:00:00.000Z"),
+    ];
+    const { competitors } = projectSeoProjection(input);
+    const byUrl = new Map(competitors.map((row) => [row.url, row]));
+    expect(byUrl.get(ranked.url)).not.toHaveProperty("relevance");
+    expect(byUrl.get(other.url)).toMatchObject({
+      relevance: "weak_match",
+      rank: 2,
+      keywords: ranked.keywords,
+    });
+    expect(byUrl.get(own.url)?.relevance).toBe("same_site");
+    expect(byUrl.get("https://picked.example/")).not.toHaveProperty(
+      "relevance",
+    );
+    expect(byUrl.get("https://legacy.example/")).not.toHaveProperty(
+      "relevance",
+    );
   });
 
   it("keeps Google redirect candidates unconfirmed and preserves human keyword choices", () => {
@@ -2461,6 +2587,29 @@ it("keeps seasonal suggestions within their audited page and market and retires 
     { ...redirectedIdea, url: article },
   ]);
   input.observations = [observation(input, read, raw.header.capturedAt)];
+  expect(projectSeoProjection(input).seasonalIdeas).toEqual([idea]);
+  // seo-bot's plan decisions feed the plan, not the idea the workspace shows.
+  const decisions = {
+    version: 1,
+    queries: [idea.keyword],
+    pageGap: false,
+    planWindows: [],
+    planSignals: [],
+    planStep: null,
+    followUpTargets: [],
+  };
+  input.observations = [
+    observation(
+      input,
+      parsePublicSeoArtifact({
+        ...raw,
+        seasonalReview: {
+          insights: [{ ...idea, seasonalDecisions: decisions }],
+        },
+      }),
+      raw.header.capturedAt,
+    ),
+  ];
   expect(projectSeoProjection(input).seasonalIdeas).toEqual([idea]);
   input.observations.unshift(
     observation(input, parsePublicSeoArtifact(raw), "2026-11-02T12:00:00Z"),
@@ -3277,40 +3426,37 @@ it("keeps a completed seasonal Task and reopens its recommendation after an inde
     header: { ...raw.header, capturedAt: at(day) },
   });
   const original = page("2026-08-01", "a");
+  const insight = {
+    keyword,
+    url: SEO_TEST_PAGE,
+    country: "US",
+    language: "en",
+    asOf: "2026-08-01",
+    audience: "boat owners",
+    pageQuote: "Prepare the battery before winter storage.",
+    action: "improve_existing_page",
+    limitations: ["timing_uncertain"],
+    event: null,
+    comparison: null,
+    windows: [
+      {
+        targetPeriod: "2026-09",
+        historicalPeriod: "2025-09",
+        historicalVolume: 80,
+        baselineMedian: 30,
+      },
+    ],
+    demand: {
+      status: "observed",
+      keyword,
+      months: [{ year: 2025, month: 9, search_volume: 80 }],
+    },
+  };
   const old = observation(
     input,
     parsePublicSeoArtifact({
       ...original,
-      seasonalReview: {
-        insights: [
-          {
-            keyword,
-            url: SEO_TEST_PAGE,
-            country: "US",
-            language: "en",
-            asOf: "2026-08-01",
-            audience: "boat owners",
-            pageQuote: "Prepare the battery before winter storage.",
-            action: "improve_existing_page",
-            limitations: ["timing_uncertain"],
-            event: null,
-            comparison: null,
-            windows: [
-              {
-                targetPeriod: "2026-09",
-                historicalPeriod: "2025-09",
-                historicalVolume: 80,
-                baselineMedian: 30,
-              },
-            ],
-            demand: {
-              status: "observed",
-              keyword,
-              months: [{ year: 2025, month: 9, search_volume: 80 }],
-            },
-          },
-        ],
-      },
+      seasonalReview: { insights: [insight] },
     }),
     at("2026-08-01"),
   );
@@ -3409,6 +3555,43 @@ it("keeps a completed seasonal Task and reopens its recommendation after an inde
     {
       status: "needs_review",
       followUpReview: { observationId: measured.id, after: 75 },
+    },
+  ]);
+  // seo-bot decides the month and the volume that counts as a return when the report carries its decisions.
+  const decided = (threshold: number) =>
+    observation(
+      input,
+      parsePublicSeoArtifact({
+        ...original,
+        seasonalReview: {
+          insights: [
+            {
+              ...insight,
+              seasonalDecisions: {
+                version: 1,
+                queries: [keyword],
+                pageGap: false,
+                planWindows: [],
+                planSignals: [],
+                planStep: null,
+                followUpTargets: [
+                  { period: "2026-09", baseline: 30, threshold },
+                ],
+              },
+            },
+          ],
+        },
+      }),
+      at("2026-08-01"),
+    );
+  // 75 searches clear Core's own rule for a median of 30, but not seo-bot's 76.
+  input.observations = [unrelated, measured, decided(76)];
+  expect(observed()).toEqual([]);
+  input.observations = [unrelated, measured, decided(75)];
+  expect(observed()).toMatchObject([
+    {
+      status: "needs_review",
+      followUpReview: { before: 30, after: 75, period: "2026-09" },
     },
   ]);
 });
@@ -3749,13 +3932,14 @@ describe("scoped checklist and research coverage", () => {
       "1 checked, 0 not checked, 1 unavailable",
     );
     const details = observations[0].checklistBreakdown;
-    expect(details).toMatchObject({
-      passed: 1,
-      flagged: 0,
-      gaps: [
-        { rowId: "SPEED", device: "mobile", reason: "Renderer unavailable" },
-      ],
-    });
+    expect(details).toMatchObject({ passed: 1, flagged: 0 });
+    // A gap names its page and device only: no rule id and no audit reason.
+    expect(details?.gaps).toEqual([
+      { pageUrl: SEO_TEST_PAGE, device: "mobile" },
+    ]);
+    expect(JSON.stringify(details?.gaps)).not.toMatch(
+      /SPEED|Renderer unavailable/,
+    );
     expect(
       details?.research.every(
         (r) => r.scope === "page" && r.pageUrl === SEO_TEST_PAGE,
@@ -3793,15 +3977,25 @@ describe("scoped checklist and research coverage", () => {
     const input = fixture();
     const legacy = parsePublicSeoArtifact({
       ...legacyReport(),
-      checklist: [{ row: "SPEED", device: "mobile", result: "not checked" }],
-      couldNotSee: [{ item: "SPEED on mobile", reason: "Old render timeout" }],
+      checklist: [
+        { row: "EX-01", device: "mobile", result: "not checked" },
+        { row: "SPEED", device: "mobile", result: "not checked" },
+      ],
+      couldNotSee: [
+        { item: "EX-01 on mobile", reason: "The public worker excludes CrUX." },
+        { item: "SPEED on mobile", reason: "The public worker excludes CrUX." },
+      ],
     });
     delete legacy.researchCoverage;
-    delete legacy.checks[0].reason;
+    for (const check of legacy.checks) delete check.reason;
     input.observations = [observation(input, legacy, now.toISOString())];
     const details =
       projectSeoProjection(input).observations[0].checklistBreakdown;
-    expect(details?.gaps[0].reason).toBe("Old render timeout");
+    // Only a field data row whose recovered note records the skip carries the mark.
+    expect(details?.gaps).toEqual([
+      { pageUrl: SEO_TEST_PAGE, device: "mobile", fieldDataSkipped: true },
+      { pageUrl: SEO_TEST_PAGE, device: "mobile" },
+    ]);
     expect(details?.research[0].stages.map((s) => s.status)).toEqual([
       "unknown",
       "unknown",
@@ -3940,6 +4134,35 @@ it("returns site market evidence only for a scope covering the audited pages", (
   const payload = parsePublicSeoArtifact({
     ...base,
     pages: [report, { ...report, request: { url: second.url } }],
+    rankingMarkets: [
+      {
+        countryCode: "AT",
+        languageCode: "de",
+        visibility: { top10: 0, next10: 12, visits: 6.7 },
+        targeting: "regional",
+        sourceRef: "private",
+        rows: [
+          {
+            keyword: "beispiel",
+            otherLanguage: true,
+            difficulty: 0,
+            intent: "commercial",
+            formats: ["video"],
+            demand: { previous: 0, recent: 12, through: "2026-06" },
+            primary: { countryCode: "DE", position: 12, volume: null },
+            position: 4,
+            volume: 32,
+            url: base.selection.pages[0].url,
+          },
+          {
+            keyword: "another",
+            position: 8,
+            volume: null,
+            url: "https://other.example/",
+          },
+        ],
+      },
+    ],
     strategy: {
       ...base.strategy,
       markets: undefined,
@@ -3954,6 +4177,29 @@ it("returns site market evidence only for a scope covering the audited pages", (
       scope: selection,
       observations: [stored],
     }).strategy;
+  expect(read(scope)?.rankingMarkets).toEqual([
+    {
+      countryCode: "AT",
+      languageCode: "de",
+      visibility: { top10: 0, next10: 12, visits: 6.7 },
+      targeting: "regional",
+      rows: [
+        {
+          keyword: "beispiel",
+          otherLanguage: true,
+          difficulty: 0,
+          intent: "commercial",
+          formats: ["video"],
+          demand: { previous: 0, recent: 12, through: "2026-06" },
+          primary: { countryCode: "DE", position: 12, volume: null },
+          position: 4,
+          volume: 32,
+          url: base.selection.pages[0].url,
+        },
+      ],
+    },
+  ]);
+  expect(read(input.scope)?.rankingMarkets).toBeUndefined();
   expect(read(scope)?.marketNote).toBe("missing_baseline");
   expect(read(input.scope)?.marketNote).toBeUndefined();
   expect(
@@ -4173,4 +4419,126 @@ it("shows the worker's audit plan with a step that names an action of the same r
       (action) => action.observationId === report.id && action.id === actionId,
     ),
   ).toHaveLength(1);
+});
+
+it("surfaces failure and cancellation copy instead of scope-frozen text on terminal analyses", () => {
+  const input = fixture();
+  const failedId = randomUUID();
+  const hiddenFailedId = randomUUID();
+  const canceledId = randomUUID();
+  const failedIngestionId = randomUUID();
+  const runningId = randomUUID();
+  const failedTaskId = randomUUID();
+  const canceledTaskId = randomUUID();
+  const hiddenFailedTaskId = randomUUID();
+  const failedIngestionTaskId = randomUUID();
+  const runningTaskId = randomUUID();
+  const baseAnalysis = {
+    projectId: input.project.id,
+    auditId: null,
+    scopeId: null,
+    scopeVersion: 0,
+    idempotencyKey: "k",
+    requestHash: "h",
+    kind: "audit_full",
+    pageIds: input.scope.pageIds,
+    requestedBy: "user-1",
+    request: {},
+    failureReason: null,
+    updatedAt: now,
+  };
+  input.analyses = [
+    {
+      ...baseAnalysis,
+      id: failedId,
+      status: "failed",
+      taskId: failedTaskId,
+      createdAt: new Date("2026-11-05T12:00:00Z"),
+    },
+    {
+      ...baseAnalysis,
+      id: hiddenFailedId,
+      status: "failed",
+      taskId: hiddenFailedTaskId,
+      createdAt: new Date("2026-11-04T12:00:00Z"),
+    },
+    {
+      ...baseAnalysis,
+      id: canceledId,
+      status: "canceled",
+      taskId: canceledTaskId,
+      createdAt: new Date("2026-11-03T12:00:00Z"),
+    },
+    {
+      ...baseAnalysis,
+      id: failedIngestionId,
+      status: "failed",
+      taskId: failedIngestionTaskId,
+      failureReason: "The report did not match the requested pages.",
+      createdAt: new Date("2026-11-02T18:00:00Z"),
+    },
+    {
+      ...baseAnalysis,
+      id: runningId,
+      status: "running",
+      taskId: runningTaskId,
+      createdAt: new Date("2026-11-02T12:00:00Z"),
+    },
+  ];
+  input.tasks = [
+    {
+      id: failedTaskId,
+      status: "FAILED",
+      completedAt: null,
+      failureDetail:
+        "The SEO audit did not finish within 120 minutes.\nPlease make a new Task to try again.",
+    },
+    {
+      id: canceledTaskId,
+      status: "CANCELED",
+      completedAt: null,
+      failureDetail: null,
+    },
+    {
+      id: failedIngestionTaskId,
+      status: "COMPLETED",
+      completedAt: now,
+      failureDetail: null,
+    },
+    {
+      id: runningTaskId,
+      status: "RUNNING",
+      completedAt: null,
+      failureDetail: null,
+    },
+  ];
+  const workspace = projectSeoProjection(input, now);
+  const byId = new Map(workspace.timeline.map((item) => [item.id, item]));
+  expect(byId.get(`analysis:${failedId}`)).toMatchObject({
+    status: "failed",
+    title: "SEO analysis failed",
+    detail:
+      "The SEO audit did not finish within 120 minutes. Please make a new Task to try again.",
+  });
+  expect(byId.get(`analysis:${hiddenFailedId}`)).toMatchObject({
+    status: "failed",
+    taskId: null,
+    title: "SEO analysis failed",
+    detail: "The SEO analysis did not complete and produced no report.",
+  });
+  expect(byId.get(`analysis:${canceledId}`)).toMatchObject({
+    status: "failed",
+    title: "SEO analysis canceled",
+    detail: "The SEO analysis was canceled before producing a report.",
+  });
+  expect(byId.get(`analysis:${failedIngestionId}`)).toMatchObject({
+    status: "failed",
+    title: "SEO analysis failed",
+    detail: "The report did not match the requested pages.",
+  });
+  expect(byId.get(`analysis:${runningId}`)).toMatchObject({
+    status: "running",
+    title: "SEO analysis requested",
+    detail: "The requested scope is frozen for this analysis.",
+  });
 });

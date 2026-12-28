@@ -70,6 +70,18 @@ function written(level: "steady" | "all_in"): MarketingStrategyPlan {
 const none = async () => ({ ids: new Set<string>(), costUsd: 0 });
 
 describe("the month calendar case's checks", () => {
+  it("counts the direct writer and the separate duplicate check once", async () => {
+    const plan = written("steady");
+    const result = await cmoMonthCalendarChecks({
+      plan: { ...plan, monthWriter: { ...plan.monthWriter!, costUsd: 0.491 } },
+      examples,
+      level: "steady",
+      repeats: async () => ({ ids: new Set<string>(), costUsd: 0.000027 }),
+    });
+    expect(result.directCostUsd).toBeCloseTo(0.491027, 6);
+    expect(result.output.costUsd).toBe(0.491);
+  });
+
   it.each(["steady", "all_in"] as const)(
     "pass a whole %s month written to the plan",
     async (level) => {

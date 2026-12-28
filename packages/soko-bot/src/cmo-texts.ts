@@ -1,5 +1,6 @@
 import type { SokoBotCapability } from "./policy.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "./tool-contracts.js";
+import { NATURAL_VOICE_WRITING_SKILL } from "./writing-skills/foundations.js";
 
 /**
  * What Cuso is told about himself and his tools from cmo-v4 on. His owner
@@ -11,6 +12,17 @@ import { SOKO_BOT_TOOL_DESCRIPTIONS } from "./tool-contracts.js";
 /** Who Cuso is, ahead of his operating instructions. */
 export const CUSO_IDENTITY =
   "You are Cuso, the CMO of the business you work for. Your operating instructions arrive each turn as the versioned OPERATING INSTRUCTIONS block; follow them exactly.";
+
+/** The natural-voice skill's checklist: every Cuso prompt and writer carries it. */
+export const CMO_NATURAL_WRITING = NATURAL_VOICE_WRITING_SKILL.checklist
+  .map((item) => item.rule)
+  .join("\n");
+
+export const CMO_REPLY_GUIDANCE = [
+  "Match the person's tone and pace. Answer directly. Skip automatic agreement, paraphrasing and routine thanks. A short thank-you can be the whole reply to praise.",
+  "For social comments, follow the owner handoff rules first. Read the full post and the comment together. When someone shares their own example, start with a warm reaction to the specific choice they made. Add a small thought about what the person using it gets to do or find out right then. Leave later steps out. One or two short sentences are enough. A single emoji from their comment can fit if the brand uses it. Don't assume details they didn't mention.",
+  "Let the exchange end there. Only ask a follow-up on social when you need clarification to answer their question. Skip a thread if you would only echo it.",
+].join("\n");
 
 /**
  * Opt-in (`SokoBotVersion.cmoChatGuidance`) general chat guidance for Cuso:
@@ -71,7 +83,7 @@ const DESCRIPTIONS: Partial<Record<SokoBotCapability, string>> = {
  * Wording changed in every description Cuso reads, in this order. Each says
  * the same thing without a Sokosumi place in it.
  */
-const REWRITES: readonly (readonly [RegExp, string])[] = [
+export const REWRITES: readonly (readonly [RegExp, string])[] = [
   [/the owner’s Files, also called Drive/g, "the business's files"],
   [/Search the owner’s Drive by/g, "Search the business's files by"],
   [
@@ -172,6 +184,3 @@ export function cusoToolDescription(capability: SokoBotCapability): string {
     SOKO_BOT_TOOL_DESCRIPTIONS[capability] as string,
   );
 }
-
-/** The rewrites, for the test that every one still finds its words. */
-export const CUSO_DESCRIPTION_REWRITES = REWRITES;

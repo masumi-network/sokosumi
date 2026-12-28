@@ -2,6 +2,7 @@
 
 import { RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useId } from "react";
 import { PageSearchField } from "@/components/page-search-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ import {
   type SeoCompetitorScopeFilter,
   type SeoCompetitorSort,
 } from "./seo-competitors-model";
+import { SEO_FILTER_SELECT_CLASS } from "./seo-filter-field";
 import { SEO_SEARCH_INPUT_CLASS } from "./seo-query-filter";
 import { SEO_SEARCH_MIN_ROWS, seoPagePath } from "./seo-shared";
 
@@ -77,6 +79,7 @@ export function SeoSearchCompetitorsFilters({
   filteredCount,
 }: SeoSearchCompetitorsFiltersProps) {
   const t = useTranslations("App.Seo");
+  const filterId = useId();
   const showSearch = totalCount >= SEO_SEARCH_MIN_ROWS || Boolean(search);
   const showKeywords = keywordOptions.length > 0;
   const showPages = pageOptions.length > 1;
@@ -115,7 +118,7 @@ export function SeoSearchCompetitorsFilters({
       {showSearch ? (
         <PageSearchField
           id="seo-competitor-search"
-          aria-label={t("search")}
+          aria-label={t("competitors.searchPlaceholder")}
           value={search}
           onValueChange={onSearchChange}
           placeholder={t("competitors.searchPlaceholder")}
@@ -131,7 +134,7 @@ export function SeoSearchCompetitorsFilters({
           <SelectTrigger
             size="sm"
             aria-label={t("competitors.filter.keywordLabel")}
-            className="max-w-60 min-w-36"
+            className={cn(SEO_FILTER_SELECT_CLASS, "min-w-36")}
           >
             <SelectValue placeholder={t("competitors.filter.allKeywords")} />
           </SelectTrigger>
@@ -172,7 +175,10 @@ export function SeoSearchCompetitorsFilters({
           <PopoverContent align="start" className="w-72 space-y-3 p-3">
             {filterable ? (
               <div className="space-y-1.5">
-                <Label className="text-muted-foreground text-xs font-normal">
+                <Label
+                  htmlFor={`${filterId}-scope`}
+                  className="text-muted-foreground text-xs font-normal"
+                >
                   {t("competitors.filter.scopeLabel")}
                 </Label>
                 <Select
@@ -182,6 +188,7 @@ export function SeoSearchCompetitorsFilters({
                   }
                 >
                   <SelectTrigger
+                    id={`${filterId}-scope`}
                     size="sm"
                     aria-label={t("competitors.filter.scopeLabel")}
                     className="w-full"
@@ -202,7 +209,10 @@ export function SeoSearchCompetitorsFilters({
 
             {showPages ? (
               <div className="space-y-1.5">
-                <Label className="text-muted-foreground text-xs font-normal">
+                <Label
+                  htmlFor={`${filterId}-page`}
+                  className="text-muted-foreground text-xs font-normal"
+                >
                   {t("competitors.filter.pageLabel")}
                 </Label>
                 <Select
@@ -212,6 +222,7 @@ export function SeoSearchCompetitorsFilters({
                   }
                 >
                   <SelectTrigger
+                    id={`${filterId}-page`}
                     size="sm"
                     aria-label={t("competitors.filter.pageLabel")}
                     className="w-full"
@@ -236,7 +247,10 @@ export function SeoSearchCompetitorsFilters({
 
             {hasRankData ? (
               <div className="space-y-1.5">
-                <Label className="text-muted-foreground text-xs font-normal">
+                <Label
+                  htmlFor={`${filterId}-rank`}
+                  className="text-muted-foreground text-xs font-normal"
+                >
                   {t("competitors.filter.rankLabel")}
                 </Label>
                 <Select
@@ -249,6 +263,7 @@ export function SeoSearchCompetitorsFilters({
                   }
                 >
                   <SelectTrigger
+                    id={`${filterId}-rank`}
                     size="sm"
                     aria-label={t("competitors.filter.rankLabel")}
                     className="w-full"
@@ -270,7 +285,10 @@ export function SeoSearchCompetitorsFilters({
 
             {hasLinkedSites ? (
               <div className="space-y-1.5">
-                <Label className="text-muted-foreground text-xs font-normal">
+                <Label
+                  htmlFor={`${filterId}-links`}
+                  className="text-muted-foreground text-xs font-normal"
+                >
                   {t("competitors.filter.linksLabel")}
                 </Label>
                 <Select
@@ -283,6 +301,7 @@ export function SeoSearchCompetitorsFilters({
                   }
                 >
                   <SelectTrigger
+                    id={`${filterId}-links`}
                     size="sm"
                     aria-label={t("competitors.filter.linksLabel")}
                     className="w-full"
@@ -310,7 +329,11 @@ export function SeoSearchCompetitorsFilters({
           <Select
             value={filters.sortBy}
             onValueChange={(value) =>
-              onChange({ ...filters, sortBy: value as SeoCompetitorSort })
+              onChange({
+                ...filters,
+                sortBy: value as SeoCompetitorSort,
+                sortReversed: false,
+              })
             }
           >
             <SelectTrigger
@@ -346,6 +369,7 @@ export function SeoSearchCompetitorsFilters({
               onChange({
                 ...DEFAULT_SEO_COMPETITOR_FACETS,
                 sortBy: filters.sortBy,
+                sortReversed: filters.sortReversed,
               });
               if (siteFilter !== "all") onSiteFilterChange("all");
             }}

@@ -70,6 +70,18 @@ describe("mapProjectSocialConnectionServiceError", () => {
     );
   });
 
+  it("maps a YouTube quota error to 503 with its kind", () => {
+    expectMapped(
+      new ComposioIdentityError(
+        "YouTube is busy.",
+        CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED,
+      ),
+      503,
+      "YouTube is busy.",
+      { kind: CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED },
+    );
+  });
+
   it("maps provider 5xx, 401, 403, and 429 to 503 and other API errors to 400", () => {
     for (const status of [500, 401, 403, 429]) {
       expectMapped(

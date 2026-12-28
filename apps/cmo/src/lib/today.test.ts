@@ -6,19 +6,33 @@ import {
 } from "../test-fixtures/cmo";
 import {
   dayIn,
+  gapReason,
   greeting,
   monthEntries,
   monthMade,
   monthProgress,
   needsYou,
   todayLine,
+  tomorrowPosts,
   waitingLine,
-  weekOf,
+  weekAround,
+  withMonthGap,
 } from "./today";
 
 const approved = cmoStrategyVersion(new Date("2026-10-01T09:00:00Z"));
 
 describe("needsYou", () => {
+  it("only asks approvers to review prepared website wording", () => {
+    const seoReview = { id: "pricing", title: "Clarify the price" };
+    const items = (viewerCanApprove: boolean) =>
+      needsYou(cmoOverview({ viewerCanApprove, seoReview })).filter(
+        (row) => row.view === "seo",
+      );
+    expect(items(true)).toMatchObject([
+      { id: "seo-pricing", detail: seoReview.title },
+    ]);
+    expect(items(false)).toEqual([]);
+  });
   it("lists a strategy to approve, posts to approve and a network posts wait for", () => {
     const items = needsYou(
       cmoOverview({
@@ -32,6 +46,7 @@ describe("needsYou", () => {
             scheduledAt: null,
             publishedUrl: null,
             media: [],
+            heldForReview: false,
           },
         ],
       }),
@@ -41,7 +56,7 @@ describe("needsYou", () => {
       ["drafts", "calendar"],
       ["connect", "channels"],
     ]);
-    expect(items[1]?.title).toBe("1 post waits for your OK");
+    expect(items[1]?.title).toBe("1 post needs approval");
     expect(items[2]?.title).toBe("Connect LinkedIn");
     expect(items[2]?.detail).toBe("1 post is written and waits for it.");
   });
@@ -98,18 +113,19 @@ describe("needsYou", () => {
 });
 
 describe("the week", () => {
-  it("runs Monday to Sunday around the day", () => {
-    expect(weekOf("2026-11-19")).toEqual([
-      "2026-11-16",
+  it("shows the two days before the day, the day and the four after", () => {
+    expect(weekAround("2026-11-19")).toEqual([
       "2026-11-17",
       "2026-11-18",
       "2026-11-19",
       "2026-11-20",
       "2026-11-21",
       "2026-11-22",
+      "2026-11-23",
     ]);
-    expect(weekOf("2026-11-16")[0]).toBe("2026-11-16");
-    expect(weekOf("2026-11-22")[0]).toBe("2026-11-16");
+    // Across a month's and a year's end too.
+    expect(weekAround("2026-12-01")[0]).toBe("2026-11-29");
+    expect(weekAround("2026-12-29")[6]).toBe("2027-01-02");
   });
 
   it("takes the day in Cuso's time zone, not the server's", () => {
@@ -401,6 +417,28 @@ describe("todayLine", () => {
     production: { ...hired.production, state },
   });
 
+  it("keeps the foreground step visible when publishing is ready", () => {
+    const data = at("ready");
+    data.production.publishing = {
+      scheduled: 1,
+      scheduledChannels: ["x"],
+      written: 0,
+      waitingChannels: [],
+      paused: 0,
+      pausedChannels: [],
+      draftId: null,
+      needsApproval: 0,
+    };
+    expect(todayLine(data, 0)).toBe("Here's your publishing schedule.");
+    const busy = {
+      ...data,
+      botStatus: "RUNNING" as const,
+      activity: { step: "Reading replies", reasoning: null },
+    };
+    expect(todayLine(busy, 0)).toBe("I'm on it: Reading replies.");
+    expect(todayLine(busy, 1)).toBe("One thing needs you.");
+  });
+
   // cmo-v22: after payment Core plans the month before any post is made.
   it("says Cuso is planning the month, never that nothing needs doing", () => {
     expect(todayLine(at("planning"), 0)).toBe(
@@ -472,9 +510,9 @@ describe("todayLine", () => {
     expect(line).not.toMatch(/again soon|try again \(/);
   });
 
-  it("counts the month while a run is about to make the rest", () => {
+  it("does not promise more posts when the calendar is already ready", () => {
     expect(todayLine(at("starting"), 0)).toBe(
-      `I'm making your month: ${made.ready} of ${made.total} ready.`,
+      "1 post is ready on your calendar.",
     );
   });
 
@@ -486,7 +524,7 @@ describe("todayLine", () => {
 
   it("names the month beside what needs the owner, never hiding it", () => {
     expect(todayLine(running, 1)).toBe(
-      `One thing needs you. I'm still making your month: ${made.ready} of ${made.total} ready.`,
+      "One thing needs you. 1 post is ready on your calendar.",
     );
     expect(todayLine(at("planning"), 1)).toBe(
       "One thing needs you. I'm still planning your month.",
@@ -494,9 +532,23 @@ describe("todayLine", () => {
     expect(todayLine(at("stuck"), 2)).toBe(
       "2 things need you. Your month continues soon.",
     );
+    // Posts already made: it started, then could not resume.
     expect(todayLine(at("blocked"), 1)).toBe(
-      "One thing needs you. Your month hasn't started yet.",
+      "One thing needs you. I couldn't resume your month yet.",
     );
+    // Nothing made or written: it has not started.
+    const unstarted = at("blocked");
+    expect(
+      todayLine(
+        {
+          ...unstarted,
+          strategy: null,
+          approvedStrategy: null,
+          production: { ...unstarted.production, ready: 0, written: 0 },
+        },
+        1,
+      ),
+    ).toBe("One thing needs you. Your month hasn't started yet.");
     const givenUp = at("stuck");
     expect(
       todayLine(
@@ -530,7 +582,134 @@ describe("todayLine", () => {
 
   it("says nothing needs the owner only once the month is made", () => {
     expect(todayLine(at("ready"), 0)).toBe(
-      "Nothing needs you. Everything goes out on its day.",
+      "Check Calendar to see what's scheduled.",
     );
+  });
+});
+
+it("shows only tomorrow's active account deliveries across the spring clock change", () => {
+  const now = new Date("2026-03-28T22:45:00Z");
+  const delivery = {
+    status: "SCHEDULED" as const,
+    connectionId: "current",
+    scheduledAt: new Date("2026-03-29T21:59Z"),
+  };
+  const entry = {
+    ...cmoStrategy.calendar[0]!,
+    socialPostId: "a",
+    date: "2026-03-29",
+    status: "scheduled" as const,
+    delivery,
+  };
+  const overview = cmoOverview({
+    channels: [
+      {
+        id: "current",
+        status: "ACTIVE",
+        provider: "LinkedIn",
+        handle: null,
+        displayName: null,
+        personalProfile: true,
+      },
+      {
+        id: "old",
+        status: "EXPIRED",
+        provider: "linkedin",
+        handle: null,
+        displayName: null,
+        personalProfile: true,
+      },
+    ],
+    timeZone: "Europe/Berlin",
+    approvedStrategy: {
+      ...cmoStrategy,
+      calendar: [
+        entry,
+        {
+          ...entry,
+          id: "expired",
+          delivery: { ...delivery, connectionId: "old" },
+        },
+        {
+          ...entry,
+          id: "stale",
+          delivery: { ...delivery, connectionId: "deleted" },
+        },
+        {
+          ...entry,
+          id: "today",
+          delivery: { ...delivery, scheduledAt: new Date("2026-03-28T22:59Z") },
+        },
+        {
+          ...entry,
+          id: "later",
+          delivery: { ...delivery, scheduledAt: new Date("2026-03-29T22:00Z") },
+        },
+        { ...entry, id: "missed", notSent: "Disconnected" },
+        { ...entry, id: "draft", status: "draft" },
+        { ...entry, id: "skipped", status: "skipped" },
+        { ...entry, id: "beyond" },
+        { ...entry, id: "parked" },
+        { ...entry, id: "other", channel: "x" },
+      ],
+    },
+    production: {
+      ...cmoOverview().production,
+      beyondPlan: ["beyond"],
+      parkedForChannel: ["parked"],
+    },
+  });
+  expect(tomorrowPosts(overview, now).map((post) => post.entry.id)).toEqual([
+    "a",
+  ]);
+  expect(
+    tomorrowPosts({ ...overview, subscriptionActive: false }, now),
+  ).toEqual([]);
+});
+
+describe("withMonthGap", () => {
+  const paused = {
+    stage: "paused" as const,
+    title: "Month delayed",
+    countLabel: "tries again soon",
+    detail: "Your month is delayed.",
+    percent: 98,
+  };
+  const gap = {
+    ready: 248,
+    total: 252,
+    missing: 4,
+    mostly: true,
+    givenUp: false,
+    picturesOnly: true,
+    ourSide: false,
+    when: "at 14:00",
+  };
+
+  it("names what is missing and when he tries again, in the line Today renders", () => {
+    expect(withMonthGap(paused, gap, true)).toEqual({
+      ...paused,
+      title: "Month almost made",
+      detail:
+        "248 of 252 posts are created. The last 4 still need their picture or video. His last try made nothing new, so he tries again at 14:00. Nothing for you to do.",
+    });
+    // Something else on Today needs the owner: never "nothing to do".
+    expect(withMonthGap(paused, gap, false)?.detail).toBe(
+      "248 of 252 posts are created. The last 4 still need their picture or video. His last try made nothing new, so he tries again at 14:00.",
+    );
+    expect(withMonthGap(paused, { ...gap, givenUp: true }, true)?.detail).toBe(
+      "248 of 252 posts are created. He couldn't create the last 4, and our team has been told. He won't try again on his own. Nothing for you to do.",
+    );
+  });
+
+  it("never counts zero missing posts when this month's are all made", () => {
+    expect(gapReason({ ...gap, missing: 0, mostly: false })).toBe(
+      "The rest still need their picture or video. My last try made nothing new, so I try again at 14:00.",
+    );
+  });
+
+  it("keeps the stopped line when much of the month is missing", () => {
+    expect(withMonthGap(paused, { ...gap, mostly: false }, true)).toBe(paused);
+    expect(withMonthGap(paused, null, true)).toBe(paused);
   });
 });

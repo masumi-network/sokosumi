@@ -164,6 +164,44 @@ export async function isCmoFreeHiring(
   return rows.length > 0;
 }
 
+/**
+ * Hiring's checkout step (`cmoOnboardingStep`): a strategy is approved and
+ * the Project never had a CMO subscription nor Tester credits. Cuso is
+ * paused here; only his recovery email turn and his answer to a reply on
+ * email D run past it (docs/features/cmo-recovery-emails.md, decisions 6
+ * and 9).
+ */
+export async function isCmoAtCheckout(
+  scope: MainnetScope,
+  projectId: string,
+  db: Pick<
+    Prisma.TransactionClient,
+    "marketingStrategy" | "polarSubscription" | "$queryRaw"
+  > = scope.sharedDb,
+): Promise<boolean> {
+  const approved = await db.marketingStrategy.findFirst({
+    where: { projectId, approvedAt: { not: null } },
+    select: { id: true },
+  });
+  if (!approved) return false;
+  // Any subscription, ended too: a churned or failed-payment Cuso is no
+  // checkout (decision 8).
+  const subscription = await db.polarSubscription.findFirst({
+    where: { projectId },
+    select: { id: true },
+  });
+  if (subscription) return false;
+  // Through `db`, so a settling turn reads it in its own transaction: a
+  // second connection inside it waited on itself on a one-connection pool.
+  const tester = await db.$queryRaw<{ id: string }[]>`
+    SELECT cb."id" FROM ${scope.networkTable("credit_bucket")} AS cb
+    WHERE cb."projectId" = ${projectId}::uuid
+      AND cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType(scope.network, "CreditBucketReferenceType")})
+    LIMIT 1
+  `;
+  return tester.length === 0;
+}
+
 export async function cmoSubscriptionAllowsWork(
   scope: MainnetScope,
   projectId: string,
@@ -179,6 +217,51 @@ export async function cmoSubscriptionAllowsWork(
 
 /** Polar subscription statuses that keep Cuso running (active or 1-month free trial). */
 const LIVE_SUBSCRIPTION_STATUSES = ["active", "trialing"];
+
+export function liveCmoSubscriptionWhere(projectId: string, now: Date) {
+  return {
+    projectId,
+    endedAt: null,
+    status: { in: LIVE_SUBSCRIPTION_STATUSES },
+    OR: [{ cancelAtPeriodEnd: false }, { currentPeriodEnd: { gt: now } }],
+  } satisfies Prisma.PolarSubscriptionWhereInput;
+}
+
+/**
+ * Checks whether a Project has remaining unspent CMO Tester credits without
+ * running concurrent queries on an open interactive transaction.
+ */
+export async function hasCmoTesterCreditsLeft(
+  projectId: string,
+  now: Date,
+  scope: NetworkScope,
+  tx?: SharedDb,
+): Promise<boolean> {
+  requireChargingNetwork(scope.network, "CMO billing");
+  if (tx) {
+    const txNetworkDb = sharedTxAsNetworkDb(scope, tx);
+    if (txNetworkDb) {
+      const testerBuckets = await txNetworkDb.creditBucket.findMany(
+        testerFundingQuery(projectId, now),
+      );
+      return testerBuckets.some(
+        (bucket) => bucket.consumedCents < bucket.amount,
+      );
+    }
+    const remaining = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT cb."id"
+      FROM ${netTable("mainnet", "credit_bucket")} AS cb
+      WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType("mainnet", "CreditBucketReferenceType")})
+        AND cb."projectId" = ${projectId}::uuid
+        AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
+        AND cb."amount" > cb."consumedCents"
+      LIMIT 1
+    `;
+    return remaining.length > 0;
+  }
+  const testerBuckets = await testerFunding(scope, projectId, now);
+  return testerBuckets.some((bucket) => bucket.consumedCents < bucket.amount);
+}
 
 /**
  * What pays for the Cuso: an active CMO subscription (a scheduled cancel
@@ -197,81 +280,33 @@ export async function cmoPaidFor(
 }> {
   requireChargingNetwork(scope.network, "CMO billing");
   if (tx) {
-    const txNetworkDb = sharedTxAsNetworkDb(scope, tx);
-    if (txNetworkDb) {
-      const [subscription, testerBuckets] = await Promise.all([
-        tx.polarSubscription.findFirst({
-          where: {
-            projectId,
-            endedAt: null,
-            status: { in: LIVE_SUBSCRIPTION_STATUSES },
-            OR: [
-              { cancelAtPeriodEnd: false },
-              { currentPeriodEnd: { gt: now } },
-            ],
-          },
-          select: { tier: true },
-        }),
-        // The grant and month reservation keep their funding guard in their open transaction.
-        txNetworkDb.creditBucket.findMany(testerFundingQuery(projectId, now)),
-      ]);
-      return {
-        subscribed: subscription !== null,
-        tier: subscription?.tier ?? null,
-        testerCreditsLeft: testerBuckets.some(
-          (bucket) =>
-            bucket.consumptions.reduce((spent, c) => spent + c.amount, 0n) <
-            bucket.amount,
-        ),
-      };
-    }
-    // The grant and month reservation keep their funding guard in their open transaction.
     const subscription = await tx.polarSubscription.findFirst({
-      where: {
-        projectId,
-        endedAt: null,
-        status: { in: LIVE_SUBSCRIPTION_STATUSES },
-        OR: [{ cancelAtPeriodEnd: false }, { currentPeriodEnd: { gt: now } }],
-      },
+      where: liveCmoSubscriptionWhere(projectId, now),
       select: { tier: true },
     });
-    const remaining = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT cb."id"
-      FROM ${netTable("mainnet", "credit_bucket")} AS cb
-      LEFT JOIN ${netTable("mainnet", "credit_consumption")} AS cc ON cc."bucketId" = cb."id"
-      WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType("mainnet", "CreditBucketReferenceType")})
-        AND cb."projectId" = ${projectId}::uuid
-        AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
-      GROUP BY cb."id", cb."amount"
-      HAVING cb."amount" > COALESCE(SUM(cc."amount"), 0)
-      LIMIT 1
-    `;
+    const testerCreditsLeft = await hasCmoTesterCreditsLeft(
+      projectId,
+      now,
+      scope,
+      tx,
+    );
     return {
       subscribed: subscription !== null,
       tier: subscription?.tier ?? null,
-      testerCreditsLeft: remaining.length > 0,
+      testerCreditsLeft,
     };
   }
-  const [subscription, testerBuckets] = await Promise.all([
+  const [subscription, testerCreditsLeft] = await Promise.all([
     scope.sharedDb.polarSubscription.findFirst({
-      where: {
-        projectId,
-        endedAt: null,
-        status: { in: LIVE_SUBSCRIPTION_STATUSES },
-        OR: [{ cancelAtPeriodEnd: false }, { currentPeriodEnd: { gt: now } }],
-      },
+      where: liveCmoSubscriptionWhere(projectId, now),
       select: { tier: true },
     }),
-    testerFunding(scope, projectId, now),
+    hasCmoTesterCreditsLeft(projectId, now, scope),
   ]);
   return {
     subscribed: subscription !== null,
     tier: subscription?.tier ?? null,
-    testerCreditsLeft: testerBuckets.some(
-      (bucket) =>
-        bucket.consumptions.reduce((spent, c) => spent + c.amount, 0n) <
-        bucket.amount,
-    ),
+    testerCreditsLeft,
   };
 }
 
@@ -486,7 +521,10 @@ export interface CmoBilling {
 }
 
 /** The tier of a plan product; null when Polar's catalog does not answer. */
-async function cmoPlanTier(productId: string): Promise<string | null> {
+async function pendingPlanTier(
+  productId: string,
+  currentTier: string | null,
+): Promise<string | null> {
   const catalog = await getCmoCatalog().catch((error) => {
     recordCoreWarning(
       { operation: "cmo_plan_tier" },
@@ -500,9 +538,11 @@ async function cmoPlanTier(productId: string): Promise<string | null> {
     );
     return null;
   });
-  return (
-    catalog?.plans.find((plan) => plan.productId === productId)?.tier ?? null
-  );
+  const tier =
+    catalog?.plans.find((plan) => plan.productId === productId)?.tier ??
+    catalog?.adPlans?.find((plan) => plan.productId === productId)?.tier ??
+    null;
+  return tier === currentTier ? null : tier;
 }
 
 export interface CmoBillingOverviewRead {
@@ -557,13 +597,10 @@ export async function readCmoBillingAndPaid(
         SELECT
           cb."amount",
           cb."expiresAt",
-          COALESCE(SUM(cc."amount"), 0) AS "spent"
+          cb."consumedCents" AS "spent"
         FROM ${scope.networkTable("credit_bucket")} AS cb
-        LEFT JOIN ${scope.networkTable("credit_consumption")} AS cc
-          ON cc."bucketId" = cb."id"
         WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType(scope.network, "CreditBucketReferenceType")})
           AND cb."projectId" = ${projectId}::uuid
-        GROUP BY cb."id", cb."amount", cb."expiresAt"
       ) AS b
     `,
   ]);
@@ -591,7 +628,10 @@ export async function readCmoBillingAndPaid(
     periodEnd: subscription?.currentPeriodEnd ?? null,
     cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false,
     pendingTier: subscription?.pendingPolarProductId
-      ? await cmoPlanTier(subscription.pendingPolarProductId)
+      ? await pendingPlanTier(
+          subscription.pendingPolarProductId,
+          subscription.tier,
+        )
       : null,
     hasTesterCredits,
   };
@@ -632,7 +672,10 @@ export async function readCmoBilling(projectId: string): Promise<CmoBilling> {
     periodEnd: subscription?.currentPeriodEnd ?? null,
     cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false,
     pendingTier: subscription?.pendingPolarProductId
-      ? await cmoPlanTier(subscription.pendingPolarProductId)
+      ? await pendingPlanTier(
+          subscription.pendingPolarProductId,
+          subscription.tier,
+        )
       : null,
     hasTesterCredits: tester !== null,
   };

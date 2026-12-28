@@ -35,6 +35,7 @@ import imageStudioRouter from "./image-studio/index.js";
 import imageStudioAgentV1Router from "./image-studio-agent/index.js";
 import invitationsRouter from "./invitations/index.js";
 import jobsRouter from "./jobs/index.js";
+import mailboxesRouter from "./mailboxes/index.js";
 import newsletterRouter from "./newsletter/index.js";
 import notificationsRouter from "./notifications/index.js";
 import omiRouter from "./omi/index.js";
@@ -43,11 +44,13 @@ import organizationsRouter from "./organizations/index.js";
 import productsRouter from "./products/index.js";
 import projectsRouter from "./projects/index.js";
 import publicChatUploadRouter from "./public/chat-upload/index.js";
+import publicCmoRecoveryEmailsRouter from "./public/cmo-recovery-emails/index.js";
 import publicNewsletterRouter from "./public/newsletter/index.js";
 import publicNewslettersRouter from "./public/newsletters/index.js";
 import realtimeRouter from "./realtime/index.js";
 import registryAgentsRouter from "./registry/agents/index.js";
 import seoRouter from "./seo/index.js";
+import seoDerivedRouter from "./seo-derived/index.js";
 import seoImpactRouter from "./seo-impact/index.js";
 import shareRouter from "./share/index.js";
 import sokoBotRuntimeRouter from "./soko-bot-runtime/index.js";
@@ -163,20 +166,28 @@ app.use("*", (c, next) => {
 // After CORS, so a browser can read the 400.
 app.use("*", requestNetworkMiddleware);
 
-app.doc31("/openapi.json", {
-  openapi: "3.1.0",
-  info: {
-    version: "1.0.0",
-    title: "Sokosumi API",
-    description:
-      "Sokosumi API documentation.\n\nEvery operation can also answer 426 `client_update_required` to an outdated Apple build (see the `X-Sokosumi-Client` parameter), 400 `network_unknown` to an `X-Sokosumi-Network` value that names no Network (see the `X-Sokosumi-Network` parameter), and a path or method Core does not serve answers 404 `route_not_found`.",
-  },
-  servers: [
-    {
-      url: "/v1",
-    },
-  ],
-  security: [{ bearerAuth: [] }],
+// Building takes over a second, so the first request builds it (every router
+// below is mounted by then) and later ones are served the same string.
+let openApiJson: string | undefined;
+app.get("/openapi.json", (c) => {
+  openApiJson ??= JSON.stringify(
+    app.getOpenAPI31Document({
+      openapi: "3.1.0",
+      info: {
+        version: "1.0.0",
+        title: "Sokosumi API",
+        description:
+          "Sokosumi API documentation.\n\nEvery operation can also answer 426 `client_update_required` to an outdated Apple build (see the `X-Sokosumi-Client` parameter), 400 `network_unknown` to an `X-Sokosumi-Network` value that names no Network (see the `X-Sokosumi-Network` parameter), and a path or method Core does not serve answers 404 `route_not_found`.",
+      },
+      servers: [
+        {
+          url: "/v1",
+        },
+      ],
+      security: [{ bearerAuth: [] }],
+    }),
+  );
+  return c.body(openApiJson, 200, { "Content-Type": "application/json" });
 });
 
 // Mount Routes
@@ -206,6 +217,7 @@ app.route("/fundraising", fundraisingRouter);
 app.route("/history", historyRouter);
 app.route("/image-studio-agent", imageStudioAgentV1Router);
 app.route("/image-studio", imageStudioRouter);
+app.route("/mailboxes", mailboxesRouter);
 app.route("/newsletter", newsletterRouter);
 app.route("/omi", omiRouter);
 app.route("/users", usersRouter);
@@ -214,8 +226,10 @@ app.route("/organization-invite-links", organizationInviteLinksRouter);
 app.route("/chat-room-invite-links", chatRoomInviteLinksRouter);
 app.route("/projects", projectsRouter);
 app.route("/seo", seoRouter);
+app.route("/seo-derived", seoDerivedRouter);
 app.route("/seo-impact", seoImpactRouter);
 app.route("/public/chat-upload", publicChatUploadRouter);
+app.route("/public/cmo-recovery-emails", publicCmoRecoveryEmailsRouter);
 app.route("/public/newsletter", publicNewsletterRouter);
 app.route("/public/newsletters", publicNewslettersRouter);
 app.route("/jobs", jobsRouter);

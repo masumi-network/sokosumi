@@ -1,10 +1,9 @@
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
 import { describe, expect, it, vi } from "vitest";
 
 import messages from "@/../messages/en.json";
+import { PageListSearchContext } from "@/components/page-list-search";
 import type { CatalogBrowseAgent } from "@/lib/agents/catalog-browse-agent";
 
 import { Marketplace } from "./marketplace.client";
@@ -58,12 +57,13 @@ const agents = [
   agent({ id: "nowhere", kind: "x402", name: "No link" }),
 ];
 
-function renderMarketplace(searchParams = "") {
+function renderMarketplace(query = "", register = () => () => {}) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <Marketplace agents={agents} />
+      <PageListSearchContext.Provider value={{ query, register }}>
+        <Marketplace agents={agents} />
+      </PageListSearchContext.Provider>
     </NextIntlClientProvider>,
-    { wrapper: withNuqsTestingAdapter({ searchParams, hasMemory: true }) },
   );
 }
 
@@ -98,24 +98,19 @@ describe("Marketplace", () => {
     ).toHaveTextContent("by Masumi");
   });
 
-  it("filters by the search and announces the count", async () => {
-    const user = userEvent.setup();
-    renderMarketplace();
-
-    await user.type(
-      screen.getByRole("searchbox", { name: "Search the Agent Marketplace" }),
-      "seo",
-    );
+  it("filters by the page's search and tells it the count", () => {
+    const register = vi.fn(() => () => {});
+    renderMarketplace("seo", register);
 
     expect(screen.getByRole("link", { name: /SEO Audit/ })).toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: /Deep Research/ }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("1 agent matches");
+    expect(register).toHaveBeenLastCalledWith(1, false);
   });
 
   it("says so when nothing matches", () => {
-    renderMarketplace("?query=zzz");
+    renderMarketplace("zzz");
 
     expect(
       screen.getByText("No agents match your search."),

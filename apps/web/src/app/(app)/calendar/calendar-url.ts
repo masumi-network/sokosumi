@@ -15,6 +15,7 @@ const CALENDAR_PARAMS = [
   "fold",
   "auto",
   "hideCal",
+  "entry",
   // Legacy: became `types=social`.
   "socialOnly",
 ] as const satisfies ReadonlyArray<

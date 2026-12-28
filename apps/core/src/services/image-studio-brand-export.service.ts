@@ -25,12 +25,24 @@ export async function renderStudioAssetPng(
       throw unprocessableEntity("Choose a still Studio image to render.");
     }
     let logo: Parameters<typeof renderStudioPng>[1]["logo"];
+    let headlineBand: "top" | "bottom" | undefined;
     if (query.logo) {
-      const project = await prisma.project.findUnique({
-        where: { id: options.projectId },
-        select: { logo: true },
+      const asset = await prisma.projectImageAsset.findUnique({
+        where: { id: options.assetId, projectId: options.projectId },
+        select: {
+          project: { select: { logo: true } },
+          job: { select: { settings: true } },
+        },
       });
-      const url = project?.logo;
+      const settings = asset?.job.settings;
+      if (
+        settings &&
+        typeof settings === "object" &&
+        !Array.isArray(settings) &&
+        (settings.headlineBand === "top" || settings.headlineBand === "bottom")
+      )
+        headlineBand = settings.headlineBand;
+      const url = asset?.project.logo;
       const artwork =
         url && isOwnedProjectLogoUrl(url, options.projectId)
           ? await downloadRemoteImage(url, {
@@ -52,6 +64,7 @@ export async function renderStudioAssetPng(
     );
     const rendered = await renderStudioPng(image, {
       logo,
+      headlineBand,
       placement: query.placement,
     }).catch(() => {
       throw unprocessableEntity(

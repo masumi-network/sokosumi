@@ -29,7 +29,7 @@ export function StudioFailedSubmission({
   return (
     <article
       aria-label={t("savedSubmission", { model: request.modelLabel })}
-      className="bg-card-background flex items-start gap-3 rounded-xl border p-3 text-sm"
+      className="bg-card-background flex items-start gap-3 rounded-xl p-3 text-sm"
     >
       <AlertTriangle className="text-muted-foreground mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1 space-y-2">

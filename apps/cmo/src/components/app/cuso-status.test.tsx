@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-
+import { todayLine } from "../../lib/today";
 import { cmoOverview, cmoStrategyVersion } from "../../test-fixtures/cmo";
 import { CusoStatus, cusoBubble } from "./cuso-status";
 
@@ -86,7 +86,7 @@ const cases = [
     pose: "reading",
     art: "writing",
     clip: "write",
-    line: "1 of 1 made",
+    line: "0 of 11 made",
   },
   {
     name: "making visuals shows his painting pose",
@@ -104,7 +104,7 @@ const cases = [
     pose: "reading",
     art: "creating",
     clip: "create",
-    line: "1 of 1 made",
+    line: "4 of 11 made",
   },
   {
     name: "scheduling posts finishes with his checkmark pose",
@@ -116,9 +116,8 @@ const cases = [
     pose: "reading",
     art: "correct",
     clip: "correct",
-    // The month's posts, as Today and the Calendar count them, not the
-    // pieces Core's run still makes (8 of 11).
-    line: "1 of 1 made",
+    // Matches Core's live production counts so the sidebar chip agrees with the banner.
+    line: "8 of 11 made",
   },
   {
     name: "chatting / thinking uses his thinking pose",
@@ -277,7 +276,7 @@ it("keeps saying what he makes while he works, whatever the page", () => {
   expect(cusoBubble(making, "chat", NOW)).toMatchObject({
     art: "writing",
     clip: "write",
-    line: "1 of 1 made",
+    line: "0 of 11 made",
   });
 });
 
@@ -300,44 +299,39 @@ it("renders landing-style transparent video and theme-aware SVG fallbacks on the
   const html = renderToStaticMarkup(
     <CusoStatus overview={calm} view="chat" now={NOW} onOpen={() => {}} />,
   );
+  const expected = cusoBubble(calm, "chat", NOW);
   expect(html).toContain('class="cuso-figure" aria-hidden="true"');
   expect(html).toContain('class="cuso-figure-stage"');
-  expect(html).toContain("/cuso/anim/cuso-idle.webm");
-  expect(html).toContain("/cuso/anim/cuso-idle.mov");
-  expect(html).toContain(
-    `src="/cuso/${cusoBubble(calm, "chat", NOW).art}.svg"`,
-  );
-  expect(html).toContain(
-    `src="/cuso/${cusoBubble(calm, "chat", NOW).art}-dark.svg"`,
-  );
+  expect(html).toContain(`/cuso/anim/cuso-${expected.clip}.webm`);
+  expect(html).toContain(`/cuso/anim/cuso-${expected.clip}.mov`);
+  expect(html).toContain(`src="/cuso/${expected.art}.svg"`);
+  expect(html).toContain(`src="/cuso/${expected.art}-dark.svg"`);
   expect(html).not.toContain(".png");
   expect(html).not.toContain("cuso-scenery");
   expect(html).not.toContain("poses.svg");
 });
 
-it("looks things up on SEO, watches Competitors/Trends, and thinks on Brain while nothing else goes on", () => {
-  expect(cusoBubble(calm, "seo", NOW)).toMatchObject({
-    art: "researching",
-    clip: "research",
-  });
-  expect(cusoBubble(calm, "competitors", NOW)).toMatchObject({
-    art: "watching",
-    clip: "watch",
-  });
-  expect(cusoBubble(calm, "trends", NOW)).toMatchObject({
-    art: "watching",
-    clip: "watch",
-    line: "Watching what works right now",
-  });
-  expect(cusoBubble(calm, "strategy", NOW)).toMatchObject({
-    art: "idea",
-    clip: "idea",
-  });
-  expect(cusoBubble(calm, "brain", NOW)).toMatchObject({
-    art: "thinking",
-    clip: "think",
-  });
-  expect(cusoBubble(calm, "chat", NOW).art).toBe("friendly");
+it("keeps Cuso's animation clip steady across page switches while updating his idle line", () => {
+  const base = cusoBubble(calm, "today", NOW);
+  for (const view of [
+    "chat",
+    "calendar",
+    "results",
+    "seo",
+    "competitors",
+    "trends",
+    "strategy",
+    "brain",
+    "channels",
+    "settings",
+  ] as const) {
+    const bubble = cusoBubble(calm, view, NOW);
+    expect(bubble.art).toBe(base.art);
+    expect(bubble.clip).toBe(base.clip);
+  }
+  expect(cusoBubble(calm, "trends", NOW).line).toBe(
+    "Watching what works right now",
+  );
   // What needs the owner still comes first.
   expect(cusoBubble(cmoOverview(), "seo", NOW).art).toBe("pointing");
 });
@@ -350,10 +344,112 @@ it("says the month stopped on every page with confused art, never a calm page li
   });
   for (const view of ["today", "calendar", "settings"] as const) {
     const bubble = cusoBubble(stuck, view, NOW);
-    expect(bubble.line).toMatch(/^Stopped at \d+ of \d+$/);
+    expect(bubble.line).toMatch(/^Month stopped at \d+ of \d+$/);
     expect(bubble.art).toBe("confused");
     expect(bubble.clip).toBe("confused");
   }
+});
+
+it("calls a mostly made stopped month a detail: what is ready, what is missing, nothing to do", () => {
+  const calendar = Array.from({ length: 10 }, (_, index) => ({
+    id: `p${index}`,
+    date: `2026-11-${String(10 + index).padStart(2, "0")}`,
+    channel: "linkedin",
+    title: `Post ${index}`,
+    format: "post",
+    status: index === 9 ? ("idea" as const) : ("scheduled" as const),
+  }));
+  const base = cmoOverview();
+  const strategy = base.strategy ? { ...base.strategy, calendar } : null;
+  const stuck = cmoOverview({
+    ...approved,
+    channels: [channel],
+    strategy,
+    approvedStrategy: strategy,
+    production: production({ state: "stuck", ready: 9, total: 10 }),
+  });
+  const bubble = cusoBubble(stuck, "calendar", NOW);
+  expect(bubble.line).toBe("1 post not created yet");
+  expect(todayLine(stuck, 1, NOW)).toBe(
+    "One thing needs you. I try the last post again soon.",
+  );
+  expect(bubble.art).toBe("friendly");
+  expect(bubble.note?.title).toBe("9 of 10 posts are created");
+  expect(bubble.note?.body).toBe(
+    "The last post still needs its picture or video. My last try made nothing new, so I try again soon. Nothing for you to do.",
+  );
+  const html = renderToStaticMarkup(
+    <CusoStatus overview={stuck} view="calendar" now={NOW} onOpen={() => {}} />,
+  );
+  expect(html).toContain('role="tooltip"');
+  expect(html).toContain("9 of 10 posts are created");
+});
+
+it("speaks as I in a stopped month's note when little is made and Core gave up", () => {
+  const stuck = cmoOverview({
+    ...approved,
+    channels: [channel],
+    production: production({
+      state: "stuck",
+      ready: 4,
+      writerFailed: true,
+      retryAt: null,
+    }),
+  });
+  const bubble = cusoBubble(stuck, "calendar", NOW);
+  expect(bubble.line).toBe("Month unfinished");
+  expect(bubble.note?.body).toBe(
+    "I couldn't create the rest, and our team has been told. I won't try again on my own.",
+  );
+});
+
+it("lists a failed first comment in the needs note, the row the count includes", () => {
+  const base = cmoOverview({ ...approved, channels: [channel] });
+  const [first, ...rest] = base.strategy?.calendar ?? [];
+  if (!first) throw new Error("fixture has an entry");
+  const failed = {
+    ...first,
+    status: "published" as const,
+    firstComment: "Link in the comments",
+    firstCommentStatus: "failed" as const,
+  };
+  const strategy = base.strategy
+    ? { ...base.strategy, calendar: [failed, ...rest] }
+    : null;
+  const overview = { ...base, strategy, approvedStrategy: strategy };
+  const bubble = cusoBubble(overview, "calendar", NOW);
+  expect(bubble.line).toBe("One thing needs you");
+  expect(bubble.note).toEqual({
+    title: "One thing needs you",
+    items: [`First comment not sent: ${first.title}`],
+    body: "Today lists each one.",
+  });
+});
+
+it("explains waiting for a channel even when no post waits on one yet", () => {
+  const base = cmoOverview();
+  const strategy = base.strategy
+    ? {
+        ...base.strategy,
+        calendar: base.strategy.calendar.map((entry) => ({
+          ...entry,
+          date: "2026-11-20",
+          status: "idea" as const,
+        })),
+      }
+    : null;
+  const waiting = cmoOverview({
+    ...approved,
+    channels: [],
+    strategy,
+    approvedStrategy: strategy,
+  });
+  const bubble = cusoBubble(waiting, "calendar", NOW);
+  expect(bubble.line).toBe("Waiting for a channel");
+  expect(bubble.note).toEqual({
+    title: "No social account connected yet",
+    body: "Connect one in Channels and I start posting your month.",
+  });
 });
 
 it("counts the month while the next run is about to start, not on schedule", () => {

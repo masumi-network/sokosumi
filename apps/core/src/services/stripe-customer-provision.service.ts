@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/node";
 import type Stripe from "stripe";
 
 import { stripeClient } from "@/clients/stripe.client";
+import { requireWrittenRow } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 
 /**
@@ -22,10 +23,12 @@ export async function provisionUserStripeCustomer(
   );
 
   try {
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { stripeCustomerId: customer.id },
-    });
+    requireWrittenRow(
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { stripeCustomerId: customer.id },
+      }),
+    );
   } catch (error) {
     // The Stripe customer exists but its id was not persisted, leaving an
     // orphan until the sync job or customer.created webhook reconciles it.
@@ -59,10 +62,12 @@ export async function provisionOrganizationStripeCustomer(
   );
 
   try {
-    await prisma.organization.update({
-      where: { id: organization.id },
-      data: { stripeCustomerId: customer.id },
-    });
+    requireWrittenRow(
+      await prisma.organization.update({
+        where: { id: organization.id },
+        data: { stripeCustomerId: customer.id },
+      }),
+    );
   } catch (error) {
     // The Stripe customer exists but its id was not persisted, leaving an
     // orphan until the sync job or customer.created webhook reconciles it.

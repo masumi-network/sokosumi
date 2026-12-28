@@ -12,13 +12,13 @@ public final class OpenRoomSession: ObservableObject {
   public struct MessageJump: Equatable, Sendable {
     public let roomId: String
     public let messageId: String
-    /// The open Thread's parent after a reply jump (row 25c). The Thread covers the room, so the room marks it on
+    /// The open Thread's parent after a reply jump. The Thread covers the room, so the room marks it on
     /// arrival and lands on it when the Thread closes; any other jump marks its row once it scrolls into view.
     public let isThreadParent: Bool
     public let requestId = UUID()
   }
 
-  /// The sidebar's "N more unread threads" row asks for the room's thread overview (row 24g2, web's
+  /// The sidebar's "N more unread threads" row asks for the room's thread overview (web's
   /// `?threads=1`); the room's tools open it once that room is on screen.
   public struct ThreadOverviewRequest: Equatable, Sendable {
     public let roomId: String

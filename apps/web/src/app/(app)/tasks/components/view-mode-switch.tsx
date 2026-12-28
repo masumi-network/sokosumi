@@ -99,8 +99,8 @@ export function ViewModeSwitch({
       <PopoverTrigger asChild>
         <Button
           ref={triggerRef}
-          variant="outline"
-          size="sm"
+          variant="ghost"
+          size="icon"
           className="shrink-0 hit-area"
           aria-label={labels.button}
           title={labels.button}

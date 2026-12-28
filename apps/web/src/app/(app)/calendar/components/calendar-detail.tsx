@@ -93,13 +93,11 @@ function GuestChip({ guest: raw }: { guest: string }) {
 export function CalendarDetail({
   entry,
   timeZone,
-  onClose,
   actions,
   className,
 }: {
   entry: WorkspaceCalendarEntry;
   timeZone: string;
-  onClose: () => void;
   actions: DetailActions;
   className?: string;
 }) {

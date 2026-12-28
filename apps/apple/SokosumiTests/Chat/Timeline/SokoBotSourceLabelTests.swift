@@ -10,7 +10,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 38c: web #5536 puts a quiet line with an icon above a message the Soko Bot sent on its own, saying what
+    /// Web #5536 puts a quiet line with an icon above a message the Soko Bot sent on its own, saying what
     /// triggered it; a reply in chat carries no `source` and gets none.
     @MainActor struct SokoBotSourceLabelTests {
       private static let width: CGFloat = 560

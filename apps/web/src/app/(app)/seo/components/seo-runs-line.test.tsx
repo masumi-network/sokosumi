@@ -29,7 +29,11 @@ const runDiff = (patch: Partial<RunDiff>): RunDiff => ({
 });
 
 /** The newest stop of a line with two full audits, the newer one with this comparison. */
-function newestStop(diff: RunDiff, kind: Run["kind"] = "audit_full") {
+function newestStop(
+  diff: RunDiff,
+  kind: Run["kind"] = "audit_full",
+  passed?: number,
+) {
   const workspace = seoTestWorkspace();
   workspace.observations = [];
   workspace.runs = [
@@ -40,6 +44,14 @@ function newestStop(diff: RunDiff, kind: Run["kind"] = "audit_full") {
       issues: 2,
       actionsCount: kind === "audit_full" ? 12 : null,
       runDiff: diff,
+      recheck:
+        passed === undefined
+          ? undefined
+          : {
+              baselineAt: diff.from,
+              actions: { passed, stillOpen: 7, partial: 0, unverified: 0 },
+              findings: { passed: 0, stillOpen: 9, unverified: 0 },
+            },
     },
     {
       observationId: "obs-dec-1",
@@ -74,7 +86,7 @@ function newestStop(diff: RunDiff, kind: Run["kind"] = "audit_full") {
       now={new Date("2026-12-09T09:00:00Z")}
     >
       <SeoResultMessagesProvider messages={en.App.Seo}>
-        <SeoRuns model={model} shown startCompact={false} />
+        <SeoRuns model={model} shown />
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );
@@ -87,7 +99,9 @@ function newestStop(diff: RunDiff, kind: Run["kind"] = "audit_full") {
 
 it("tags a recommendations stop with its new and solved actions, in full words for screen readers", () => {
   const stop = newestStop(
-    runDiff({ actions: { newCount: 3, solvedCount: 1 } }),
+    runDiff({ actions: { newCount: 3, solvedCount: 2 } }),
+    "audit_full",
+    1,
   );
   expect(stop).toHaveTextContent("12 recommendations");
   expect(stop).toHaveAccessibleName(/3 new actions/);
@@ -98,7 +112,9 @@ it("tags a recommendations stop with its new and solved actions, in full words f
 
 it("shows no tag with a zero count", () => {
   const stop = newestStop(
-    runDiff({ actions: { newCount: 0, solvedCount: 2 } }),
+    runDiff({ actions: { newCount: 0, solvedCount: 0 } }),
+    "audit_full",
+    2,
   );
   expect(stop).toHaveAccessibleName(/2 actions solved/);
   expect(stop).not.toHaveTextContent(/new/);
@@ -114,3 +130,15 @@ it("shows no tags where the checks cannot be compared, or the stop counts no rec
   const pageCheck = newestStop(runDiff({ actions }), "page_check");
   expect(pageCheck).not.toHaveTextContent(/new|solved/);
 });
+
+it.each([0, undefined])(
+  "does not claim disappearing issues were fixed when passes are %s",
+  (passed) => {
+    const stop = newestStop(
+      runDiff({ actions: { newCount: 0, solvedCount: 2 } }),
+      "audit_full",
+      passed,
+    );
+    expect(stop).not.toHaveTextContent(/solved/);
+  },
+);

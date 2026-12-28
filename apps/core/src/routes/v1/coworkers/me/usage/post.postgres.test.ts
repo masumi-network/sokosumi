@@ -3,6 +3,7 @@ import {
   TaskStatus,
   VendorGrantStatus,
   VendorPermission,
+  VendorTrustTier,
 } from "@sokosumi/database";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -133,7 +134,12 @@ function createApp() {
   app.use("*", async (c, next) => {
     c.set("requestId", "coworker-usage-binding");
     c.set("isAuthenticated", true);
-    c.set("authContext", { actor: "coworker", coworkerId, vendorId });
+    c.set("authContext", {
+      actor: "coworker",
+      coworkerId,
+      vendorId,
+      trustTier: VendorTrustTier.FIRST_PARTY,
+    });
     await next();
   });
   app.onError(errorHandler);
@@ -170,6 +176,7 @@ describe.skipIf(!enabled)(
           id: vendorId,
           name: "Usage binding vendor",
           slug: `usage-binding-${vendorId}`,
+          trustTier: VendorTrustTier.FIRST_PARTY,
           coworkers: {
             create: {
               id: coworkerId,

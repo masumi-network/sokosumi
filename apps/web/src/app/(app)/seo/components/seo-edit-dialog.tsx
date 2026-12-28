@@ -1,5 +1,7 @@
 "use client";
 
+import { seoFullAuditAutoPages } from "@sokosumi/utils";
+import { ChevronDown } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -70,6 +72,13 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
             : kind === "keyword"
               ? t("keywords.add")
               : t("competitors.add");
+  // The button says what it does; the words of an "Edit" title would not.
+  const submit =
+    kind === "edit_scope"
+      ? t("createScope")
+      : kind === "edit_keyword"
+        ? t("keywords.saveEdit")
+        : title;
   return (
     <Dialog
       open
@@ -77,36 +86,60 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
         if (!open && !model.pending) model.setDialog(null);
       }}
     >
-      <DialogContent className="max-h-dvh grid-cols-1 overflow-y-auto [overflow-wrap:anywhere]">
-        <DialogHeader>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-1 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {group
-              ? t("scopeHelp")
+              ? t(scope ? "scopeEditHelp" : "scopeHelp")
               : kind === "page"
-                ? t("pageHelp")
+                ? t("pageHelp", {
+                    added: seoFullAuditAutoPages(1),
+                    limit: 1 + seoFullAuditAutoPages(1),
+                  })
                 : keywordForm
-                  ? t("keywords.dialogHelp")
+                  ? t(
+                      editingKeyword
+                        ? "keywords.editHelp"
+                        : "keywords.dialogHelp",
+                    )
                   : t("competitors.dialogHelp")}
           </DialogDescription>
         </DialogHeader>
         <form
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault();
-            void form.submit(kind, new FormData(event.currentTarget));
+            const formElement = event.currentTarget;
+            const ok = await form.submit(kind, new FormData(formElement));
+            if (!ok) {
+              formElement
+                .querySelector<HTMLElement>('[role="checkbox"]')
+                ?.focus();
+            }
           }}
           className="space-y-4"
         >
           {kind === "page" || kind === "competitor" ? (
-            <SeoField id="seo-edit-url" label={t("url")}>
+            <SeoField
+              id="seo-edit-url"
+              label={kind === "page" ? t("url") : t("competitors.site")}
+            >
               <Input
                 id="seo-edit-url"
                 name="url"
                 // Not type="url": it refuses "example.com", which the command completes to https://.
                 inputMode="url"
                 autoComplete="url"
-                defaultValue={
+                placeholder={
                   kind === "page"
+                    ? "https://example.com/pricing"
+                    : "https://competitor.example"
+                }
+                defaultValue={
+                  kind === "page" &&
+                  !form.workspace.pages.some(
+                    (page) => page.url === form.workspace.websiteUrl,
+                  )
                     ? (form.workspace.websiteUrl ?? undefined)
                     : undefined
                 }
@@ -115,27 +148,36 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
               />
             </SeoField>
           ) : null}
+          {kind === "page" && form.workspace.pages.length > 0 && (
+            <SeoField id="seo-edit-parent" label={t("relatedTo")}>
+              {/* A new page belongs to the main page unless the user says it stands alone. */}
+              <SeoSelect
+                id="seo-edit-parent"
+                name="relatedToPageId"
+                defaultValue={seoMainPageId(form.workspace)}
+                options={[
+                  ...form.workspace.pages.map((page) => ({
+                    value: page.id,
+                    label: page.label || page.url,
+                  })),
+                  { value: SEO_NO_RELATED_PAGE, label: t("notRelated") },
+                ]}
+              />
+            </SeoField>
+          )}
           {kind === "page" ? (
-            <>
+            <details className="group space-y-3">
+              <summary className="text-muted-foreground flex min-h-9 w-fit cursor-pointer list-none items-center gap-2 rounded-sm text-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                {t("pageOptions")}
+                <ChevronDown
+                  aria-hidden
+                  className="size-4 group-open:rotate-180"
+                />
+              </summary>
               <SeoField id="seo-edit-label" label={t("label")}>
                 <Input id="seo-edit-label" name="label" maxLength={200} />
               </SeoField>
-              <SeoField id="seo-edit-parent" label={t("relatedTo")}>
-                {/* A new page belongs to the main page unless the user says it stands alone. */}
-                <SeoSelect
-                  id="seo-edit-parent"
-                  name="relatedToPageId"
-                  defaultValue={seoMainPageId(form.workspace)}
-                  options={[
-                    ...form.workspace.pages.map((page) => ({
-                      value: page.id,
-                      label: page.label || page.url,
-                    })),
-                    { value: SEO_NO_RELATED_PAGE, label: t("notRelated") },
-                  ]}
-                />
-              </SeoField>
-            </>
+            </details>
           ) : null}
           {group ? (
             <>
@@ -148,7 +190,13 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
                   required
                 />
               </SeoField>
-              <fieldset className="space-y-3">
+              <fieldset
+                aria-invalid={Boolean(form.error) || undefined}
+                aria-describedby={
+                  form.error ? "seo-edit-pages-error" : undefined
+                }
+                className="space-y-3"
+              >
                 <legend className="mb-3 text-sm font-medium">
                   {t("selectPages")}
                 </legend>
@@ -159,6 +207,11 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
                       value={page.id}
                       id={`seo-member-${page.id}`}
                       defaultChecked={scope?.pageIds.includes(page.id)}
+                      aria-invalid={Boolean(form.error) || undefined}
+                      aria-describedby={
+                        form.error ? "seo-edit-pages-error" : undefined
+                      }
+                      onCheckedChange={() => form.clearError()}
                     />
                     <Label
                       htmlFor={`seo-member-${page.id}`}
@@ -168,12 +221,16 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
                     </Label>
                   </div>
                 ))}
+                {form.error ? (
+                  <p
+                    id="seo-edit-pages-error"
+                    role="alert"
+                    className="text-destructive text-sm"
+                  >
+                    {form.error}
+                  </p>
+                ) : null}
               </fieldset>
-              {scope ? (
-                <p className="text-muted-foreground text-sm">
-                  {t("scopeVersion", { version: scope.version })}
-                </p>
-              ) : null}
             </>
           ) : null}
           {keywordForm ? (
@@ -266,8 +323,8 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
             >
               {t("cancel")}
             </Button>
-            <Button type="submit" variant="primary" disabled={model.pending}>
-              {t("save")}
+            <Button type="submit" variant="primary" loading={model.pending}>
+              {submit}
             </Button>
           </DialogFooter>
         </form>

@@ -10,7 +10,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 09c: a coworker thinking live shows the whole reasoning trace in the real message row, as web's
+    /// A coworker thinking live shows the whole reasoning trace in the real message row, as web's
     /// `CoworkerLiveThought` does — one line per beat from the start of the trace, three lines at most, the
     /// third ending in an ellipsis — and the Thought disclosure once the answer streams.
     @MainActor struct CoworkerLiveThoughtViewTests {
@@ -106,7 +106,7 @@
         let corner = try #require(bitmap.colorAt(x: 2, y: bitmap.pixelsHigh - 2)?.usingColorSpace(.deviceRGB))
         #expect(corner.alphaComponent == 1, "Hosted over the window background: alpha \(corner.alphaComponent)")
         #expect(dark ? corner.brightnessComponent < 0.5 : corner.brightnessComponent > 0.5)
-        // Row 41: web's `reasoning.thinking` heads the live trace and `reasoning.expandSteps` labels a disclosure
+        // Web's `reasoning.thinking` heads the live trace and `reasoning.expandSteps` labels a disclosure
         // without timing, read from the hosted view rather than its pixels.
         let headers = await hostedTexts(in: host)
         #expect(headers.contains { $0.hasPrefix("Thinking… ") }, "\(headers)")

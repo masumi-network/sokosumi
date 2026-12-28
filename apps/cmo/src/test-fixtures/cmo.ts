@@ -114,6 +114,7 @@ export function cmoOverview(patch: Partial<CmoOverview> = {}): CmoOverview {
     upgrade: null,
     onboardingStep: "done",
     timeZone: "Europe/Berlin",
+    emailAsks: { available: true, enabled: false, recoveryEmails: true },
     routines: [
       {
         key: "cmo-daily-run",
@@ -148,6 +149,8 @@ export function cmoOverview(patch: Partial<CmoOverview> = {}): CmoOverview {
     upNext: [],
     connectChannelUrl: "http://web/social?projectId=project-1",
     tiktokEnabled: false,
+    postingMode: "cuso",
+    postsByHandPaused: false,
     adProviders: [],
     production: {
       state: "waiting",

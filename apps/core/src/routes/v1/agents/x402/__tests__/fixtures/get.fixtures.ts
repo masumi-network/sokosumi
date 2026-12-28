@@ -12,6 +12,7 @@
  * suffix, and this module holds no tests of its own.
  */
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { PrismaRaw } from "@sokosumi/database/client";
 
 import { formatZodErrorMessage, unprocessableEntity } from "@/helpers/error";
 import { coreEvlogMiddleware } from "@/lib/evlog";
@@ -198,4 +199,59 @@ export function createAgentRow(overrides: AgentRowOverrides = {}) {
       },
     ],
   };
+}
+
+type FixtureAmount = { amount: bigint | string };
+type FixtureRow = {
+  id: string;
+  pricing?: {
+    pricingType: string;
+    fixedPricing: { amounts: FixtureAmount[] } | null;
+  };
+  categories?: unknown[];
+  metadataOverride?: unknown;
+  paymentSources?: unknown[];
+};
+
+/** Amounts as the relation read's JSON carries them: text. */
+function asText<T extends FixtureAmount>(amounts: T[]) {
+  return amounts.map((amount) => ({
+    ...amount,
+    amount: String(amount.amount),
+  }));
+}
+
+/**
+ * What the listing's relation statement (`$queryRaw`) answers for rows built
+ * by the fixtures above: their relations, keyed by id, without ratings.
+ */
+export function createRelationRows(rows: readonly FixtureRow[] = []) {
+  return rows.map((row) => ({
+    id: row.id,
+    pricing: row.pricing
+      ? {
+          pricingType: row.pricing.pricingType,
+          fixedPricing: row.pricing.fixedPricing && {
+            amounts: asText(row.pricing.fixedPricing.amounts),
+          },
+        }
+      : { pricingType: "UNKNOWN", fixedPricing: null },
+    categories: row.categories ?? [],
+    metadataOverride: row.metadataOverride ?? null,
+    paymentSources:
+      (row.paymentSources as { amounts: FixtureAmount[] }[] | undefined)?.map(
+        (source) => ({ ...source, amounts: asText(source.amounts) }),
+      ) ?? null,
+    ratingTotal: 0,
+    ratingAverage: null,
+  }));
+}
+
+/** The SQL text of a recorded `$queryRaw` tagged-template call. */
+export function relationSql(call: unknown[] | undefined): string {
+  const [strings, ...values] = (call ?? []) as [
+    TemplateStringsArray,
+    ...unknown[],
+  ];
+  return PrismaRaw.sql(strings, ...values).sql;
 }

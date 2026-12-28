@@ -698,7 +698,7 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
   );
 
   it(
-    "asks the owner's research request to fill web gaps with a paid lookup",
+    "recommends a paid lookup on the owner's research request, at the start and on web reads",
     () =>
       withWorld(async (world) => {
         const bot = await botWorld(world, 500, false, undefined, {
@@ -731,19 +731,65 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
               },
             },
           });
-          const { x402EnrichNote } = await import("./x402-lookup-first");
+          const { x402EnrichNote, x402FallbackNote, withX402ResearchNote } =
+            await import("./x402-lookup-first");
           await webRead("web-1");
           // Not a research request: no note.
           expect(await x402EnrichNote(turnId)).toBeNull();
+          // A failed read gets the fallback note on any owner turn.
+          expect(
+            await x402FallbackNote(
+              turnId,
+              "The page did not load (status 403).",
+            ),
+          ).toMatch(
+            /^The page did not load \(status 403\)\. You have paid data access/,
+          );
 
           await loaded.prisma.sokoBotTurn.update({
             where: { id: turnId },
             data: { userMessage: "please research andreas osberghaus" },
           });
           const first = await x402EnrichNote(turnId);
-          expect(first).toContain("web leaves gaps");
+          expect(first).toContain("also make one paid lookup");
+          expect(first).toContain("does not block the paid call");
+          // The skill is named only to a version that carries it.
+          expect(first).not.toContain("web-research");
           expect(first).toContain(bot.agentId);
           expect(first).toContain("/api/people/enrich");
+
+          // The turn's message carries the same note before any tool runs.
+          const asked = await withX402ResearchNote(turnId, "asked");
+          expect(asked.startsWith("asked\n\n[")).toBe(true);
+          expect(asked).toContain("/api/people/enrich");
+          // The seller's description only on a web read, never up front.
+          expect(first).toContain("Enrich a person's LinkedIn profile");
+          expect(asked).not.toContain("Enrich a person's LinkedIn profile");
+          await loaded.prisma.sokoBotTurn.update({
+            where: { id: turnId },
+            data: { versionId: "v44" },
+          });
+          expect(await withX402ResearchNote(turnId, "asked")).toContain(
+            "Read the skill `web-research`",
+          );
+
+          // Only the owner's new words count, not the chat before them.
+          await loaded.prisma.sokoBotTurn.update({
+            where: { id: turnId },
+            data: {
+              userMessage:
+                "CONTEXT (last 10 messages in this chat):\n- Sandro: please research andreas\n\nNew message:\nthanks",
+            },
+          });
+          expect(await withX402ResearchNote(turnId, "asked")).toBe("asked");
+          await loaded.prisma.sokoBotTurn.update({
+            where: { id: turnId },
+            data: {
+              userMessage:
+                "CONTEXT (last 10 messages in this chat):\n- Sandro: thanks\n\nNew message:\nplease research Francis Luz",
+            },
+          });
+          expect(await x402EnrichNote(turnId)).toContain(bot.agentId);
 
           // Every read lists them: an earlier one may have failed.
           await webRead("web-2");
@@ -760,6 +806,7 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
             },
           });
           expect(await x402EnrichNote(turnId)).toBeNull();
+          expect(await x402FallbackNote(turnId, "failed")).toBeNull();
 
           // Without call_x402_resource granted, nothing to point to.
           await loaded.prisma.sokoBotToolCall.deleteMany({
@@ -770,6 +817,7 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
             data: { capabilityNames: ["web_search"] },
           });
           expect(await x402EnrichNote(turnId)).toBeNull();
+          expect(await x402FallbackNote(turnId, "failed")).toBeNull();
         } finally {
           await loaded.prisma.sokoBotToolCall.deleteMany({ where: { turnId } });
           await bot.cleanup();

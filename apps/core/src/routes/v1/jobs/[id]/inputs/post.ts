@@ -19,13 +19,7 @@ import {
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { jobInputSchema } from "@/schemas/job.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmi4gmksz000104l8wps8p7fp",
-  }),
-});
+import { jobParamsSchema } from "../../params";
 
 const requestBodySchema = z.object({
   eventId: z.string().openapi({
@@ -60,7 +54,7 @@ const route = withCoworkerContextHeaderParameters(
     description: "Provide input for a job awaiting input",
     tags: ["Jobs"],
     request: {
-      params,
+      params: jobParamsSchema,
       body: {
         content: {
           "application/json": {

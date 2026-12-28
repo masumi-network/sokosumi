@@ -4,11 +4,13 @@ import {
   type Prisma,
   type Task,
   type TaskPriority,
+  TaskSpendApprovalStatus,
   TaskStatus,
   TaskVisibility,
   VendorGrantStatus,
 } from "@sokosumi/database";
 import { hasAssigneeValue, isTaskEditableStatus } from "@sokosumi/utils";
+import { getEnv } from "@/config/env";
 import {
   requireTaskAssignableCoworker,
   requireTaskAssignableUser,
@@ -17,12 +19,17 @@ import {
 } from "@/helpers/access-control";
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
 import {
+  assertWorkspaceThirdPartyTaskAddAllowed,
+  lockTaskSpendPolicy,
+} from "@/helpers/coworker-grants";
+import {
   badRequest,
   conflict,
   forbidden,
   notFound,
   unprocessableEntity,
 } from "@/helpers/error";
+import { requireWrittenRow } from "@/helpers/prisma";
 import {
   requireSeoTaskExecutionUnchanged,
   seoAuditTextUnchanged,
@@ -53,6 +60,7 @@ import {
   throwGrantAccessError,
 } from "@/helpers/vendor-grants";
 import { creatorFields } from "@/helpers/work-creator";
+import { NETWORK_BY_NAME, type Network } from "@/lib/network";
 import { archiveTaskRecord } from "./task-domain-archive";
 import {
   requireAssigneeForExecutableStatus,
@@ -75,6 +83,7 @@ export type TaskDomainActor =
   | { kind: "soko_bot"; sokoBotId: string };
 
 export interface CreateTaskDomainInput {
+  agentName?: string;
   actor: TaskDomainActor;
   /** Null only for a shared Soko Bot acting on its own (ADR 0057). */
   ownerId: string | null;
@@ -102,6 +111,12 @@ export interface CreateTaskDomainInput {
   runAt?: Date | null;
   /** The day the Task should be done by, at 00:00 UTC. */
   dueOn?: Date | null;
+  /** Optional per-Task credit budget in cents. */
+  maxCents?: bigint | null;
+  /** Opt-in: allow third-party coworker charges within caps on this Task. */
+  autoApproveSpendWithinCap?: boolean;
+  /** Request network for Mainnet-only legacy grandfathering checks. */
+  network?: Network;
   channel?: Channel;
   /** Server-reserved effect identity, committed with this operation. */
   effectEventId?: string;
@@ -170,6 +185,8 @@ export async function requireTaskReferences(
     assigneeAuthorization?: TaskAssigner;
     /** The Task as it will be after the write; a shared bot gates on it. */
     assignedTask?: AssignedTask;
+    /** Request network for Mainnet-only legacy grandfathering checks. */
+    network?: Network;
   },
   tx: Prisma.TransactionClient,
 ): Promise<void> {
@@ -180,6 +197,15 @@ export async function requireTaskReferences(
       input.workspaceId,
       tx,
       input.assigneeAuthorization ?? taskAssigner(input.actor),
+    );
+    await assertWorkspaceThirdPartyTaskAddAllowed(
+      {
+        workspaceId: input.workspaceId,
+        coworkerId: input.assigneeId,
+        actorKind: input.actor.kind,
+        network: input.network ?? NETWORK_BY_NAME[getEnv().NETWORK],
+      },
+      tx,
     );
   }
   if (
@@ -255,6 +281,11 @@ export async function createTaskForActor(
   input: CreateTaskDomainInput,
   tx: Prisma.TransactionClient,
 ): Promise<Task> {
+  if (input.actor.kind !== "user" && input.autoApproveSpendWithinCap === true) {
+    throw forbidden(
+      "Only a human workspace member may enable auto-approve spend on a Task",
+    );
+  }
   requireAssigneeXor(
     input.assigneeId,
     input.assigneeSokoBotId,
@@ -301,6 +332,24 @@ export async function createTaskForActor(
     },
     tx,
   );
+  // Also enforce workspace third-party policy and pause/revoke/grant checks
+  // against the ACTING coworker so a paused/revoked/ungranted third-party
+  // coworker cannot create tasks assigned to humans, FIRST_PARTY coworkers, or
+  // DRAFTs (or trigger GRANT_PENDING notifications in BLOCK_THIRD_PARTY rooms).
+  if (
+    input.actor.kind === "coworker" &&
+    input.actor.coworkerId !== input.assigneeId
+  ) {
+    await assertWorkspaceThirdPartyTaskAddAllowed(
+      {
+        workspaceId: input.workspaceId,
+        coworkerId: input.actor.coworkerId,
+        actorKind: input.actor.kind,
+        network: input.network ?? NETWORK_BY_NAME[getEnv().NETWORK],
+      },
+      tx,
+    );
+  }
   const pendingGrant = await resolvePendingGrant(input, tx);
   const status = pendingGrant ? TaskStatus.GRANT_PENDING : input.status;
   // GRANT_PENDING is agent-only. A delegated create that parks for a vendor
@@ -316,6 +365,19 @@ export async function createTaskForActor(
     !hasUserAssignee
       ? input.actor.coworkerId
       : input.assigneeId;
+  // Revalidate third-party Task-add policy when the pending-grant fallback
+  // resolved a new assigneeId that was omitted from the initial request.
+  if (assigneeId && assigneeId !== input.assigneeId) {
+    await assertWorkspaceThirdPartyTaskAddAllowed(
+      {
+        workspaceId: input.workspaceId,
+        coworkerId: assigneeId,
+        actorKind: input.actor.kind,
+        network: input.network ?? NETWORK_BY_NAME[getEnv().NETWORK],
+      },
+      tx,
+    );
+  }
   requireAssigneeForExecutableStatus(
     status,
     assigneeId,
@@ -356,10 +418,14 @@ export async function createTaskForActor(
       pendingVendorGrantId: pendingGrant?.pendingVendorGrantId ?? null,
       runAt: input.runAt ?? null,
       dueOn: input.dueOn ?? null,
+      maxCents: input.maxCents ?? null,
+      autoApproveSpendWithinCap:
+        input.actor.kind === "user" && input.autoApproveSpendWithinCap === true,
       events: {
         create: taskCreationEvents({
           status,
           channel: input.channel ?? Channel.SOKOSUMI,
+          agentName: input.agentName,
           actorFields: eventActorFields(input.actor),
           statusEventId: input.effectEventId,
         }),
@@ -547,23 +613,25 @@ export async function updateTaskForActor(
       await lockProjectChange(tx, task, projectId);
       await requireSubtreeCanChangeProject(tx, task.id);
     }
-    return tx.task.update({
-      where: { id: task.id, updatedAt: task.updatedAt },
-      data: {
-        projectId,
-        ...(input.effectEventId
-          ? {
-              events: {
-                create: {
-                  id: input.effectEventId,
-                  comment: TASK_MOVED_TO_PROJECT_COMMENT,
-                  ...eventActorFields(input.actor),
+    return tx.task
+      .update({
+        where: { id: task.id, updatedAt: task.updatedAt },
+        data: {
+          projectId,
+          ...(input.effectEventId
+            ? {
+                events: {
+                  create: {
+                    id: input.effectEventId,
+                    comment: TASK_MOVED_TO_PROJECT_COMMENT,
+                    ...eventActorFields(input.actor),
+                  },
                 },
-              },
-            }
-          : {}),
-      },
-    });
+              }
+            : {}),
+        },
+      })
+      .then(requireWrittenRow);
   }
   if (input.archive) {
     const task = await findActorTask(input, tx);
@@ -649,42 +717,71 @@ export async function updateTaskForActor(
     projectId: input.projectId,
     ...(assigneeWrite ?? {}),
   });
+  const changedStatus = status !== undefined && status !== task.status;
+  const assigneeChanged =
+    assigneeWrite !== null && nextAssigneeId !== task.assigneeId;
+  // Acquire task spend-policy advisory lock BEFORE calendar/task/approval row
+  // locks to keep the same global lock order as patch.ts and Spend Guard.
+  if (assigneeChanged && typeof tx.$executeRaw === "function") {
+    await lockTaskSpendPolicy(task.id, tx);
+  }
   if (input.projectId !== undefined && input.projectId !== task.projectId) {
     // A sub-task keeps its parent's Project; the trigger would refuse it as a 500.
     requireNotSubtask(task);
     await lockProjectChange(tx, task, input.projectId);
     await requireSubtreeCanChangeProject(tx, task.id);
   }
-  const changedStatus = status !== undefined && status !== task.status;
-  return tx.task.update({
-    where: {
-      id: task.id,
-      archivedAt: null,
-      status: { in: [...allowedStatuses] },
-      ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
-    },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(description !== undefined ? { description } : {}),
-      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
-      ...(assigneeWrite ?? {}),
-      ...(status !== undefined ? { status } : {}),
-      // Record a status event only for a real transition; a Soko Bot
-      // re-assignment that keeps DRAFT must not spam the task timeline.
-      ...(input.effectEventId || changedStatus
-        ? {
-            events: {
-              create: {
-                ...(input.effectEventId !== undefined
-                  ? { id: input.effectEventId }
-                  : {}),
-                ...(changedStatus ? { status } : { comment: "Task updated" }),
-                channel: input.channel ?? Channel.SOKOSUMI,
-                ...eventActorFields(input.actor),
+  const updatedTask = requireWrittenRow(
+    await tx.task.update({
+      where: {
+        id: task.id,
+        archivedAt: null,
+        status: { in: [...allowedStatuses] },
+        ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+      },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(input.projectId !== undefined
+          ? { projectId: input.projectId }
+          : {}),
+        ...(assigneeWrite ?? {}),
+        ...(assigneeChanged
+          ? { maxCents: null, autoApproveSpendWithinCap: false }
+          : {}),
+        ...(status !== undefined ? { status } : {}),
+        // Record a status event only for a real transition; a Soko Bot
+        // re-assignment that keeps DRAFT must not spam the task timeline.
+        ...(input.effectEventId || changedStatus
+          ? {
+              events: {
+                create: {
+                  ...(input.effectEventId !== undefined
+                    ? { id: input.effectEventId }
+                    : {}),
+                  ...(changedStatus ? { status } : { comment: "Task updated" }),
+                  channel: input.channel ?? Channel.SOKOSUMI,
+                  ...eventActorFields(input.actor),
+                },
               },
-            },
-          }
-        : {}),
-    },
-  });
+            }
+          : {}),
+      },
+    }),
+  );
+  if (assigneeChanged && "taskSpendApproval" in tx && tx.taskSpendApproval) {
+    await tx.taskSpendApproval.updateMany({
+      where: {
+        taskId: task.id,
+        status: {
+          in: [
+            TaskSpendApprovalStatus.PENDING,
+            TaskSpendApprovalStatus.APPROVED,
+          ],
+        },
+      },
+      data: { status: TaskSpendApprovalStatus.EXPIRED },
+    });
+  }
+  return updatedTask;
 }

@@ -47,7 +47,7 @@ Use only when the check needs real routing, hydration or portals. `/share/` is a
 
 Phone layout verdicts need WebKit: Chromium computes some layout differently and reports it as fine. Chromium blockifies `display: -webkit-box` + `-webkit-line-clamp` (computed `display` is `flow-root`) where WebKit keeps the legacy box, and WebKit counts overflow past the end of a scroller's content in `scrollHeight` where Chromium does not. Plain widths and padding agree across engines.
 
-- **Playwright WebKit at phone width (402px)** reproduces most iOS layout bugs. Write it as `src/**/*.webkit.test.ts` and run `pnpm --filter web test:webkit` (setup in `vitest.webkit.config.mts`). Use plain `playwright` from a node test; `@vitest/browser*` stays out of `apps/web` because its matcher types replace jest-dom's and break `toHaveTextContent(/re/)` typechecks.
+- Write a Browser Mode test for a layout check that should keep holding; its rules and traps are in [browser tests](../../../docs/agents/e2e.md#vitest-browser-mode).
 - Write report files outside `apps/web`: a file written inside it triggers HMR and reloads the page under test.
 - Scripted `scrollBy` steps reproduce iOS touch-scroll behaviour under an iPhone UA only after a `touchstart` is dispatched on the scroller; the transcript and TanStack Virtual hold corrections while a touch is active.
 - **iOS Simulator Safari** confirms: `xcrun simctl boot <device>`, then `xcrun simctl openurl booted http://localhost:<port>/share/<name>`. Use `localhost`, not `127.0.0.1`: `allowedDevOrigins` admits only `localhost`. `xcrun simctl io booted screenshot <file>` captures it; run it in the background for a mid-gesture frame.

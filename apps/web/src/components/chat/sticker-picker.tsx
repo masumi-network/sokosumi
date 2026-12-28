@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sticker, Upload } from "lucide-react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -72,12 +72,14 @@ export function StickerPickerPanel({
   onPick,
 }: Pick<StickerPickerProps, "userId" | "onPick">) {
   const t = useTranslations("App.Channels.Stickers");
+  const uploadHintId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const queryKey = chatQueryKeys.stickers(userId);
   const {
     data = [],
     isPending,
+    isFetching,
     isError,
     refetch,
   } = useQuery({ queryKey, queryFn: getSavedChatStickers });
@@ -97,12 +99,15 @@ export function StickerPickerPanel({
     }
     setUploading(true);
     try {
-      const sticker = await saveChatSticker(file);
       await queryClient.cancelQueries({ queryKey });
-      queryClient.setQueryData<ChatSticker[]>(queryKey, (current = []) => [
-        ...current,
-        sticker,
-      ]);
+      const sticker = await saveChatSticker(file);
+      if (queryClient.getQueryState(queryKey)?.status === "success") {
+        queryClient.setQueryData<ChatSticker[]>(queryKey, (current = []) => [
+          ...current,
+          sticker,
+        ]);
+      }
+      void queryClient.invalidateQueries({ queryKey });
     } catch {
       setError(t("uploadFailed"));
     } finally {
@@ -115,7 +120,7 @@ export function StickerPickerPanel({
     <div className="space-y-3">
       <div>
         <p className="text-sm font-medium">{t("title")}</p>
-        <p className="text-muted-foreground text-xs" id="sticker-upload-hint">
+        <p className="text-muted-foreground text-xs" id={uploadHintId}>
           {t("hint")}
         </p>
       </div>
@@ -125,7 +130,7 @@ export function StickerPickerPanel({
         accept="image/png,image/jpeg,image/webp"
         className="hidden"
         aria-label={t("upload")}
-        aria-describedby="sticker-upload-hint"
+        aria-describedby={uploadHintId}
         onChange={(event) => void handleUpload(event.currentTarget.files?.[0])}
       />
       <Button
@@ -150,7 +155,12 @@ export function StickerPickerPanel({
       ) : isError ? (
         <div role="alert">
           <p className="text-sm">{t("loadFailed")}</p>
-          <Button type="button" variant="ghost" onClick={() => void refetch()}>
+          <Button
+            type="button"
+            variant="ghost"
+            loading={isFetching}
+            onClick={() => void refetch()}
+          >
             {t("retry")}
           </Button>
         </div>

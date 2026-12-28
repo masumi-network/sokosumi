@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
-import { ProjectDetailHeader } from "@/app/projects/components/project-detail-header";
+import { ProjectAvatar } from "@/app/projects/components/project-avatar";
+import { ProjectFindableContent } from "@/app/projects/components/project-findable-content";
 import {
-  ProjectProperties,
   type ProjectPropertiesLabels,
   ProjectPropertiesLine,
 } from "@/app/projects/components/project-properties";
@@ -9,15 +9,11 @@ import {
   type ProjectTab,
   ProjectTabs,
 } from "@/app/projects/components/project-tabs";
-import {
-  TASK_DETAIL_GRID_CLASS,
-  TASK_DETAIL_SHELL_CLASS,
-  TASK_DETAIL_SIDEBAR_CLASS,
-} from "@/app/tasks/constants";
+import { PROJECTS_WORKSPACE_SHELL_CLASS } from "@/app/projects/constants";
 import { CmoProjectBanner } from "@/components/cmo-project-banner";
+import { PageHeader } from "@/components/page-header";
 import { sokoBotService } from "@/lib/services/soko-bot.service";
 import { userService } from "@/lib/services/user.service";
-import { cn } from "@/lib/utils";
 
 export interface ProjectWorkspaceLabels {
   ariaLabel: string;
@@ -83,7 +79,7 @@ interface ProjectWorkspaceShellProps {
   /** Formatted by the page, which already holds a formatter. */
   createdAt: string;
   updatedAt: string;
-  /** The dates without the time, for the phone's Properties line. */
+  /** The dates without the time, which the Properties line shows. */
   createdOn?: string;
   updatedOn?: string;
   projectId: string;
@@ -91,25 +87,20 @@ interface ProjectWorkspaceShellProps {
   projectName: string;
   identifier?: string | null;
   websiteUrl?: string | null;
-  /**
-   * More of the right column, under Properties from `xl` up and after the
-   * tab's content below it: Overview's Needs you and Recent activity.
-   */
+  /** Overview has Find on this page in its header. */
+  find?: boolean;
+  /** After the tab's content: Overview's Needs you and Recent activity. */
   panels?: React.ReactNode;
 }
 
 /**
- * A project page, laid out like a task page.
+ * A project page, laid out like every page the sidebar opens.
  *
- * Same shell, grid and columns as the task detail (`TASK_DETAIL_*`), so the
- * two detail pages share one width and one rhythm and move together when the
- * task layout changes. The header, tabs and active area form the main column;
- * the Properties rail sits in the right column from `xl` up. Below `xl` the
- * tabs follow the name, so a phone's first screen reaches the content, and
- * the Properties shrink to one quiet line under the tabs.
+ * The page header holds the project's mark and name, its actions and its tabs;
+ * the Properties are one quiet line under it. The active area and any panels
+ * follow in one full-width column, so a section's edge meets the header's.
  *
- * No card: content sits on the page ground, as it does on a task. Areas render
- * their sections with the quiet heading the task sections use.
+ * No card: content sits on the page ground, as it does on a task.
  */
 export function ProjectWorkspaceShell({
   actions,
@@ -125,6 +116,7 @@ export function ProjectWorkspaceShell({
   projectName,
   identifier,
   websiteUrl,
+  find = false,
   panels,
 }: ProjectWorkspaceShellProps) {
   /**
@@ -166,85 +158,46 @@ export function ProjectWorkspaceShell({
       : []),
   ];
 
+  const header = {
+    lead: (
+      <ProjectAvatar
+        name={projectName}
+        logo={projectLogo}
+        className="size-7 rounded-md text-xs"
+      />
+    ),
+    title: <span title={projectName}>{projectName}</span>,
+    // Pin and the ⋯ menu are one group; as the menu they stay right of search.
+    menu: actions,
+    tabs: <ProjectTabs ariaLabel={labels.ariaLabel} tabs={tabs} />,
+  };
+  const body = (
+    <div className="min-w-0 space-y-8 pb-8">
+      <ProjectPropertiesLine
+        createdAt={createdOn}
+        createdTitle={createdAt}
+        identifier={identifier}
+        labels={labels.properties}
+        updatedAt={updatedOn}
+        updatedTitle={updatedAt}
+        websiteUrl={websiteUrl}
+      />
+      {children}
+      {panels}
+    </div>
+  );
+
   return (
-    // The app's 16px main padding alone puts the name against the header
-    // rule; the extra top space gives the page a clear start.
-    <div className={cn(TASK_DETAIL_SHELL_CLASS, "pt-2 md:pt-6")}>
-      {cmo ? <CmoProjectBanner className="mb-6" projectId={projectId} /> : null}
-      {/* Rows sit 16px apart, which joins the name to its tabs on every
-          width (the rail is hidden in one column). The 56px column gap keeps
-          the header's actions clear of the rail. */}
-      {/* With panels, from `xl` up, three rows: the name and the Properties
-          share the first, the tab block spans the other two, and the panels
-          sit in the last, under the Properties. The last row is `1fr` so a
-          tall tab block grows that row and never the second, which would
-          push the panels away from the Properties. Without panels the grid
-          keeps its two rows. */}
-      <div
-        className={cn(
-          TASK_DETAIL_GRID_CLASS,
-          "gap-y-4 xl:gap-x-14",
-          panels && "xl:grid-rows-[auto_auto_1fr]",
-        )}
-      >
-        <ProjectDetailHeader
-          actions={actions}
-          projectLogo={projectLogo}
-          projectName={projectName}
-        />
-
-        {/* Capped so a row's qualifier stays near its value while the rail
-            runs the full width of a single column. With panels, from `xl`
-            up, the column is narrower than the cap anyway, so the rows end
-            where the panels under them do. */}
-        <aside
-          className={cn(
-            TASK_DETAIL_SIDEBAR_CLASS,
-            "max-w-sm max-xl:hidden",
-            panels && "xl:max-w-none",
-          )}
-        >
-          <ProjectProperties
-            createdAt={createdAt}
-            identifier={identifier}
-            labels={labels.properties}
-            updatedAt={updatedAt}
-            websiteUrl={websiteUrl}
-          />
-        </aside>
-
-        {/* The tabs open the block they switch. Below `xl` only the quiet
-            Properties line sits between a tab and its content. */}
-        <div
-          className={cn(
-            "min-w-0 space-y-8",
-            panels && "xl:col-start-1 xl:row-span-2 xl:row-start-2",
-          )}
-        >
-          {/* Below xl only: from xl the line is hidden, and the tabs keep
-              their 32px to the content. */}
-          <div className="max-xl:space-y-3">
-            <ProjectTabs ariaLabel={labels.ariaLabel} tabs={tabs} />
-            <ProjectPropertiesLine
-              className="xl:hidden"
-              createdAt={createdOn}
-              identifier={identifier}
-              labels={labels.properties}
-              updatedAt={updatedOn}
-              websiteUrl={websiteUrl}
-            />
-          </div>
-          {children}
-        </div>
-
-        {/* After the content in one column, so a phone reaches the tab's
-            content first; 32px from what comes before it either way. */}
-        {panels ? (
-          <div className="mt-4 min-w-0 xl:col-start-2 xl:row-start-3">
-            {panels}
-          </div>
-        ) : null}
-      </div>
+    <div className={PROJECTS_WORKSPACE_SHELL_CLASS}>
+      {cmo ? <CmoProjectBanner className="mb-4" projectId={projectId} /> : null}
+      {find ? (
+        <ProjectFindableContent header={header}>{body}</ProjectFindableContent>
+      ) : (
+        <>
+          <PageHeader {...header} />
+          {body}
+        </>
+      )}
     </div>
   );
 }

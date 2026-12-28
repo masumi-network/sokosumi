@@ -1,10 +1,13 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { readOrganizationDesignMd } from "@/helpers/design-md";
 import { conflict, notFound, serviceUnavailable } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import {
@@ -18,16 +21,7 @@ import {
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { mapProjectForApi, projectSchema } from "@/schemas/project.schema";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-    }),
-});
+import { projectParamsSchema } from "../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -36,7 +30,7 @@ const route = withOrganizationSlugHeaderParameter(
     description:
       "Copy the workspace organization's DESIGN.md into a Project that has none, as the Project's own file. Never replaces a Project DESIGN.md: 409 `project_design_md_exists` when the Project has one, including one saved while copying.",
     tags: ["Projects"],
-    request: { params: paramsSchema },
+    request: { params: projectParamsSchema },
     responses: {
       200: jsonSuccessResponse(projectSchema, "Project DESIGN.md copied"),
       401: jsonErrorResponse("Unauthorized"),
@@ -108,6 +102,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         where: { id, designMdUrl: null },
         data: { designMdUrl, designMdExtractionId: null },
       })
+      .then(requireWrittenRow)
       .catch((error: unknown) => {
         if (isPrismaRecordNotFoundError(error)) throw alreadyHasDesignMd();
         throw error;

@@ -6,6 +6,7 @@ import type {
   Prisma,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import slugify from "slugify";
 import {
@@ -20,7 +21,7 @@ import {
 } from "@/helpers/pagination";
 import {
   isPrismaRecordNotFoundError,
-  isPrismaUniqueViolation,
+  requireWrittenRow,
 } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { escapeLikeText } from "@/helpers/query-params";
@@ -270,28 +271,30 @@ export async function patchNewsletterSubscriber(
   const now = new Date();
   let updated: NewsletterSubscriber;
   try {
-    updated = await client.newsletterSubscriber.update({
-      where: {
-        ...where,
-        ...(input.status ? { status: subscriber.status } : {}),
-      },
-      data: {
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(unsubscribed
-          ? {
-              status: "UNSUBSCRIBED",
-              unsubscribedAt: now,
-              events: {
-                create: {
-                  newsletterId: newsletter.id,
-                  type: "UNSUBSCRIBED",
-                  occurredAt: now,
+    updated = requireWrittenRow(
+      await client.newsletterSubscriber.update({
+        where: {
+          ...where,
+          ...(input.status ? { status: subscriber.status } : {}),
+        },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(unsubscribed
+            ? {
+                status: "UNSUBSCRIBED",
+                unsubscribedAt: now,
+                events: {
+                  create: {
+                    newsletterId: newsletter.id,
+                    type: "UNSUBSCRIBED",
+                    occurredAt: now,
+                  },
                 },
-              },
-            }
-          : {}),
-      },
-    });
+              }
+            : {}),
+        },
+      }),
+    );
   } catch (error) {
     if (isPrismaRecordNotFoundError(error)) {
       if (input.status)

@@ -28,7 +28,7 @@
     override func stopLoading() {}
   }
 
-  /// The 15b viewer fixture's helpers: hosting, opening, sheet capture and the green-region reader.
+  /// The viewer fixture's helpers: hosting, opening, sheet capture and the green-region reader.
   private typealias Gallery = NativeWindowTests.MessageImageGalleryViewerTests
 
   /// Stands in for the system print panel: records each image handed to it, prints nothing.
@@ -41,9 +41,9 @@
   }
 
   extension NativeWindowTests {
-    /// Row 15a2a: web's `ImageViewer` zoom (25 %–400 % in 25 % steps, reset to 100 %, the limit
+    /// Web's `ImageViewer` zoom (25 %–400 % in 25 % steps, reset to 100 %, the limit
     /// controls disabled, every image opening at 100 %) and Copy image (the image, else its link), in
-    /// the same viewer sheet the message gallery (15b) and draft previews (14a2) open. The fixture
+    /// the same viewer sheet the message gallery and draft previews open. The fixture
     /// images are the green SVGs of `MessageImageGalleryViewerTests`; zoom is read off the drawn
     /// width of the portrait image, which fits the image area by its height.
     @MainActor struct MessageImageViewerActionsTests {
@@ -251,7 +251,7 @@
         try #require(printer.jobs.count == count, "\(printer.jobs.count) of \(count) print jobs.")
       }
 
-      /// Row 15a2b: web's Print prints the shown image by itself; ⌘P hands the image the viewer shows
+      /// Web's Print prints the shown image by itself; ⌘P hands the image the viewer shows
       /// now, stepped to or not, to the printer, named by its file.
       @Test func printPrintsTheShownImage() async throws {
         URLProtocol.registerClass(ScrollMediaProtocol.self)

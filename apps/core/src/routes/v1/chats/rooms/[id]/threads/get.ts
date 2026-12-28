@@ -18,20 +18,11 @@ import { chatRoomThreadSchema } from "@/schemas/chat-room.schema";
 import { cursorPaginationQuerySchema } from "@/schemas/pagination.schema";
 
 import { requireChatRoomUserAccess } from "../../helpers";
+import { roomParamsSchema } from "../../params";
 import {
   listChatRoomThreadListPage,
   listChatRoomThreads,
 } from "../../room-unread";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 const querySchema = cursorPaginationQuerySchema.extend({
   unread: z
@@ -53,7 +44,7 @@ const route = withOrganizationSlugHeaderParameter(
       "List threads in a room. `unread=true` returns every unread thread (Participant-gated `unreadReplyCount`) and ignores `cursor`/`limit`. Otherwise returns unread threads first then a recency page of the rest (`cursor`/`limit`). Independent of room mark-read. Prefer Ably realtime updates for new messages; use HTTP for history and bounded fallback recovery.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       query: querySchema,
     },
     responses: {

@@ -116,7 +116,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 14a2: the composer's finished uploads as web's `FileChipMiniPreview` tiles — 64 pt, wrapping
+    /// The composer's finished uploads as web's `FileChipMiniPreview` tiles — 64 pt, wrapping
     /// with 8 pt gaps, images cropped to squares that open their viewer, documents by file-type icon —
     /// each with a Remove control on its corner. The fixture images are the green SVGs of
     /// `ScrollMediaProtocol`, so a tile is found by its green fill.

@@ -17,6 +17,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { useRememberedImageSize } from "@/hooks/use-remembered-image-size";
 import { cn } from "@/lib/utils";
 import { classifyFilePreview } from "@/lib/utils/file-preview";
@@ -178,12 +179,14 @@ function FileChipMiniPreviewShell({
   sizeClass = "size-20",
   variant = "thumb",
   onRemove,
-  removeLabel = "Remove file",
+  removeLabel,
   onOpenImage,
   wrapTrigger,
 }: FileChipMiniPreviewFrameProps & {
   wrapTrigger?: (trigger: ReactNode) => ReactNode;
 }) {
+  const tUi = useUiMessages();
+  const resolvedRemoveLabel = removeLabel ?? tUi("removeFile");
   const [isDocumentViewerOpen, setIsDocumentViewerOpen] = useState(false);
   const resolvedFileName = fileName ?? url.split("/").pop() ?? url;
   const { documentKind } = classifyFilePreview(
@@ -224,14 +227,14 @@ function FileChipMiniPreviewShell({
           <TooltipTrigger asChild>
             <button
               type="button"
-              aria-label={removeLabel}
+              aria-label={resolvedRemoveLabel}
               onClick={onRemove}
               className="press text-muted-foreground hover:bg-card-background-hover hover:text-foreground focus-visible:ring-ring inline-flex h-10 w-full items-center justify-center rounded-lg outline-none transition-[color,background-color,transform] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background md:h-8"
             >
               <X className="size-3" />
             </button>
           </TooltipTrigger>
-          <TooltipContent side="top">{removeLabel}</TooltipContent>
+          <TooltipContent side="top">{resolvedRemoveLabel}</TooltipContent>
         </Tooltip>
       ) : null}
       {documentKind ? (
@@ -310,7 +313,7 @@ export function FileChipMiniPreview(props: FileChipMiniPreviewProps) {
               <div className="flex flex-col">
                 <span className="truncate">{resolvedFileName}</span>
                 {prettySize ? (
-                  <span className="text-primary-foreground">{prettySize}</span>
+                  <span className="opacity-80">{prettySize}</span>
                 ) : null}
               </div>
             </TooltipContent>

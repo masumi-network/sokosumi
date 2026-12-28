@@ -384,6 +384,43 @@
   text-decoration: none;
 }
 
+.pr-card__bonus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  border-top: 1px solid var(--line-color);
+  padding-top: 18px;
+  font-size: 13.5px;
+}
+
+.pr-card__bonus img {
+  flex: none;
+  width: min(15%, 40px);
+  height: auto;
+  aspect-ratio: 1;
+  border: 1px solid var(--line-color);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.pr-card__bonus span {
+  display: inline-block;
+  margin-left: 2px;
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: var(--iris-tint);
+  font: 700 11px/1 var(--font-ui);
+  vertical-align: 1px;
+}
+
+.pr-card__bonus p {
+  margin-top: 3px;
+  color: var(--mute);
+  font-size: 13px;
+  line-height: 1.42;
+}
+
 /* Guarantee strip under plans */
 .pr-terms-bar {
   margin-top: 16px;
@@ -460,7 +497,7 @@
 
 .pr-platforms-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 

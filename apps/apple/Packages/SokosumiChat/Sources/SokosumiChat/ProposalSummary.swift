@@ -1,6 +1,6 @@
 import Foundation
 
-/// Web `summarizeProposal` (`proposal-summary.ts`; row 38h2): a decision's model-authored proposal as a bounded,
+/// Web `summarizeProposal` (`proposal-summary.ts`): a decision's model-authored proposal as a bounded,
 /// readable summary beside Accept / Reject. Nothing in it is trusted: credential-looking keys are masked, depth and
 /// size are capped, and a hire must name an Agent and a positive credit ceiling before it can be accepted.
 public struct ProposalSummary: Equatable, Sendable {

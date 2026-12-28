@@ -26,6 +26,7 @@ export const projectFindUnique = vi.fn();
 export const projectFindFirst = vi.fn();
 export const projectUpdate = vi.fn();
 export const turnFindFirst = vi.fn();
+export const memoryRevisionFindFirst = vi.fn();
 /** Recent turns for the finish resume; none unless a test seeds them. */
 export const turnFindMany = vi.fn(async (): Promise<unknown[]> => []);
 /** The turn a save runs in; null unless a test gives its message. */
@@ -88,6 +89,8 @@ type CusoFixture = {
   brandBrainUpdatedAt?: Date | null;
   brandBrainConfirmedAt?: Date | null;
   pendingAdBudget?: unknown;
+  productionPausedAt?: Date | null;
+  postsByHandSince?: Date | null;
 };
 
 /**
@@ -106,6 +109,8 @@ export function asCusoBot(cuso: unknown) {
       workspaceId: fixture.workspaceId ?? "ws-1",
       websiteUrl: fixture.websiteUrl ?? "https://acme.io",
       cmoPendingAdBudget: fixture.pendingAdBudget ?? null,
+      cmoProductionPausedAt: fixture.productionPausedAt ?? null,
+      cmoPostsByHandSince: fixture.postsByHandSince ?? null,
       workspace: { organizationId: "org-1" },
       brandBrain: fixture.brandBrain
         ? {
@@ -241,10 +246,25 @@ const marketingStrategy = {
   }),
 };
 
+export const projectAdAccountFindFirst = vi.fn(
+  async (): Promise<{
+    currency: string;
+    monthlyBudget: number | null;
+  } | null> => null,
+);
+export const projectAdAccountUpdateMany = vi.fn(async (_args: unknown) => ({
+  count: 0,
+}));
+
 const client = {
   // Runs the callback against this same mock, as one transaction would.
   $transaction: (callback: (tx: unknown) => unknown) => callback(client),
   $executeRaw: vi.fn(async () => 1),
+  // The owner's Meta ad account and its budget; none unless a test sets one.
+  projectAdAccount: {
+    findFirst: projectAdAccountFindFirst,
+    updateMany: projectAdAccountUpdateMany,
+  },
   $queryRaw: async (...args: unknown[]) => {
     const project = await projectFindFirst(...args);
     return project ? [project] : [];
@@ -307,6 +327,7 @@ const client = {
     update: subscriptionUpdate,
   },
   workspace: { findUnique: workspaceFindUnique },
+  sokoBotMemoryRevision: { findFirst: memoryRevisionFindFirst },
   sokoBotTurn: {
     findFirst: turnFindFirst,
     findUnique: turnFindUnique,
@@ -322,8 +343,14 @@ const client = {
     createMany: postCreateMany,
     updateMany: postUpdateMany,
   },
+  // A post's thread parts: none unless a test says so.
+  socialPostThreadPart: { findMany: async (): Promise<unknown[]> => [] },
   referenceImage: { findMany: referenceFindMany },
-  socialComment: { findMany: vi.fn(async (): Promise<unknown[]> => []) },
+  socialComment: {
+    findMany: vi.fn(async (): Promise<unknown[]> => []),
+    count: vi.fn(async (): Promise<number> => 0),
+    groupBy: vi.fn(async (): Promise<unknown[]> => []),
+  },
   // No piece of the approved version is written to Files unless a test says so.
   marketingStrategyFile: { findMany: async () => [] },
   // Calendar times read in UTC unless a test gives Cuso's rhythms a zone.
@@ -424,6 +451,8 @@ export const revised = { ...strategy, summary: "Twice the LinkedIn posts." };
 export function resetCmoServiceMocks(): void {
   vi.clearAllMocks();
   strategyRows.length = 0;
+  // clearAllMocks keeps implementations: no Meta ad account by default.
+  projectAdAccountFindFirst.mockResolvedValue(null);
   // The person asking is on the hire allowlist unless a test says otherwise.
   userFindUnique.mockResolvedValue({
     email: "lena@harborbikes.com",
@@ -435,6 +464,7 @@ export function resetCmoServiceMocks(): void {
   }
   envOverrides.CMO_HIRE_ALLOWLIST = ["lena@harborbikes.com"];
   expireTurn.mockResolvedValue(true);
+  memoryRevisionFindFirst.mockResolvedValue(null);
   polarSubscriptionFindFirst.mockResolvedValue(null);
   creditBucketFindFirst.mockResolvedValue(null);
   creditBucketFindMany.mockResolvedValue([]);

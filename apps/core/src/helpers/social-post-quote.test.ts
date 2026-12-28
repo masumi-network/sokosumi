@@ -358,9 +358,30 @@ describe("quote dependents", () => {
             quote.quotedPostId === where.quotedPostId &&
             quote.scheduledAt <= where.scheduledAt.lte,
         )
-        .map((quote) => ({ status: "SCHEDULED", ...quote })),
+        .map((quote) => ({ status: "SCHEDULED", revision: 3, ...quote })),
     );
   }
+
+  it("rejects a move before writing any dependent if a scheduled quote is missing its images", async () => {
+    findMany.mockResolvedValueOnce([
+      {
+        ...quoted,
+        id: "quote",
+        marketingStrategyId: "strategy",
+        media: [],
+        planning: { format: "carousel" },
+        revision: 3,
+      },
+    ]);
+    await expect(
+      moveSocialPostQuotes(
+        quoted,
+        { provider: "x", scheduledAt: new Date(NOW.getTime() + 600_000) },
+        prisma,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
 
   it("moves a quote by its original gap and clears its old queue delay", async () => {
     prepareQuotes([
@@ -380,7 +401,7 @@ describe("quote dependents", () => {
       ),
     ).toEqual([{ id: "quote", scheduledAt }]);
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "quote" },
+      where: { id: "quote", revision: 3 },
       data: { scheduledAt, nextAttemptAt: null, revision: { increment: 1 } },
     });
     expect(findMany.mock.calls[0][0].where).toMatchObject({

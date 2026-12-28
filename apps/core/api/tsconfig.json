@@ -2,6 +2,7 @@
   "extends": "../tsconfig.json",
   "include": ["sync.mjs"],
   "compilerOptions": {
+    "incremental": false,
     "allowJs": true,
     "rootDirs": ["../dist-sync", "../src"]
   }

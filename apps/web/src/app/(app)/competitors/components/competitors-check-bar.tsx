@@ -2,16 +2,15 @@
 
 import type { ProjectCompetitors } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
+import { PageHeader } from "@/components/page-header";
 import { RoutePoller } from "@/components/route-poller";
 import { Button } from "@/components/ui/button";
-import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { useTimeout } from "@/hooks/effects/use-timeout";
 import {
   runCompetitorCheck,
   setCompetitorChecks,
 } from "@/lib/actions/competitors/action";
-import { cn } from "@/lib/utils";
 
 type Check = ProjectCompetitors["check"];
 type Pending = "switch" | "run" | null;
@@ -23,8 +22,8 @@ const FIRST_CHECK_POLL_MS = 4_000;
 const FIRST_CHECK_POLLS = 45;
 
 /**
- * The weekly check in one line: how it stands, what it costs, and the
- * switch. Off, turning it on is the page's main action. A CMO Project's
+ * The page's header, with the check's buttons, and the weekly check in one
+ * line: how it stands, what it costs, and the switch. Off, turning it on is the page's main action. A CMO Project's
  * check is run by CMO, so here it only says how it stands.
  *
  * Core keeps no trace of a first check that never ran (no credits, or an
@@ -37,12 +36,19 @@ export function CompetitorsCheckBar({
   competitorCount,
   projectId,
   readOnly,
+  search,
+  children,
 }: {
   check: Check;
   competitorCount: number;
   projectId: string;
   readOnly: boolean;
+  /** The header's search, when the page lists findings. */
+  search?: ReactNode;
+  /** What stands between the header and the check. */
+  children?: ReactNode;
 }) {
+  const tPage = useTranslations("App.Competitors");
   const t = useTranslations("App.Competitors.check");
   const format = useFormatter();
   const [pending, setPending] = useState<Pending>(null);
@@ -102,14 +108,50 @@ export function CompetitorsCheckBar({
         : "on";
 
   return (
-    <section
-      aria-labelledby="competitors-check"
-      className={cn(
-        HOLDER_CLASS,
-        "flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
-      )}
-    >
-      <div className="flex min-w-0 flex-col gap-0.5">
+    <>
+      <PageHeader
+        title={tPage("title")}
+        search={search}
+        actions={
+          readOnly ? null : (
+            <>
+              {" "}
+              {status === "running" || status === "waiting" ? (
+                <Button
+                  disabled={pending !== null}
+                  loading={pending === "run"}
+                  onClick={runNow}
+                >
+                  {t("runNow")}
+                </Button>
+              ) : null}
+              {check.on ? (
+                <Button
+                  disabled={pending !== null}
+                  loading={pending === "switch"}
+                  onClick={() => turn(false)}
+                >
+                  {t("turnOff")}
+                </Button>
+              ) : (
+                <Button
+                  disabled={pending !== null}
+                  loading={pending === "switch"}
+                  onClick={() => turn(true)}
+                  variant="primary"
+                >
+                  {t("turnOn")}
+                </Button>
+              )}
+            </>
+          )
+        }
+      />
+      {children}
+      <section
+        aria-labelledby="competitors-check"
+        className="flex min-w-0 flex-col gap-0.5 pb-4"
+      >
         <h2 className="text-sm font-medium" id="competitors-check">
           {t(`status.${status}`)}
         </h2>
@@ -143,46 +185,15 @@ export function CompetitorsCheckBar({
             {message}
           </p>
         ) : null}
-      </div>
-      {/* Core runs the first check after it answers "on", outside any action:
+        {/* Core runs the first check after it answers "on", outside any action:
           nothing tells the page when it is done, so it asks until it is. */}
-      {running ? (
-        <RoutePoller everyMs={FIRST_CHECK_POLL_MS} times={FIRST_CHECK_POLLS} />
-      ) : null}
-      {readOnly ? null : (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {status === "running" || status === "waiting" ? (
-            <Button
-              disabled={pending !== null}
-              loading={pending === "run"}
-              onClick={runNow}
-              size="sm"
-            >
-              {t("runNow")}
-            </Button>
-          ) : null}
-          {check.on ? (
-            <Button
-              disabled={pending !== null}
-              loading={pending === "switch"}
-              onClick={() => turn(false)}
-              size="sm"
-            >
-              {t("turnOff")}
-            </Button>
-          ) : (
-            <Button
-              disabled={pending !== null}
-              loading={pending === "switch"}
-              onClick={() => turn(true)}
-              size="sm"
-              variant="primary"
-            >
-              {t("turnOn")}
-            </Button>
-          )}
-        </div>
-      )}
-    </section>
+        {running ? (
+          <RoutePoller
+            everyMs={FIRST_CHECK_POLL_MS}
+            times={FIRST_CHECK_POLLS}
+          />
+        ) : null}
+      </section>
+    </>
   );
 }

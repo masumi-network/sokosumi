@@ -13,6 +13,7 @@ import { getTaskStatusMarker } from "@/app/tasks/components/task-status-badge";
 import { taskHref } from "@/app/tasks/utils/task-href";
 import {
   usePageListSearch,
+  usePageSearchPagination,
   usePageSearchQuery,
 } from "@/components/page-list-search";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -221,7 +222,8 @@ function WaitingTaskAnswer({
           if (
             event.key === "Enter" &&
             !event.shiftKey &&
-            !event.nativeEvent.isComposing
+            !event.nativeEvent.isComposing &&
+            event.keyCode !== 229
           ) {
             event.preventDefault();
             send();
@@ -391,7 +393,9 @@ export function NotificationWaitingTasks({
   const tCenter = useTranslations("Components.NotificationCenter");
   const formatTime = useNotificationTimeFormatter();
   const query = usePageSearchQuery();
-  const { data, isError, refetch } = useNeedsYouTasks(Boolean(query));
+  const { data, isError, isFetching, isLoading, refetch } = useNeedsYouTasks(
+    Boolean(query),
+  );
   const tasks = usePageListSearch(data?.tasks ?? [], (task) => ({
     primary: [task.name, task.identifier],
     secondary: [
@@ -401,6 +405,7 @@ export function NotificationWaitingTasks({
       isWaitingStatus(task.status) ? t(`status.${task.status}`) : null,
     ],
   }));
+  usePageSearchPagination(null, isFetching, refetch, isError || isLoading);
   // The panel and the page can both be open, so the heading id is per frame.
   const headingId = useId();
 
@@ -412,6 +417,7 @@ export function NotificationWaitingTasks({
           type="button"
           variant="outline"
           size="sm"
+          loading={isFetching}
           onClick={() => void refetch()}
         >
           {tCenter("retry")}

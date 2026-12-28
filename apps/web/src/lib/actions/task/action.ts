@@ -8,6 +8,7 @@ import {
   type UserWritableTaskLinkRelation,
 } from "@sokosumi/core-client";
 import {
+  CORE_API_ERROR_KINDS,
   taskContextSelectionAttachesAnything,
   userTaskStatusTransitionRequiresComment,
 } from "@sokosumi/utils";
@@ -46,8 +47,6 @@ import {
   taskTagSnapshot,
 } from "./task-write-input";
 
-export type { TaskContextSelectionInput } from "./task-write-input";
-
 interface CreateTaskParameters extends AuthenticatedRequest, TaskTagWrite {
   tagSuggestionReceipt?: string;
   /** A copy takes this Task's tags in Core instead of being classified. */
@@ -66,9 +65,13 @@ interface CreateTaskParameters extends AuthenticatedRequest, TaskTagWrite {
   priority?: TaskPriority;
   /** `YYYY-MM-DD`. */
   dueOn?: string;
+  maxCredits?: number | null;
+  autoApproveSpendWithinCap?: boolean;
 }
 
 interface UpdateTaskParameters extends AuthenticatedRequest, TaskTagWrite {
+  /** The status the edit form opened with. */
+  openedStatus?: TaskStatus;
   expectedWorkspaceTagIds?: string[];
   taskId: string;
   name: string;
@@ -100,6 +103,8 @@ type CreateTaskAndLinkResult = TaskMutationActionResult<{
 }>;
 
 interface SetTaskStatusFromDragParameters extends AuthenticatedRequest {
+  /** The status the viewer was looking at. */
+  expectedStatus: TaskStatus;
   taskId: string;
   desiredStatus: TaskStatus;
   /** Required by Core when reopening CANCELED/COMPLETED → READY (SOK-631). */
@@ -210,6 +215,8 @@ export const createTask = withSession<CreateTaskParameters, CreateTaskResult>(
     visibility,
     priority,
     dueOn,
+    maxCredits,
+    autoApproveSpendWithinCap,
   }) => {
     try {
       const task = await createTaskFromDescription({
@@ -231,6 +238,8 @@ export const createTask = withSession<CreateTaskParameters, CreateTaskResult>(
         visibility,
         priority,
         dueOn,
+        maxCredits,
+        autoApproveSpendWithinCap,
       });
 
       revalidatePath("/tasks");
@@ -265,6 +274,7 @@ export const updateTask = withSession<UpdateTaskParameters, UpdateTaskResult>(
     projectId,
     context,
     desiredStatus,
+    openedStatus,
     expectedWorkspaceTagIds,
     workspaceTagIds,
     dismissedTopicIds,
@@ -326,6 +336,14 @@ export const updateTask = withSession<UpdateTaskParameters, UpdateTaskResult>(
       ) {
         await taskService.createTaskEvent(taskId, {
           status: desiredStatus,
+          // Ready starts work, so Core refuses it when the status moved on. A
+          // Run at write moved it in this very save.
+          ...(desiredStatus === TaskStatus.READY
+            ? {
+                expectedStatus:
+                  runAt === undefined ? openedStatus : patchedTask.status,
+              }
+            : {}),
         });
       }
 
@@ -337,6 +355,10 @@ export const updateTask = withSession<UpdateTaskParameters, UpdateTaskResult>(
     } catch (error) {
       const mutationErrorKind = toTaskMutationErrorKind(error);
       if (mutationErrorKind) {
+        // The patch before the refused status change is saved.
+        if (mutationErrorKind === CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT) {
+          revalidateTaskMutationRoutes();
+        }
         return taskMutationFailure(mutationErrorKind);
       }
       rethrowTaskActionError(
@@ -351,7 +373,7 @@ export const updateTask = withSession<UpdateTaskParameters, UpdateTaskResult>(
 export const setTaskStatusFromDrag = withSession<
   SetTaskStatusFromDragParameters,
   SetTaskStatusResult
->(async ({ taskId, desiredStatus, comment }) => {
+>(async ({ taskId, desiredStatus, expectedStatus, comment }) => {
   try {
     const task = await taskService.getTaskById(taskId);
     if (!task) {
@@ -364,7 +386,8 @@ export const setTaskStatusFromDrag = withSession<
       const trimmedComment = comment?.trim();
       if (
         userTaskStatusTransitionRequiresComment(
-          currentStatus,
+          // A stale viewer gets Core's status conflict, not this rule's error.
+          expectedStatus,
           desiredStatus,
           task.assigneeId != null || task.assigneeSokoBotId != null,
         ) &&
@@ -377,6 +400,7 @@ export const setTaskStatusFromDrag = withSession<
 
       await taskService.createTaskEvent(taskId, {
         status: desiredStatus,
+        ...(desiredStatus === TaskStatus.READY ? { expectedStatus } : {}),
         ...(trimmedComment ? { comment: trimmedComment } : {}),
       });
     }

@@ -57,7 +57,7 @@ vi.mock("@/app/chat/components/unread-threads-panel", () => ({
   UnreadThreadsPanel: () => null,
 }));
 
-// Only the two writes are stubbed. `useRoomReadAttention` reads the rest of
+// Only the write is stubbed. `useRoomReadAttention` reads the rest of
 // this module on every room update, and the overlay maths it does there is
 // not what any test in this file is about.
 vi.mock("@/components/chat/room-read-overlay", async (importOriginal) => ({
@@ -65,7 +65,6 @@ vi.mock("@/components/chat/room-read-overlay", async (importOriginal) => ({
     typeof import("@/components/chat/room-read-overlay")
   >()),
   rememberRoomRead: vi.fn(),
-  forgetRoomRead: vi.fn(),
 }));
 
 vi.mock("../room-file-drop-zone", () => ({

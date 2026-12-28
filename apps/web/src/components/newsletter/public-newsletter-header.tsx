@@ -21,6 +21,7 @@ export function PublicNewsletterHeader({
     <header
       className="min-w-0 space-y-4 rounded-xl border-y-4 p-6"
       style={{
+        backgroundColor: newsletter.brand.backgroundColor,
         borderTopColor: newsletter.brand.primaryColor,
         borderBottomColor: newsletter.brand.accentColor,
         color: newsletter.brand.primaryColor,

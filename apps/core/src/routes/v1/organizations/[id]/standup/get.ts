@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { resolveMemberOrganizationById } from "@/helpers/organization";
 import { ok } from "@/helpers/response";
@@ -7,13 +7,7 @@ import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { teamStandupSchema } from "@/schemas/team-standup.schema";
 import { getTeamStandup } from "@/services/team-standup-settings.service";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-  }),
-});
+import { organizationStandupParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "get",
@@ -22,7 +16,7 @@ const route = createRoute({
   description:
     "The organization's daily agent stand-up: on or off, its channel, time, weekdays and time zone. Any member may read it.",
   tags: ["Organizations"],
-  request: { params },
+  request: { params: organizationStandupParamsSchema },
   responses: {
     200: jsonSuccessResponse(teamStandupSchema, "The stand-up settings"),
     401: jsonErrorResponse("Unauthorized"),

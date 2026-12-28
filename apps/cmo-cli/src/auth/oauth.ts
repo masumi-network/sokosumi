@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { parseWwwAuthenticate } from "../mcp/client.js";
 import type { CmoAuthRecord } from "./store.js";
 
-export interface OAuthDiscoveryResult {
+interface OAuthDiscoveryResult {
   resource: string;
   authorizationEndpoint: string;
   tokenEndpoint: string;
@@ -13,9 +13,9 @@ export interface OAuthDiscoveryResult {
   scope: string;
 }
 
-export const DEFAULT_CMO_CLI_OAUTH_CLIENT_ID = "cmo-cli-first-party";
+const DEFAULT_CMO_CLI_OAUTH_CLIENT_ID = "cmo-cli-first-party";
 
-export interface BrowserOAuthOptions {
+interface BrowserOAuthOptions {
   mcpUrl: string;
   prompt?: "create" | "login";
   /** Optional first-party public PKCE client ID (defaults to `CMO_CLI_OAUTH_CLIENT_ID` or `"cmo-cli-first-party"`). */

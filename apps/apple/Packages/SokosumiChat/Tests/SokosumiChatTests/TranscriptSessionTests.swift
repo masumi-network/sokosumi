@@ -58,7 +58,7 @@ struct TranscriptSessionTests {
     #expect(session.jumpTarget == landed)
   }
 
-  /// Row 25b1: a jump carries its mark from the landing; a reader scroll at full strength hands it to
+  /// A jump carries its mark from the landing; a reader scroll at full strength hands it to
   /// the leave fade without moving the jump, a scroll in either end of the hold ends it, and the jump is dropped
   /// once the mark has run out.
   @Test func theJumpEndsWithItsMark() async throws {
@@ -101,7 +101,7 @@ struct TranscriptSessionTests {
     #expect(session.jumpTarget == nil)
   }
 
-  /// Row 25c: a covered row is marked at once and keeps that mark when the list lands; once its hold has run out
+  /// A covered row is marked at once and keeps that mark when the list lands; once its hold has run out
   /// it still waits for the list, unmarked, and landing then leaves nothing.
   @Test func aCoveredRowIsMarkedAtOnceAndLandsWithoutANewMark() async throws {
     let marked = Date(timeIntervalSince1970: 1_800_000_000)
@@ -222,7 +222,7 @@ struct TranscriptSessionTests {
     #expect(session.loadTask == nil)
   }
 
-  /// SOK-1484: every open starts away from the end, so opening reads nothing until the list reports reaching it; a
+  /// Every open starts away from the end, so opening reads nothing until the list reports reaching it; a
   /// jump leaves the end.
   @Test func everyOpenStartsAwayFromTheEndAndAJumpLeavesIt() async throws {
     let session = TranscriptSession()
@@ -338,7 +338,7 @@ struct TranscriptSessionTests {
     #expect(session.timeline.messages.map(\.id) == ["reply"])
   }
 
-  /// Row 42: a Thread reply carries its skills like a room send (web `handleThreadSend`).
+  /// A Thread reply carries its skills like a room send (web `handleThreadSend`).
   @Test func aReplyCarriesItsSkillsToCoreAndOnItsShell() async throws {
     let root = try await parent()
     let transport = TestTransport([

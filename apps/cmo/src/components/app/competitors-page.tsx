@@ -609,6 +609,16 @@ interface ManageProps {
 
 function Manage({ data, actions, change }: ManageProps) {
   const { check, competitors, limit } = data;
+  const checkedParts = [
+    "its website and prices",
+    ...(!check.sources.news.needs ? ["the news"] : []),
+    ...(!check.sources.ads.needs ? ["its ads"] : []),
+    "its Instagram",
+  ];
+  const checkedList =
+    checkedParts.length > 1
+      ? `${checkedParts.slice(0, -1).join(", ")} and ${checkedParts.at(-1)}`
+      : checkedParts[0];
   return (
     <section className="card">
       <div className="comp-head">
@@ -618,9 +628,8 @@ function Manage({ data, actions, change }: ManageProps) {
         </span>
       </div>
       <p className="muted">
-        I check each one every week: its website and prices, the news, its ads
-        and its Instagram. That costs {check.creditsPerCompetitor} credits a
-        competitor.
+        I check each one every week: {checkedList}. That costs{" "}
+        {check.creditsPerCompetitor} credits a competitor.
         {check.lastCheckedAt
           ? ` Last check ${day(check.lastCheckedAt)}${check.nextCheckAt ? `, next ${day(check.nextCheckAt)}` : ""}.`
           : ""}

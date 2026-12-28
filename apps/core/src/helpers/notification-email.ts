@@ -4,11 +4,16 @@ import {
   CHAT_MENTION_MESSAGE_KEY,
   CHAT_ROOM_MESSAGE_MESSAGE_KEY,
   COWORKER_ACCESS_PENDING_MESSAGE_KEY,
+  MAILBOX_ASSIGNED_MESSAGE_KEY,
   type NotificationCategory,
   VENDOR_GRANT_PENDING_MESSAGE_KEY,
 } from "@sokosumi/utils";
 
 import type { SendEmailInput } from "@/clients/email.client";
+import {
+  buildCusoRoomChatEmail,
+  type CusoRoom,
+} from "@/helpers/cuso-room-chat-email";
 import { TASK_COMPLETED_MESSAGE_KEY } from "@/helpers/notification-delivery";
 import {
   type NotificationEmailLinkInput,
@@ -59,6 +64,7 @@ const EMAIL_DELAY_MS: Partial<Record<NotificationCategory, number>> = {
   TASK_UPDATE: 30 * MINUTE_MS,
   PROJECT_UPDATE: 10 * MINUTE_MS,
   SYSTEM: 5 * MINUTE_MS,
+  MAILBOX_ATTENTION: 10 * MINUTE_MS,
 };
 
 /** The delay for a category, or null when the category sends no email at the event. */
@@ -145,15 +151,24 @@ export function roomUnreadCountOf(
 
 /** What the notification is about, spelled the way the email needs it. */
 export interface NotificationEmailInput extends NotificationEmailLinkInput {
+  /** The Cuso whose shared room a chat row is from, or null for any other room. */
+  cusoRoom?: CusoRoom | null;
   messageParams: Record<string, unknown>;
   recipientEmail: string;
   recipientName: null | string;
 }
 
+/** The chat rows a Cuso's room sends CMO's email for. */
+const CHAT_EMAIL_KEYS: ReadonlySet<string> = new Set([
+  CHAT_DIRECT_MESSAGE_MESSAGE_KEY,
+  CHAT_MENTION_MESSAGE_KEY,
+  CHAT_ROOM_MESSAGE_MESSAGE_KEY,
+]);
+
 /**
  * The email to send for this notification, or null when it has none.
  *
- * Null for a chat key nobody mapped. Every task key reaches a template: the
+ * Null for a chat key nobody mapped, and for a Mailbox note or new mail. Every task key reaches a template: the
  * ones the attention list names, and the rest as an update, so a key added
  * later still reaches the reader who asked to hear about changes (SOK-1142).
  */
@@ -161,6 +176,20 @@ export async function buildNotificationEmail(
   input: NotificationEmailInput,
   locale = "en",
 ): Promise<null | SendEmailInput> {
+  if (input.cusoRoom && CHAT_EMAIL_KEYS.has(input.messageKey)) {
+    return buildCusoRoomChatEmail(
+      input.cusoRoom,
+      {
+        messageParams: input.messageParams,
+        recipientEmail: input.recipientEmail,
+        recipientName: input.recipientName,
+        tag: "notification",
+        unreadCount: roomUnreadCountOf(input.messageParams),
+      },
+      locale,
+    );
+  }
+
   // Loaded on first send: React and react-email cost every module that
   // imports this file, and most of those never render an email.
   const {
@@ -168,6 +197,7 @@ export async function buildNotificationEmail(
     renderChatDirectMessageEmail,
     renderChatMentionEmail,
     renderChatRoomMessageEmail,
+    renderMailboxAssignedEmail,
     renderProjectUpdateEmail,
     renderTaskAttentionEmail,
     renderTaskCompletedEmail,
@@ -261,6 +291,17 @@ export async function buildNotificationEmail(
             input.messageKey === "Notifications.Project.closed"
               ? "closed"
               : "closeFailed",
+        }),
+      );
+
+    // The only Mailbox email: an internal note and new mail reach the default and send none.
+    case MAILBOX_ASSIGNED_MESSAGE_KEY:
+      return withRecipient(
+        input,
+        await renderMailboxAssignedEmail({
+          ...shared,
+          assignedBy: readString(params, "actorName"),
+          mailboxName: readString(params, "mailboxName"),
         }),
       );
 

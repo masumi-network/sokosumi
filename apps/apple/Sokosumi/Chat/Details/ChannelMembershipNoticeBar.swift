@@ -1,7 +1,7 @@
 import SokosumiChat
 import SwiftUI
 
-/// Web's success toast for a members-panel change, docked under the roster (SOK-1258). An undoable notice waits to be
+/// Web's success toast for a members-panel change, docked under the roster. An undoable notice waits to be
 /// closed, like web's `duration: Infinity`; the rest leave after sonner's four seconds.
 struct ChannelMembershipNoticeBar: View {
   let notice: ChannelMembershipNotice

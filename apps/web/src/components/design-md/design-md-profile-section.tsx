@@ -89,20 +89,22 @@ export function DesignMdProfileSection({
     [onValueChange],
   );
 
-  const handleRemove = useCallback(async () => {
+  const handleRemove = useCallback(async (): Promise<boolean> => {
     setIsRemoving(true);
     try {
       const result = await removeDesignMd({ owner });
       if (!result.ok) {
         toast.error(result.error.message ?? t("removeError"));
-        return;
+        return false;
       }
 
       setDesignMd(undefined);
       onValueChange?.(undefined);
       toast.success(t("removeSuccess"));
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("removeError"));
+      return false;
     } finally {
       setIsRemoving(false);
     }
@@ -175,9 +177,7 @@ export function DesignMdProfileSection({
                 rowDownload: t("downloadButton"),
               }}
               onRegenerateClick={() => setIsGenerateDialogOpen(true)}
-              onRemove={() => {
-                void handleRemove();
-              }}
+              onRemove={handleRemove}
               previewUrl={previewUrl}
               title={t("readyTitle")}
               websiteSource={websiteSource}

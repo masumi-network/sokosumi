@@ -109,7 +109,7 @@ export default async function AdminX402PaymentsPage({
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-7xl space-y-6 px-4 py-2">
+      <div className="w-full space-y-6 py-2">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">
             {t("title")}
@@ -135,11 +135,13 @@ export default async function AdminX402PaymentsPage({
             name="agentId"
             defaultValue={filters.agentId}
             placeholder={t("Filters.agentId")}
+            aria-label={t("Filters.agentId")}
           />
           <Input
             name="caip2Network"
             defaultValue={filters.caip2Network}
             placeholder={t("Filters.network")}
+            aria-label={t("Filters.network")}
           />
           <Button type="submit">{t("Filters.apply")}</Button>
           <Button variant="ghost" asChild>

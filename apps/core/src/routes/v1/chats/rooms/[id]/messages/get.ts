@@ -37,6 +37,7 @@ import {
   listChatRoomMessagesAround,
   listChatRoomMessagesFrom,
 } from "../../message-windows";
+import { roomParamsSchema } from "../../params";
 import {
   getChatRoomFirstUnreadMessage,
   getChatRoomThreadAggregates,
@@ -46,16 +47,6 @@ import {
 const UNREAD_WINDOW_ABOVE = 3;
 /** Messages from the first unread message downward. */
 const UNREAD_WINDOW_FROM_FIRST = 30;
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 const querySchema = cursorPaginationQuerySchema.extend({
   // Message cursors are message UUIDs, not the shared schema's CUID example.
@@ -121,7 +112,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Get messages for an organization chat room. Prefer Ably realtime updates for new messages; use HTTP for history and bounded fallback recovery.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       query: querySchema,
     },
     responses: {

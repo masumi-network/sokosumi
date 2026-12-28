@@ -338,7 +338,7 @@ describe("project ids", () => {
 
     assert.equal(
       cmo.installCommand,
-      "pnpm install --frozen-lockfile --filter cmo...",
+      "node ../../scripts/ci/vercel-install.mjs cmo",
     );
     // The CMO.XYZ website too: Git deploys main only, previews come from /deploy.
     for (const app of ["cmo", "cmo-website"]) {

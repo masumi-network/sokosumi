@@ -3,11 +3,13 @@ import type { Prisma } from "@sokosumi/database";
 import { getEnv } from "@/config/env";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { auditPerformancePage } from "@/lib/seo/audit-performance-pages";
 import { IMPACT_FINAL_LAG_DAYS } from "@/lib/seo/impact-window";
 import { GSC_INSPECT_TOOL } from "@/lib/seo/native-gsc-inspection";
+import { gscPropertyCovers } from "@/lib/seo/native-gsc-property";
 import {
   GSC_FINAL_LAG_DAYS,
   GSC_STATS_TOOL,
@@ -35,6 +37,7 @@ import { inspectStatisticsPage } from "@/services/project-seo-statistics-inspect
 import {
   projectAccount,
   type SeoImpactTick,
+  stillConnected,
 } from "@/services/seo-impact.service";
 
 const DAY_MS = 86_400_000;
@@ -240,7 +243,10 @@ function pinnedPage(row: PreparedRow, tracked: Set<string>) {
 /** The worker's input for one verified change, read now from Search Console. */
 async function buildInput(
   row: PreparedRow,
-  account: ComposioIntegrationAccount,
+  account: ComposioIntegrationAccount & {
+    connectedAt: Date;
+    connectorUserId: string;
+  },
   now: Date,
 ): Promise<SeoImpactInput> {
   const { page, header } = inputHeader(row, now);
@@ -262,6 +268,7 @@ async function buildInput(
   const beforeChange = addDays(searchConsoleDay(row.changedAt), -1);
   const tracked = await trackedPages(row.projectId);
   const pin = pinnedPage(row, tracked);
+  if (!(await stillConnected(row.projectId, account))) throw CONNECTION_CHANGED;
   const [pageByDate, siteByDate, ranked] = await Promise.all([
     readDaily(
       read,
@@ -288,6 +295,8 @@ async function buildInput(
         ),
       ].slice(0, SEO_IMPACT_MAX_CANDIDATES)
     : ranked;
+  if (pool.length && !(await stillConnected(row.projectId, account)))
+    throw CONNECTION_CHANGED;
   const candidates = await Promise.all(
     pool.map(async (candidate) => ({
       pageUrl: candidate.pageUrl,
@@ -341,16 +350,19 @@ function wwwAlias(url: string) {
   return alias.href;
 }
 
+const CONNECTION_CHANGED = new Error("The Search Console connection changed");
+
 /** Reads a verified change's measured URL and series from Search Console. */
 async function readFromGoogle(
   row: PreparedRow,
-  account: ReturnType<typeof projectAccount>,
   tick: SeoImpactTick,
   now: Date,
 ) {
-  const connection = await account;
-  if (typeof connection === "string")
-    throw new Error(`The project's Search Console is ${connection}`);
+  const connection = await projectAccount(row.projectId);
+  if (typeof connection === "string") return null;
+  if (connection.connectedAt > now) throw CONNECTION_CHANGED;
+  if (!gscPropertyCovers(row.property, [row.measuredUrl ?? row.pageUrl]))
+    return null;
   // The budget left after the connection lookup: a read started past it
   // would only run on after the timeout.
   const budgetMs = tick.msRemaining() - WRITE_RESERVE_MS;
@@ -358,8 +370,9 @@ async function readFromGoogle(
   return await withDeadline(
     (async () => {
       const measuredUrl = await measuredUrlOf(row, connection);
+      if (!gscPropertyCovers(row.property, [measuredUrl])) return null;
       const input = await buildInput({ ...row, measuredUrl }, connection, now);
-      return { input, measuredUrl };
+      return { input, measuredUrl, connection };
     })(),
     budgetMs,
     "The Search Console reads timed out",
@@ -431,15 +444,6 @@ export async function prepareSeoImpactInputs(
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
     take: PREPARES_PER_TICK,
   });
-  const accounts = new Map<string, ReturnType<typeof projectAccount>>();
-  const accountOf = (projectId: string) => {
-    let account = accounts.get(projectId);
-    if (!account) {
-      account = projectAccount(projectId);
-      accounts.set(projectId, account);
-    }
-    return account;
-  };
   for (const row of rows) {
     if (!tick.shouldContinue() || tick.msRemaining() <= WRITE_RESERVE_MS) {
       result.stopped = true;
@@ -451,39 +455,70 @@ export async function prepareSeoImpactInputs(
         throw new Error("A waiting window has no property or crawl");
       const prepared = { ...row, property, crawledAt };
       // An unconfirmed change asks Google nothing, so it needs no connection.
-      const { input, measuredUrl } = isVerifiedChange(row)
-        ? await readFromGoogle(prepared, accountOf(row.projectId), tick, now)
+      const read = isVerifiedChange(row)
+        ? await readFromGoogle(prepared, tick, now)
         : {
+            connection: null,
             input: unconfirmedInput(prepared, now),
             measuredUrl: row.measuredUrl,
           };
       // The suggestion this tick read: one verified or reopened during the
       // Google reads waits for the next tick, which reads it again.
-      const { count } = await prisma.projectSeoImpactVerdict.updateMany({
-        where: {
-          id: row.id,
-          state: row.state,
-          ...(row.suggestion && {
-            suggestion: {
-              is: {
-                status: row.suggestion.status,
-                doneAt: row.suggestion.doneAt,
+      // Recheck the grant and write in the same transaction. Retrying the
+      // transaction never repeats the provider calls.
+      const { count } = await serializableTransaction(async (tx) => {
+        if (
+          read?.connection &&
+          !(await stillConnected(row.projectId, read.connection, tx))
+        )
+          throw CONNECTION_CHANGED;
+        return tx.projectSeoImpactVerdict.updateMany({
+          where: {
+            id: row.id,
+            state: row.state,
+            ...(row.suggestion && {
+              suggestion: {
+                is: {
+                  status: row.suggestion.status,
+                  doneAt: row.suggestion.doneAt,
+                },
               },
-            },
-          }),
-        },
-        data: {
-          state: "ready",
-          input: jsonInput(input),
-          measuredUrl,
-          // A new input: the claims of a waiting one count nothing against it.
-          claimId: null,
-          claimedUntil: null,
-          attempts: 0,
-        },
-      });
-      result.prepared += count;
+            }),
+          },
+          data: {
+            ...(read
+              ? {
+                  state: "ready",
+                  input: jsonInput(read.input),
+                  measuredUrl: read.measuredUrl,
+                }
+              : { state: "not_measurable", reason: "not_connected" }),
+            // A new input: the claims of a waiting one count nothing against it.
+            claimId: null,
+            claimedUntil: null,
+            attempts: 0,
+          },
+        });
+      }, "Search Console access changed while preparing impact data.");
+      if (read) result.prepared += count;
     } catch (error) {
+      // If the account changed during a batch, discard the in-flight response.
+      // A replacement may prepare fresh readings next tick. A denial is final.
+      if (error === CONNECTION_CHANGED) {
+        const current = await projectAccount(row.projectId);
+        if (typeof current === "string") {
+          await prisma.projectSeoImpactVerdict.updateMany({
+            where: { id: row.id, state: row.state },
+            data: {
+              state: "not_measurable",
+              reason: "not_connected",
+              claimId: null,
+              claimedUntil: null,
+            },
+          });
+        }
+        continue;
+      }
       result.failed += 1;
       warnPrepareFailed(row.projectId, error);
       // Moves the change behind the others for the next tick.

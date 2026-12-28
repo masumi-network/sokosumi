@@ -1,0 +1,130 @@
+{
+  "input": {
+    "schema": "sokosumi.seo-derived-input/1",
+    "feed": "index_inspection",
+    "derivationId": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+    "observedAt": "2026-12-10T09:00:00.000Z",
+    "pages": [
+      {
+        "pageUrl": "https://shop.example/products/kettle",
+        "verdict": "PASS",
+        "coverageState": "Submitted and indexed",
+        "indexingState": "INDEXING_ALLOWED",
+        "robotsTxtState": "ALLOWED",
+        "lastCrawlTime": "2026-12-08T04:12:00Z",
+        "googleCanonical": "https://shop.example/products/kettle",
+        "userCanonical": "https://shop.example/products/kettle"
+      },
+      {
+        "pageUrl": "https://shop.example/guides/descaling",
+        "verdict": "NEUTRAL",
+        "coverageState": "Crawled - currently not indexed",
+        "indexingState": "INDEXING_ALLOWED",
+        "robotsTxtState": "ALLOWED",
+        "lastCrawlTime": "2026-12-05T11:40:00Z",
+        "googleCanonical": null,
+        "userCanonical": null
+      },
+      {
+        "pageUrl": "https://shop.example/products/kettle?color=red",
+        "verdict": "NEUTRAL",
+        "coverageState": "Alternate page with proper canonical tag",
+        "robotsTxtState": "ALLOWED",
+        "lastCrawlTime": null,
+        "googleCanonical": "https://shop.example/products/kettle",
+        "userCanonical": "https://shop.example/products/kettle"
+      }
+    ]
+  },
+  "result": {
+    "schema": "sokosumi.seo-derived/1",
+    "feed": "index_inspection",
+    "rulesVersion": 1,
+    "derivationId": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+    "observedAt": "2026-12-10T09:00:00.000Z",
+    "pages": [
+      {
+        "pageUrl": "https://shop.example/products/kettle",
+        "status": "indexed",
+        "report": false,
+        "reason": "Google reports this page as indexed.",
+        "suggestedFix": null,
+        "evidence": [
+          "Google URL Inspection: PASS; Submitted and indexed.",
+          "Google last crawled this URL at 2026-12-08T04:12:00Z.",
+          "indexingState: INDEXING_ALLOWED",
+          "robotsTxtState: ALLOWED"
+        ],
+        "inspection": {
+          "verdict": "PASS",
+          "coverageState": "Submitted and indexed",
+          "indexingState": "INDEXING_ALLOWED",
+          "robotsTxtState": "ALLOWED",
+          "lastCrawlTime": "2026-12-08T04:12:00Z",
+          "googleCanonical": "https://shop.example/products/kettle",
+          "userCanonical": "https://shop.example/products/kettle",
+          "pageFetchState": null
+        },
+        "fine": true,
+        "details": []
+      },
+      {
+        "pageUrl": "https://shop.example/guides/descaling",
+        "status": "issue",
+        "report": true,
+        "reason": "Google reports this page as not indexed and names no redirect, noindex, alternate canonical or restriction that would keep it out.",
+        "suggestedFix": "Confirm that this page should appear in search. Review its content, internal links and sitemap entry, then use Search Console to request a new inspection. Indexing is not guaranteed.",
+        "evidence": [
+          "Google URL Inspection: NEUTRAL; Crawled - currently not indexed.",
+          "Google last crawled this URL at 2026-12-05T11:40:00Z.",
+          "indexingState: INDEXING_ALLOWED",
+          "robotsTxtState: ALLOWED"
+        ],
+        "issue": {
+          "code": "notIndexed",
+          "title": "Google has not indexed this page",
+          "action": "Get this page indexed by Google",
+          "severity": "major",
+          "effort": "medium",
+          "expectedEffect": "The page can appear in Google search. Indexing is not guaranteed."
+        },
+        "inspection": {
+          "verdict": "NEUTRAL",
+          "coverageState": "Crawled - currently not indexed",
+          "indexingState": "INDEXING_ALLOWED",
+          "robotsTxtState": "ALLOWED",
+          "lastCrawlTime": "2026-12-05T11:40:00Z",
+          "googleCanonical": null,
+          "userCanonical": null,
+          "pageFetchState": null
+        },
+        "fine": false,
+        "details": []
+      },
+      {
+        "pageUrl": "https://shop.example/products/kettle?color=red",
+        "status": "expected_exclusion",
+        "report": false,
+        "reason": "Google treats this URL as a duplicate of the canonical the page declares. Leaving this duplicate out is expected.",
+        "suggestedFix": "Keep the canonical if this is a duplicate. Otherwise correct the canonical, internal links and sitemap to use the intended page.",
+        "evidence": [
+          "Google URL Inspection: NEUTRAL; Alternate page with proper canonical tag.",
+          "Google did not return a last crawl time.",
+          "robotsTxtState: ALLOWED"
+        ],
+        "inspection": {
+          "verdict": "NEUTRAL",
+          "coverageState": "Alternate page with proper canonical tag",
+          "robotsTxtState": "ALLOWED",
+          "lastCrawlTime": null,
+          "googleCanonical": "https://shop.example/products/kettle",
+          "userCanonical": "https://shop.example/products/kettle",
+          "indexingState": null,
+          "pageFetchState": null
+        },
+        "fine": true,
+        "details": ["Google did not return a last crawl time."]
+      }
+    ]
+  }
+}

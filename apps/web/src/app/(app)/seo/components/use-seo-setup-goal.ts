@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { type BriefPage, briefPage, canSetBriefPage } from "./seo-brief-model";
+import {
+  type BriefPage,
+  briefPage,
+  canSetBriefPage,
+  compatibleSecondary,
+} from "./seo-brief-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 type Action = BriefPage["action"];
@@ -10,7 +15,8 @@ export function useSeoSetupGoal(
   pageId: string,
   full: boolean,
 ) {
-  const data = model.brief.data;
+  const data = model.brief?.data;
+  const scope = JSON.stringify([model.setupScopeKey, full]);
   const atPageLimit = Boolean(
     data &&
       Number.isInteger(data.revision) &&
@@ -20,46 +26,69 @@ export function useSeoSetupGoal(
     data && Number.isInteger(data.revision) && !atPageLimit ? data : undefined;
   const saved = briefPage(brief?.pages ?? [], pageId);
   const [choice, setChoice] = useState<{
+    scope: string;
     pageId: string;
     revision: number;
     action: Action;
-    share: boolean;
+    secondaryAction?: BriefPage["secondaryAction"];
   } | null>(null);
-  // The parent keys setup by viewer, workspace and page selection. A brief revision also invalidates its consent.
+  // A local edit belongs to one viewer, selection, check type and brief revision.
   const current =
-    choice?.pageId === pageId && choice.revision === brief?.revision
+    choice?.scope === scope &&
+    choice.pageId === pageId &&
+    choice.revision === brief?.revision
       ? choice
       : null;
   if (choice && !current) setChoice(null);
-  const action = current ? current.action : saved.action;
-  const share = full && Boolean(action) && current?.share === true;
-  const changed = current !== null && action !== saved.action;
+  const detected =
+    brief &&
+    model.setupGoalSuggestion?.pageId === pageId &&
+    !brief.pages.some((p) => p.pageId === pageId) &&
+    (!brief.revision || model.addedId === pageId)
+      ? model.setupGoalSuggestion.action
+      : null;
+  const action = current ? current.action : (saved.action ?? detected);
+  const secondaryAction = current
+    ? current.secondaryAction
+    : saved.secondaryAction;
+  const changed =
+    Boolean(brief) &&
+    (action !== saved.action || secondaryAction !== saved.secondaryAction);
 
-  function choose(action: Action, share = false) {
-    if (brief) setChoice({ pageId, revision: brief.revision, action, share });
+  function update(action: Action, secondary: BriefPage["secondaryAction"]) {
+    if (brief)
+      setChoice({
+        scope,
+        pageId,
+        revision: brief.revision,
+        action,
+        secondaryAction: compatibleSecondary(action, secondary),
+      });
   }
+
+  const draft =
+    brief && (changed || (full && action))
+      ? { pageId, revision: brief.revision, action, secondaryAction, changed }
+      : undefined;
 
   function review() {
     if (!model.data.availableActions.canRequestAnalysis) return;
-    model.openAnalysis(
-      full ? "audit_full" : "page_check",
-      brief && (changed || share)
-        ? { pageId, revision: brief.revision, action, changed, share }
-        : undefined,
-    );
-    // Review owns this approval. Cancel keeps the draft and asks again before sharing it.
-    if (share) choose(action);
+    model.openAnalysis(full ? "audit_full" : "page_check", draft);
   }
 
   return {
     canEdit: Boolean(brief),
     atPageLimit,
+    suggested: !current && !saved.action && Boolean(detected),
     action,
     role: saved.role,
     changed,
-    share,
-    choose,
+    secondaryAction,
+    choose: (next: Action) => update(next, secondaryAction),
+    chooseSecondary: full
+      ? (next: BriefPage["secondaryAction"]) => update(action, next)
+      : undefined,
+    editBrief: () => model.setDialog("brief", draft),
     review,
-    setShare: (value: boolean) => choose(action, value),
   };
 }

@@ -1,7 +1,7 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { planWeeks } from "../../lib/calendar";
 import { cmoBilling, cmoStrategyVersion } from "../../test-fixtures/cmo";
@@ -17,15 +17,14 @@ import {
 import { Onboarding } from "../onboarding";
 import { feedScreens } from "../phone-feeds";
 import { BrandStep, fixWaitNote } from "./brand-step";
-import {
-  LaunchStep,
-  optionalChannels,
-  strategySocialChannels,
-} from "./launch-step";
+import { optionalChannels, strategySocialChannels } from "./launch-channels";
+import { LaunchStep } from "./launch-step";
 import { PlanStep, planTabAfterKey } from "./plan-step";
 import { SiteStep } from "./site-step";
 import { onboardingStep, type SitePhase } from "./step";
 import { StepMarkers } from "./step-markers";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Brain = NonNullable<CmoOverview["brandBrain"]>;
@@ -88,6 +87,15 @@ const questionsOn = (answers: ("yes" | "no" | undefined)[]) => {
   };
 };
 
+// Meta ads are off (META_ADS_OFFERED); tests turn it off where that matters.
+const meta = vi.hoisted(() => ({ offered: true }));
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  get META_ADS_OFFERED() {
+    return meta.offered;
+  },
+}));
+
 describe("pre-hire Site", () => {
   it("asks for the website with one primary button, and marks step 1", () => {
     const html = renderToStaticMarkup(
@@ -96,10 +104,11 @@ describe("pre-hire Site", () => {
         onboard={async () => ({ attempt: 0, websiteUrl: "", errors: {} })}
       />,
     );
-    expect(html).toContain(
-      "Give me your website. I&#x27;ll show you a plan and the first posts.",
-    );
+    expect(html).toContain("Let’s start with your website.");
     expect(html).toContain("Start reading");
+    // Google is connected with the channels, on Launch, never here.
+    expect(html).not.toContain("Google");
+    expect(html).not.toContain('name="setupGoogle"');
     expect(html).toContain('value="acme.io"');
     expect(html).not.toContain("3 min");
     expect(html).toContain("Drafts your first posts");
@@ -116,9 +125,24 @@ describe("pre-hire Site", () => {
         onboard={async () => ({ attempt: 0, websiteUrl: "", errors: {} })}
       />,
     );
+    expect(html).not.toContain('name="setupGoogle"');
     expect(html).toContain('name="testCopyOf" value="project-source"');
     expect(html).toContain("Test copy.");
     expect(html).not.toContain('name="organizationId"');
+  });
+
+  it("requires a deliberate new organization choice when existing ones cannot load", () => {
+    const html = renderToStaticMarkup(
+      <Onboarding
+        organizations={null}
+        onboard={async () => ({ attempt: 0, websiteUrl: "", errors: {} })}
+      />,
+    );
+    expect(html).toContain("We couldn’t load your organizations.");
+    expect(html).toContain("Try again");
+    const option = html.match(/<input[^>]*name="organizationId"[^>]*>/)?.[0];
+    expect(option).toContain("required");
+    expect(option).not.toContain("checked");
   });
 
   it("asks where Cuso goes, with a new organization selected", () => {
@@ -185,7 +209,7 @@ describe("Site while Cuso reads", () => {
     expect(html).not.toContain("working-why");
   });
 
-  it("shows the read live without a preview card and says questions come when it lands", () => {
+  it("shows the read live without a preview card and says how to come back", () => {
     const html = site(reading());
     expect(html).toContain("Reading acme.io.");
     expect(html).toContain("Cuso is reading");
@@ -199,7 +223,7 @@ describe("Site while Cuso reads", () => {
     expect(html).not.toContain("What I found so far");
     expect(html).not.toContain("ob-found-list");
     expect(html).not.toContain("ob-skeleton");
-    expect(html).toContain("questions come when the read lands");
+    expect(html).toContain("This usually takes about 7 minutes.");
     expect(html).not.toContain("Quick read");
     expect(html).not.toContain("See your brand");
   });
@@ -222,13 +246,13 @@ describe("Site while Cuso reads", () => {
 
   it("says what happens once every section is in, before the Brand Brain lands", () => {
     const html = site(
-      reading({ work: work("research", { sectionsSaved: 16 }) }),
+      reading({ work: work("research", { sectionsSaved: 19 }) }),
     );
-    expect(html).toContain("Now I&#x27;m putting your 16 sections together");
+    expect(html).toContain("Now I&#x27;m putting your 19 sections together");
     expect(html).not.toContain("What I found so far");
-    expect(html).not.toContain("All 16 sections are in.");
+    expect(html).not.toContain("All 19 sections are in.");
     expect(html).not.toContain("ob-skeleton");
-    expect(html).not.toContain("questions come when the read lands");
+    expect(html).not.toContain("This usually takes about 7 minutes.");
   });
 
   it("keeps the research checklist forward-only between competitor calls and advances once sections are saved", () => {
@@ -294,7 +318,7 @@ describe("Site while Cuso reads", () => {
 
   it("asks the questions once the read lands, with Skip", () => {
     const html = site(asking({ work: work("research") }));
-    expect(html).toContain("Answer a few while you wait");
+    expect(html).toContain("Answer a few questions while you wait");
     expect(html).toContain("Quick read");
     expect(html).toContain("1 of 2");
     expect(html).toContain("Do most customers find you through Google?");
@@ -307,9 +331,9 @@ describe("Site while Cuso reads", () => {
       asking({ brandBrain: richBrain, work: work("research") }),
     );
     expect(withReveal).toContain(
-      "I read acme.io. Answer a few before I show you.",
+      "I read acme.io. Answer a few questions before I show you.",
     );
-    expect(withReveal).not.toContain("Answer a few while you wait");
+    expect(withReveal).not.toContain("Answer a few questions while you wait");
     expect(withReveal).toContain("Quick read");
 
     const answeredWithReveal: Brain = {
@@ -889,7 +913,7 @@ describe("Plan", () => {
             pace: { level: "active", why: "One a day", perWeek: 7 },
             ads: {
               monthly: 200,
-              currency: "EUR",
+              currency: "USD",
               expect: "Some sales",
               without: "Organic only",
             },
@@ -919,9 +943,9 @@ describe("Plan", () => {
     expect(html).not.toContain("Pace:");
     expect(html).not.toContain("two a day on each network");
     // Ads cost the owner money, so they stay theirs to change (NMKR, 2026-11-24).
-    expect(html).toContain("€200 a month. Some sales");
+    expect(html).toContain("$200 a month. Some sales");
     expect(html).toMatch(/aria-pressed="true"[^>]*>Yes</);
-    expect(html).toContain("They start once you approve it.");
+    expect(html).toContain("You choose when to launch each ad.");
     for (const live of [
       "Ask for a change",
       "Approve strategy",
@@ -997,7 +1021,7 @@ describe("Plan", () => {
     expect(html).toContain("1 of 2");
     expect(html).toContain("Strategy check");
     expect(html).toContain("Do you sell 0 things?");
-    expect(html).not.toContain("Do you sell 1 things?");
+    expect(html).not.toContain(">Do you sell 1 things?<");
     expect(html.match(/>Yes</g)).toHaveLength(1);
     expect(html.match(/>No</g)).toHaveLength(1);
     expect(html.match(/>Not sure</g)).toHaveLength(1);
@@ -1017,9 +1041,9 @@ describe("Plan", () => {
     expect(html).toContain("Update strategy");
     expect(html).not.toContain("Approve strategy");
     // Said beside the checks, where the owner just answered.
-    expect(html).toContain("still shows your old answer");
+    expect(html).toContain("does not show your latest answer yet");
     expect(plan(questionsOn(["yes", "yes"]))).not.toContain(
-      "still shows your old answer",
+      "does not show your latest answer yet",
     );
   });
 
@@ -1032,21 +1056,67 @@ describe("Plan", () => {
         pace: { level: "active", why: "One a day", perWeek: 7 },
         ads: {
           monthly: 200,
-          currency: "EUR",
+          currency: "usd",
           expect: "Some sales",
           without: "Organic only",
         },
       },
     });
     expect(html).toContain("Do you want ads?");
-    expect(html).toContain("Ads are extra to your plan");
+    expect(html).toContain("Ads cost extra.");
+    expect(html).toContain("pay Meta directly");
     // The strategy has ads: Yes is picked and the amount can be changed.
     expect(html).toMatch(/aria-pressed="true"[^>]*>Yes</);
     expect(html).toContain('value="200"');
     expect(html).not.toContain("OK for ads");
   });
 
+  it("reads a budget in another currency as no managed budget", () => {
+    // From before Meta had its own budget: never shown as US dollars.
+    const html = plan({
+      ...draft(),
+      strategy: {
+        ...strategy,
+        ads: {
+          monthly: 200,
+          currency: "EUR",
+          expect: "Some sales",
+          without: "Organic only",
+        },
+      },
+    });
+    expect(html).not.toMatch(/aria-pressed="true"[^>]*>Yes</);
+    expect(html).not.toContain('value="200"');
+  });
+
   it("asks Yes or No to ads with Cuso's suggestion in words, the budget field only after a Yes", () => {
+    const html = plan({
+      ...draft(),
+      strategy: {
+        ...strategy,
+        ads: {
+          monthly: 0,
+          currency: "USD",
+          expect: "20 to 40 clicks a month",
+          without: "Posts and search bring the calls.",
+          suggest: { channel: "google_ads", monthly: 600 },
+        },
+      },
+    });
+    expect(html).toContain("Do you want ads?");
+    expect(html.replace(/<!-- -->/g, "")).toMatch(
+      /Cuso suggests \$600 a month on Google Ads\. 20 to 40 clicks a month/,
+    );
+    // Unanswered: neither is picked, and the budget field waits for a Yes.
+    expect(html).toContain(
+      '<button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button>',
+    );
+    expect(html).not.toContain("Monthly ad budget");
+    // Ad blockers hide elements labelled "Ads" or classed "*-ads" (Brave, 2026-11-24).
+    expect(html).not.toMatch(/aria-label="Ads"|class="[^"]*-ads\b/);
+  });
+
+  it("drops a suggestion in another currency instead of calling it dollars", () => {
     const html = plan({
       ...draft(),
       strategy: {
@@ -1061,16 +1131,8 @@ describe("Plan", () => {
       },
     });
     expect(html).toContain("Do you want ads?");
-    expect(html.replace(/<!-- -->/g, "")).toMatch(
-      /Cuso suggests CHF\s600 a month on Google Ads\. 20 to 40 clicks a month/,
-    );
-    // Unanswered: neither is picked, and the budget field waits for a Yes.
-    expect(html).toContain(
-      '<button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button>',
-    );
-    expect(html).not.toContain("Monthly ad budget");
-    // Ad blockers hide elements labelled "Ads" or classed "*-ads" (Brave, 2026-11-24).
-    expect(html).not.toMatch(/aria-label="Ads"|class="[^"]*-ads\b/);
+    expect(html).not.toContain("Cuso suggests");
+    expect(html).not.toContain("600");
   });
 
   it("shows the owner's No to ads as picked", () => {
@@ -1129,8 +1191,6 @@ describe("Launch", () => {
         overview={value}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     );
@@ -1163,19 +1223,26 @@ describe("Launch", () => {
     expect(ads?.optional).toBeUndefined();
   });
 
-  it("offers every channel CMO can connect beyond the plan's networks, and leaves the newsletter out", () => {
+  it("offers every channel CMO can connect beyond the plan's networks, and leaves the newsletter and Google Ads to the app", () => {
     // The plan's ads and Cuso's proposals first, then every other network.
     expect(optionalChannels(approved()).map((channel) => channel.key)).toEqual([
       "meta_ads",
-      "google_ads",
       "instagram",
       "facebook",
       "youtube",
     ]);
     const html = render(approved());
-    for (const name of ["Facebook", "YouTube", "Google Ads"])
+    for (const name of ["Facebook", "YouTube"])
       expect(html).toMatch(new RegExp(`button-small[^>]*>${name}[,<]`));
     expect(html).not.toContain("TikTok");
+  });
+
+  it("does not offer the Meta ad account while Meta ads are off", () => {
+    meta.offered = false;
+    const keys = optionalChannels(approved()).map((channel) => channel.key);
+    meta.offered = true;
+    expect(keys).not.toContain("meta_ads");
+    expect(keys).toContain("facebook");
   });
 
   it("offers TikTok where Core lets this Project connect it", () => {
@@ -1204,24 +1271,49 @@ describe("Launch", () => {
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
         onConnectMeasurement={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     );
-    expect(html).toContain(">Google Analytics</button>");
-    expect(html).not.toContain(">Search Console</button>");
+    // A row of its own with what it measures, not a chip among the ads.
+    expect(html).toContain('aria-label="Connect Google Analytics"');
+    expect(html).not.toContain('aria-label="Connect Search Console"');
+  });
+
+  it("does not prompt to upload a selfie during onboarding even when talking videos are planned", () => {
+    const base = approved();
+    const html = render(
+      approved({
+        strategy: base.strategy
+          ? {
+              ...base.strategy,
+              calendar: [
+                ...base.strategy.calendar,
+                {
+                  id: "tv-1",
+                  date: "2026-10-08",
+                  channel: "instagram",
+                  format: "talking_video",
+                  title: "Hook demo",
+                  status: "idea" as const,
+                },
+              ],
+            }
+          : null,
+      }),
+    );
+    expect(html).not.toContain("Want to be the face of your videos?");
+    expect(html).not.toContain("Add a selfie");
   });
 
   it("lists only the plan's networks, with their pieces, and says where the newsletter's list goes", () => {
     const html = render(approved());
     expect(html).toContain("One thing, then I start.");
     expect(html).toContain("LinkedIn");
-    expect(html).toContain("1 post paused until connected (no credits spent)");
+    expect(html).toContain("1 post paused until connected");
     // Either network unlocks Launch, so neither row claims to be needed.
     expect(html).not.toContain("Needed to start");
     // The chips say what each would add.
-    expect(html).toContain("Google Ads, +4 ads");
+    expect(html).not.toContain("Google Ads");
     expect(html).toContain("Instagram, +4 posts");
     expect(html).toContain("Facebook &amp; Instagram ads, +1 ad");
     // Ads are an add-later chip, not a row.
@@ -1236,20 +1328,49 @@ describe("Launch", () => {
     expect(html).not.toMatch(/Newsletter, \+/);
   });
 
-  it("launches once one of the plan's networks is connected, with a skip hatch while waiting", () => {
+  it("launches once one of the plan's networks is connected", () => {
     const before = render(approved());
-    expect(before).toContain(
-      "Connect LinkedIn or X to launch, or skip for now and I&#x27;ll still make 2 sample posts right away.",
-    );
-    expect(before).toContain("Skip for now, I&#x27;ll connect inside");
+    expect(before).toContain("Connect LinkedIn or X to launch.");
     expect(launchOff(before)).toBe(true);
 
     const after = render(approved({ channels: [active("x")] }));
     expect(after).not.toContain("to launch.");
-    expect(after).not.toContain("Skip for now");
     expect(after).toContain("only does what your approved strategy says");
     expect(after).toContain("@acme");
     expect(launchOff(after)).toBe(false);
+  });
+
+  it("asks who posts while nothing is connected, with nothing picked and Launch off", () => {
+    const choose = (value: CmoOverview) =>
+      renderToStaticMarkup(
+        <LaunchStep
+          overview={value}
+          setPostingMode={async () => ({ overview: value, error: null })}
+          onConnect={async () => ({ url: null, error: null })}
+          onConnectAds={async () => ({ url: null, error: null })}
+          onGoToday={() => {}}
+        />,
+      );
+    const html = choose(approved());
+    expect(html).toContain("Who posts your first week?");
+    expect(html).toContain("Cuso posts for you");
+    expect(html).toContain("Post them yourself");
+    expect(html).not.toContain('aria-checked="true"');
+    expect(html).not.toContain("Skip for now");
+    expect(launchOff(html)).toBe(true);
+
+    // Back from the celebration, his earlier pick stays picked and Launch is on.
+    const picked = choose(approved({ postingMode: "self" }));
+    expect(picked).toContain('aria-checked="true"');
+    expect(picked).toContain(
+      "Post on X opens X with the text. Instagram and TikTok go to your phone in one tap.",
+    );
+    expect(launchOff(picked)).toBe(false);
+
+    // One connected network: Cuso posts, no question.
+    expect(choose(approved({ channels: [active("x")] }))).not.toContain(
+      "Who posts your first week?",
+    );
   });
 
   it("marks the one network that unlocks Launch as needed", () => {

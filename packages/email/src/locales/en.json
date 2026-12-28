@@ -75,7 +75,8 @@
       "fallbackRoomName": "a conversation",
       "fallbackTaskName": "Your task",
       "fallbackCoworkerName": "a coworker",
-      "fallbackProjectName": "Your project"
+      "fallbackProjectName": "Your project",
+      "fallbackMailboxName": "your Mailbox"
     },
     "event": {
       "footer": "You're receiving this email because this notification is switched on in <settings>your notification settings</settings>.",
@@ -192,6 +193,12 @@
           "subject": "Sokosumi - {projectName} could not finish closing",
           "body": "{projectName} could not finish closing after repeated attempts. Open the project to review the problem and retry closing."
         }
+      },
+      "mailboxAssigned": {
+        "button": "Open thread",
+        "title": "Thread assigned to you",
+        "subject": "Sokosumi - {assignedBy} assigned you a thread in {mailboxName}",
+        "body": "{assignedBy} assigned you a thread in {mailboxName}."
       }
     },
     "followUp": {
@@ -252,10 +259,7 @@
       }
     },
     "billing": {
-      "linkInstructions": "Or copy and paste this URL into your browser:",
       "footer": "You're receiving this email because billing alerts are switched on in <settings>your notification settings</settings>.",
-      "greeting": "Hi {name}",
-      "greetingWithoutName": "Hi",
       "lowBalance": {
         "subject": "Sokosumi - Your credits are running low",
         "preview": "You have {credits} credits left.",
@@ -264,12 +268,14 @@
         "button": "Add credits"
       },
       "cusoLowCredits": {
-        "subject": "CMO - {cusoName} for {businessName} is running low on credits",
+        "subject": "{cusoName} for {businessName} is low on credits",
         "preview": "{cusoName} has {credits} credits left.",
         "title": "Credits running low",
         "body": "{cusoName} for {businessName} has {credits} credits left. He pauses when they run out.",
-        "nextGrant": "His next plan credits arrive on {date}.",
-        "button": "Top up or change plan"
+        "button": "Top up or change plan",
+        "creditsLeft": "Credits left",
+        "nextPlanCredits": "Next plan credits",
+        "footer": "You get this because you work with Cuso for {businessName}."
       },
       "cmoMonthReady": {
         "subject": "CMO - {cusoName} finished your month of posts for {businessName}",
@@ -322,5 +328,157 @@
       "linkInstructions": "Or copy and paste this URL into your browser:",
       "footer": "You get this once per person. Turn it off in the room's settings."
     }
+  },
+  "cusoReply": {
+    "title": "Your message to Cuso",
+    "openInApp": "Open in {product}",
+    "failure": {
+      "cancelled": "The reply stopped before it finished.",
+      "usageLimit": "Your assistant has reached its usage limit. It can respond again when the limit is raised or resets.",
+      "failed": "Something went wrong on our side. Try again. If it keeps happening, contact support."
+    }
+  },
+  "cusoFixedReply": {
+    "chooseBusiness": {
+      "body": "You work with me for more than one business. Which business is this about?",
+      "after": "Reply with its number or its name, and I'll answer your message.",
+      "link": "Open {product}"
+    },
+    "unknownSender": {
+      "body": "I couldn't find a {product} account with a confirmed email for this address, so I can't help by email yet. Sign in to {product} with this address, then write to me again.",
+      "link": "Open {product}"
+    },
+    "unverifiedMail": {
+      "body": "I couldn't verify that this email came from you, so I didn't act on it. Please write to me in {product} instead.",
+      "link": "Open {product}"
+    },
+    "noCuso": {
+      "body": "You haven't hired me for a business yet. Hire me in {product}, and I'll answer your emails too.",
+      "link": "Hire Cuso in {product}"
+    },
+    "inviteOnly": {
+      "body": "{product} is invite-only for now. Once you're invited, hire me in {product}, and I'll answer your emails too.",
+      "link": "Open {product}"
+    }
+  },
+  "cusoAsk": {
+    "strategy": {
+      "subject": "Your strategy for {business} is ready",
+      "body": "I wrote your strategy for {business}. Approve it and I make the month. Nothing goes out until you approve.",
+      "link": "Review strategy"
+    },
+    "drafts": {
+      "subject": "{count, plural, one {# post for {business} waits} other {# posts for {business} wait}} for your OK",
+      "body": "{count, plural, one {# post I made for {business} waits} other {# posts I made for {business} wait}} for your OK. Nothing goes out until you approve.",
+      "link": "Review posts"
+    },
+    "changes": "Want something changed first? Reply to this email and Cuso answers in your chat."
+  },
+  "cusoRecovery": {
+    "button": {
+      "b": "Check your Brand Brain",
+      "c": "Review your strategy",
+      "d": "Choose a plan",
+      "e": "Connect an account",
+      "f": "Open CMO"
+    },
+    "off": "Don't want reminders like this?",
+    "offLink": "Turn these reminders off"
+  },
+  "cmoSignupRecovery": {
+    "first": {
+      "subject": "Tell me your website and I'll get to work",
+      "body": "You signed up for {product} but haven't given me your website yet. Give me the address and I'll read it, find your buyers and competitors, and write a month of marketing for your business. You pay nothing until you approve the strategy.",
+      "button": "Give Cuso your website"
+    },
+    "second": {
+      "subject": "Still want a marketing strategy?",
+      "body": "One address is all I need to start.",
+      "button": "Start with your website"
+    }
+  },
+  "cmoWelcome": {
+    "subject": "Welcome to {product}",
+    "greeting": "Hi,",
+    "intro": "I'm Patrick, founder of {product}. Thanks for signing up.",
+    "reply": "You're one of our first users. If anything feels off or you have an idea, reply to this email. It comes straight to me.",
+    "chat": "Or book a quick chat:",
+    "name": "Patrick",
+    "company": "Sumico, Inc.",
+    "photoAlt": "Patrick Tobler"
+  },
+  "cmo": {
+    "pill": {
+      "yourCode": "Your code",
+      "needsYou": "Needs you",
+      "monthReady": "Month ready",
+      "newFromCuso": "New from Cuso",
+      "siteChanges": "Site changes",
+      "postToday": "To post today"
+    },
+    "postToday": {
+      "subject": "{businessName}: {count} posts to share today",
+      "subjectOne": "{businessName}: 1 post to share today",
+      "preview": "They are ready, pictures and videos included.",
+      "title": "{count} posts to share today",
+      "titleOne": "1 post to share today",
+      "body": "Your posts for today are ready on your Today page, pictures and videos included. Open each one, post it, then tick Posted. Connect an account any time and Cuso posts them for you.",
+      "button": "Open Today",
+      "footer": "You got this email because you post for {businessName} yourself.",
+      "offLink": "Stop these morning emails"
+    },
+    "changesLive": {
+      "subject": "{businessName}: {changeCount} approved changes are on your site",
+      "subjectOne": "{businessName}: 1 approved change is on your site",
+      "preview": "The weekly check found them live.",
+      "title": "{changeCount} changes are live",
+      "titleOne": "1 change is live",
+      "body": "This week's check found {changeCount} of the changes you approved on the {businessName} site. You do not need to do anything. After 28 days the SEO page shows what each change did for your clicks from Google, where there are enough clicks to compare.",
+      "bodyOne": "This week's check found 1 of the changes you approved on the {businessName} site. You do not need to do anything. After 28 days the SEO page shows what the change did for your clicks from Google, where there are enough clicks to compare.",
+      "builderFallback": "your site builder",
+      "button": "See what is live",
+      "footer": "You got this email because you sent these changes to {builderName}."
+    },
+    "siteBuilder": {
+      "subject": "{businessName}: {changeCount} wording changes for the site",
+      "subjectOne": "{businessName}: 1 wording change for the site",
+      "preview": "Approved and ready to put on the site.",
+      "title": "Changes for the {businessName} site",
+      "body": "{ownerName} approved {changeCount} wording changes for the {businessName} site. The page behind the button lists each one: which page, the text there now, and the text to put in.",
+      "bodyOne": "{ownerName} approved 1 wording change for the {businessName} site. The page behind the button shows which page, the text there now, and the text to put in.",
+      "ownerFallback": "The owner",
+      "button": "Open the changes",
+      "footer": "You got this email because {ownerName} named you as the person who builds the {businessName} site. Reply to reach them."
+    },
+    "replyPanel": "<b>Reply to this email</b> to answer Cuso. Your reply shows up in your chat with him."
+  },
+  "cusoChat": {
+    "pill": {
+      "one": "New in chat",
+      "many": "{count} unread"
+    },
+    "greeting": "Hi {name},",
+    "greetingWithoutName": "Hi,",
+    "cuso": {
+      "subject": "Cuso answered you about {business}",
+      "title": "Cuso answered you",
+      "body": "Cuso answered you in your chat for {business}."
+    },
+    "member": {
+      "subject": "{author} wrote in your chat for {business}",
+      "title": "{author} wrote in your chat",
+      "body": "{author} wrote in your chat with Cuso for {business}."
+    },
+    "many": {
+      "subject": "{count} new messages in your chat for {business}",
+      "title": "{count} new messages",
+      "body": "your chat with Cuso for {business} has {count} messages you haven't read.",
+      "latest": "The latest:"
+    },
+    "replyWithMember": "<b>Reply to this email</b> to write in your chat. Cuso and {author} see it there.",
+    "orOpenChat": "Or open the chat",
+    "openChat": "Open the chat",
+    "replyNote": "A reply to this email posts in your chat as you, so don't forward it.",
+    "why": "You get this because you work with Cuso for {business}."
   }
 }

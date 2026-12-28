@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { copyTextWithToast } from "@/hooks/use-clipboard";
 import { getBrowserCoreAuthBaseUrl } from "@/lib/clients/utils/core-api-base-url.browser";
 import { normalizeOAuthIssuerBase } from "@/lib/utils/oauth-issuer";
 
@@ -152,15 +153,19 @@ export default function OAuthCallbackPage() {
 
   function handleCopyToken() {
     if (tokenResponse?.access_token) {
-      navigator.clipboard.writeText(tokenResponse.access_token);
-      toast.success(t("success.tokenCopied"));
+      void copyTextWithToast(tokenResponse.access_token, {
+        copySuccessMessage: t("success.tokenCopied"),
+        copyErrorMessage: t("errors.copyFailed"),
+      });
     }
   }
 
   function handleCopyRefreshToken() {
     if (tokenResponse?.refresh_token) {
-      navigator.clipboard.writeText(tokenResponse.refresh_token);
-      toast.success(t("success.refreshTokenCopied"));
+      void copyTextWithToast(tokenResponse.refresh_token, {
+        copySuccessMessage: t("success.refreshTokenCopied"),
+        copyErrorMessage: t("errors.copyFailed"),
+      });
     }
   }
 
@@ -169,7 +174,9 @@ export default function OAuthCallbackPage() {
       <div className="container mx-auto max-w-2xl py-8">
         <Card>
           <CardHeader>
-            <CardTitle>{t("error.title")}</CardTitle>
+            <CardTitle>
+              <h1>{t("error.title")}</h1>
+            </CardTitle>
             <CardDescription>{t("error.description")}</CardDescription>
           </CardHeader>
           <CardContent>
@@ -201,14 +208,19 @@ export default function OAuthCallbackPage() {
       <div className="container mx-auto max-w-2xl py-8">
         <Card>
           <CardHeader>
-            <CardTitle>{t("success.title")}</CardTitle>
+            <CardTitle>
+              <h1>{t("success.title")}</h1>
+            </CardTitle>
             <CardDescription>{t("success.description")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label>{t("success.accessToken")}</Label>
+              <Label htmlFor="oauth-access-token">
+                {t("success.accessToken")}
+              </Label>
               <div className="flex gap-2">
                 <Input
+                  id="oauth-access-token"
                   readOnly
                   value={tokenResponse.access_token}
                   className="font-mono"
@@ -226,9 +238,12 @@ export default function OAuthCallbackPage() {
 
             {tokenResponse.refresh_token && (
               <div className="space-y-2">
-                <Label>{t("success.refreshToken")}</Label>
+                <Label htmlFor="oauth-refresh-token">
+                  {t("success.refreshToken")}
+                </Label>
                 <div className="flex gap-2">
                   <Input
+                    id="oauth-refresh-token"
                     readOnly
                     value={tokenResponse.refresh_token}
                     className="font-mono"
@@ -247,8 +262,8 @@ export default function OAuthCallbackPage() {
 
             {tokenResponse.expires_in && (
               <div className="space-y-2">
-                <Label>{t("success.expiresIn")}</Label>
-                <p className="text-muted-foreground text-sm">
+                <p className="text-sm font-medium">{t("success.expiresIn")}</p>
+                <p className="text-muted-foreground text-sm tabular-nums">
                   {tokenResponse.expires_in} {t("success.seconds")}
                 </p>
               </div>
@@ -256,7 +271,7 @@ export default function OAuthCallbackPage() {
 
             {tokenResponse.scope && (
               <div className="space-y-2">
-                <Label>{t("success.scope")}</Label>
+                <p className="text-sm font-medium">{t("success.scope")}</p>
                 <p className="text-muted-foreground text-sm">
                   {tokenResponse.scope}
                 </p>
@@ -265,8 +280,9 @@ export default function OAuthCallbackPage() {
 
             {tokenResponse.id_token && (
               <div className="space-y-2">
-                <Label>{t("success.idToken")}</Label>
+                <Label htmlFor="oauth-id-token">{t("success.idToken")}</Label>
                 <Input
+                  id="oauth-id-token"
                   readOnly
                   value={tokenResponse.id_token}
                   className="font-mono"
@@ -296,21 +312,41 @@ export default function OAuthCallbackPage() {
     <div className="container mx-auto max-w-2xl py-8">
       <Card>
         <CardHeader>
-          <CardTitle>{t("title")}</CardTitle>
+          <CardTitle>
+            <h1>{t("title")}</h1>
+          </CardTitle>
           <CardDescription>{t("description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {code ? (
-            <>
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleTokenExchange();
+              }}
+            >
               <div className="space-y-2">
-                <Label>{t("authorizationCode")}</Label>
-                <Input readOnly value={code} className="font-mono" />
+                <Label htmlFor="oauth-authorization-code">
+                  {t("authorizationCode")}
+                </Label>
+                <Input
+                  id="oauth-authorization-code"
+                  readOnly
+                  value={code}
+                  className="font-mono"
+                />
               </div>
 
               {state && (
                 <div className="space-y-2">
-                  <Label>{t("state")}</Label>
-                  <Input readOnly value={state} className="font-mono" />
+                  <Label htmlFor="oauth-state">{t("state")}</Label>
+                  <Input
+                    id="oauth-state"
+                    readOnly
+                    value={state}
+                    className="font-mono"
+                  />
                 </div>
               )}
 
@@ -357,21 +393,20 @@ export default function OAuthCallbackPage() {
               </div>
 
               {error && (
-                <div className="bg-muted rounded-md p-3">
+                <div role="alert" className="bg-muted rounded-md p-3">
                   <p className="text-destructive text-sm">{error}</p>
                 </div>
               )}
 
               <Button
-                type="button"
-                onClick={handleTokenExchange}
+                type="submit"
                 loading={isExchanging}
                 disabled={!codeVerifier.trim() || !clientId.trim()}
                 className="w-full"
               >
                 {t("actions.exchange")}
               </Button>
-            </>
+            </form>
           ) : (
             <div className="bg-muted rounded-md p-4">
               <p className="text-muted-foreground text-sm">{t("noCode")}</p>

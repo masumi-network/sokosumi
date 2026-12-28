@@ -1,19 +1,17 @@
 import { render, screen, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   getProjectWorkspaceLabels,
   ProjectWorkspaceShell,
 } from "@/app/projects/components/project-workspace-shell";
-import {
-  TASK_DETAIL_GRID_CLASS,
-  TASK_DETAIL_SHELL_CLASS,
-  TASK_DETAIL_SIDEBAR_CLASS,
-} from "@/app/tasks/constants";
+import { PROJECTS_WORKSPACE_SHELL_CLASS } from "@/app/projects/constants";
+import messages from "@/messages/en.json";
 
 /**
- * A project page laid out like a task page: the task detail shell and grid,
- * a main column with the name, tabs and content, and a Properties rail.
+ * A project page laid out like every page the sidebar opens: the page header
+ * with the name, actions and tabs, then the Properties line and the content.
  */
 
 vi.mock("next/navigation", () => ({
@@ -71,76 +69,52 @@ function tabLinks() {
 }
 
 describe("the project detail layout", () => {
-  it("uses the task detail shell and grid, with no card", () => {
+  it("fills the page's width, with no card and no rail", () => {
     const { container } = renderShell();
 
     const shell = container.firstElementChild as HTMLElement;
-    for (const cls of TASK_DETAIL_SHELL_CLASS.split(/\s+/)) {
-      expect(shell.classList).toContain(cls);
-    }
-    // Room above the name, on top of the app's own 16px padding.
-    expect(shell.classList).toContain("pt-2");
-    expect(shell.classList).toContain("md:pt-6");
-    const grid = shell.firstElementChild as HTMLElement;
-    for (const cls of TASK_DETAIL_GRID_CLASS.split(/\s+/)) {
-      expect(grid.classList).toContain(cls);
-    }
-    expect(container.querySelector(".bg-card-background")).toBeNull();
+    expect(shell).toHaveClass(...PROJECTS_WORKSPACE_SHELL_CLASS.split(" "));
+    // The tabs' own switch in the header is the only grey ground.
+    const cards = [...container.querySelectorAll(".bg-card-background")];
+    expect(cards.filter((card) => !card.closest("header"))).toEqual([]);
+    expect(screen.queryByRole("complementary")).toBeNull();
   });
 
-  it("spaces the name, rail, tabs and content as groups", () => {
-    const { container } = renderShell();
-
-    const grid = container.firstElementChild?.firstElementChild as HTMLElement;
-    // 16px rows join the name to what follows it; 56px keeps the header's
-    // actions clear of the rail.
-    expect(grid.classList).toContain("gap-y-4");
-    expect(grid.classList).toContain("xl:gap-x-14");
-    // In one column the tabs follow the name: no rail between them.
-    const tabsBlock = tabsBlockOf();
-    expect(tabsBlock.classList).not.toContain("max-xl:mt-4");
-    expect(tabsBlock.classList).toContain("space-y-8");
-    // The tabs' own 12px to the Properties line is below xl only, where the
-    // line shows: from xl the tabs keep their 32px to the content.
-    const tabsGroup = screen.getByRole("navigation", {
-      name: "Project sections",
-    }).parentElement as HTMLElement;
-    expect(tabsGroup.classList).toContain("max-xl:space-y-3");
-    expect(tabsGroup.classList).not.toContain("space-y-3");
-  });
-
-  it("puts the Properties rail in the task sidebar slot", () => {
-    renderShell();
-
-    const aside = screen.getByRole("complementary");
-    for (const cls of TASK_DETAIL_SIDEBAR_CLASS.split(/\s+/)) {
-      expect(aside.classList).toContain(cls);
-    }
-    expect(
-      within(aside).getByRole("heading", { name: "Properties" }),
-    ).toBeInTheDocument();
-    expect(within(aside).getByText("Today")).toBeInTheDocument();
-    expect(within(aside).getByText("Yesterday")).toBeInTheDocument();
-    expect(
-      within(aside).getByRole("link", { name: /example\.com/ }),
-    ).toBeInTheDocument();
-    expect(within(aside).getByText("SOK")).toBeInTheDocument();
-    expect(within(aside).getByText("Identifier")).toBeInTheDocument();
-  });
-
-  // A phone's first screen reaches the tabs and content: the rail waits for
-  // xl, and below it the Properties are one line under the tabs.
-  it("shows the Properties as one line under the tabs below xl", () => {
-    renderShell();
-
-    expect(screen.getByRole("complementary").classList).toContain(
-      "max-xl:hidden",
+  it("holds the name, the actions and the tabs in the page header", () => {
+    render(
+      <ProjectWorkspaceShell
+        actions={<button type="button">Pin</button>}
+        createdAt="Yesterday"
+        labels={LABELS}
+        projectId="p1"
+        projectName="Example project"
+        updatedAt="Today"
+      >
+        <p>area content</p>
+      </ProjectWorkspaceShell>,
     );
+
+    const heading = screen.getByRole("heading", { level: 1 });
+    // A long name truncates; its title keeps it readable.
+    expect(within(heading).getByText("Example project")).toHaveAttribute(
+      "title",
+      "Example project",
+    );
+    const header = heading.closest("header") as HTMLElement;
+    expect(header).toContainElement(
+      screen.getByRole("button", { name: "Pin" }),
+    );
+    expect(header).toContainElement(
+      screen.getByRole("navigation", { name: "Project sections" }),
+    );
+    expect(header).not.toContainElement(screen.getByText("area content"));
+  });
+
+  it("shows the Properties as one line under the header", () => {
+    renderShell();
+
     const line = screen.getByLabelText("Properties");
     expect(line.tagName).toBe("DL");
-    expect(line.classList).toContain("xl:hidden");
-    const nav = screen.getByRole("navigation", { name: "Project sections" });
-    expect(nav.nextElementSibling).toBe(line);
     expect(within(line).getByText("SOK")).toBeInTheDocument();
     expect(
       within(line).getByRole("link", { name: /example\.com/ }),
@@ -152,7 +126,7 @@ describe("the project detail layout", () => {
     expect(line.className).toContain("before:content-['·']");
   });
 
-  it("shows the dates without the time on the Properties line", () => {
+  it("shows the dates without the time, which their titles hold", () => {
     render(
       <ProjectWorkspaceShell
         createdAt="Nov 21, 11:56 PM"
@@ -168,46 +142,18 @@ describe("the project detail layout", () => {
     );
 
     const line = screen.getByLabelText("Properties");
-    expect(within(line).getByText("Nov 22")).toBeInTheDocument();
-    expect(within(line).getByText("Nov 21")).toBeInTheDocument();
-    const rail = screen.getByRole("complementary");
-    expect(within(rail).getByText("Nov 22, 9:00 AM")).toBeInTheDocument();
-    expect(within(rail).getByText("Nov 21, 11:56 PM")).toBeInTheDocument();
-  });
-
-  it("orders name, rail, tabs, content, so the tabs touch their content", () => {
-    renderShell();
-
-    const heading = screen.getByRole("heading", { level: 1 });
-    const aside = screen.getByRole("complementary");
-    const nav = screen.getByRole("navigation", { name: "Project sections" });
-    const content = screen.getByText("area content");
-    const follows = (a: Node, b: Node) =>
-      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-
-    expect(follows(heading, aside)).toBe(true);
-    expect(follows(aside, nav)).toBe(true);
-    expect(follows(nav, content)).toBe(true);
-    // Tabs and content share one block; the rail is never between them.
-    expect(tabsBlockOf().contains(content)).toBe(true);
-    expect(tabsBlockOf().contains(aside)).toBe(false);
-  });
-
-  it("keeps the two-row grid on a tab without panels", () => {
-    const { container } = renderShell();
-
-    const grid = container.firstElementChild?.firstElementChild as HTMLElement;
-    // Design, Memory and Bots: no third row, no placement, the rail capped.
-    expect(grid.className).not.toContain("grid-rows");
-    expect(grid.children).toHaveLength(3);
-    expect(tabsBlockOf().className).not.toContain("row-span");
-    expect(screen.getByRole("complementary").className).not.toContain(
-      "xl:max-w-none",
+    expect(within(line).getByText("Nov 22")).toHaveAttribute(
+      "title",
+      "Nov 22, 9:00 AM",
+    );
+    expect(within(line).getByText("Nov 21")).toHaveAttribute(
+      "title",
+      "Nov 21, 11:56 PM",
     );
   });
 
-  it("puts the panels under the Properties from xl up, after the content below", () => {
-    const { container } = render(
+  it("orders name, tabs, Properties, content and panels", () => {
+    render(
       <ProjectWorkspaceShell
         createdAt="Yesterday"
         labels={LABELS}
@@ -220,19 +166,43 @@ describe("the project detail layout", () => {
       </ProjectWorkspaceShell>,
     );
 
-    const grid = container.firstElementChild?.firstElementChild as HTMLElement;
-    expect(grid.classList).toContain("xl:grid-rows-[auto_auto_1fr]");
-    const panels = screen.getByText("panels").parentElement as HTMLElement;
-    expect(panels.parentElement).toBe(grid);
-    expect(panels.classList).toContain("xl:col-start-2");
-    expect(panels.classList).toContain("xl:row-start-3");
-    // Last in the DOM, so a phone reaches the tab's content first.
-    expect(grid.lastElementChild).toBe(panels);
-    expect(tabsBlockOf().classList).toContain("xl:row-span-2");
-    expect(screen.getByRole("complementary").classList).toContain(
-      "xl:max-w-none",
-    );
+    const order = [
+      screen.getByRole("heading", { level: 1 }),
+      screen.getByRole("navigation", { name: "Project sections" }),
+      screen.getByLabelText("Properties"),
+      screen.getByText("area content"),
+      screen.getByText("panels"),
+    ];
+    for (const [index, node] of order.slice(1).entries()) {
+      expect(
+        order[index].compareDocumentPosition(node) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
   });
+
+  it.each([{ find: true }, { find: false }])(
+    "offers Find on this page only where the page asks for it: $find",
+    ({ find }) => {
+      render(
+        <NextIntlClientProvider locale="en" messages={messages}>
+          <ProjectWorkspaceShell
+            createdAt="Yesterday"
+            find={find}
+            labels={LABELS}
+            projectId="p1"
+            projectName="Example project"
+            updatedAt="Today"
+          >
+            <p>area content</p>
+          </ProjectWorkspaceShell>
+        </NextIntlClientProvider>,
+      );
+
+      expect(screen.queryAllByRole("searchbox")).toHaveLength(find ? 1 : 0);
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    },
+  );
 
   it("marks the current tab", () => {
     renderShell();
@@ -312,9 +282,3 @@ describe("getProjectWorkspaceLabels", () => {
     expect((await getProjectWorkspaceLabels()).bots).toBeUndefined();
   });
 });
-
-/** The block the tabs open: tabs (with the Properties line) and content. */
-function tabsBlockOf(): HTMLElement {
-  return screen.getByRole("navigation", { name: "Project sections" })
-    .parentElement?.parentElement as HTMLElement;
-}

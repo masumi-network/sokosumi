@@ -8,7 +8,6 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import type { JobType, OnChainJobStatus } from "@/lib/types/core-dto";
-import { cn } from "@/lib/utils";
 
 import {
   JobInputVerificationBadge,
@@ -44,14 +43,9 @@ export type HashGroupProps =
 
 export type HashGroupRowProps = HashGroupProps & {
   label: string;
-  rowClassName?: string;
 };
 
-export function HashGroupRow({
-  label,
-  rowClassName = "",
-  ...props
-}: HashGroupRowProps) {
+export function HashGroupRow({ label, ...props }: HashGroupRowProps) {
   const {
     direction,
     externalHash,
@@ -85,12 +79,7 @@ export function HashGroupRow({
 
   if (areEqual) {
     return (
-      <div
-        className={cn(
-          `text-muted-foreground flex items-center gap-2 text-xs md:grid-cols-3`,
-          rowClassName,
-        )}
-      >
+      <div className="text-muted-foreground flex items-center gap-2 text-xs md:grid-cols-3">
         <span className="break-all">{label}</span>
         <div className="break-all">
           <div className="flex items-center">
@@ -105,25 +94,19 @@ export function HashGroupRow({
   return (
     <Accordion type="single" collapsible className="w-full">
       <AccordionItem value={`${direction}-hash`} className="w-full border-0">
-        <AccordionTrigger className="items-center px-0 py-0">
-          <div
-            className={cn("flex h-9 w-full items-center gap-4", rowClassName)}
-          >
-            <span className="text-muted-foreground text-xs font-medium break-all md:col-span-1">
-              {label}
-            </span>
-            <div className="text-muted-foreground flex items-center gap-1 text-xs">
-              <div>
-                <CopyableValue
-                  value={externalHash ?? hash}
-                  renderButtonAsChild
-                  shouldStopPropagation
-                />
-              </div>
-              {verificationBadge}
-            </div>
+        <div className="flex min-h-9 w-full items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <AccordionTrigger className="items-center px-0 py-0">
+              <span className="text-muted-foreground text-xs font-medium break-all">
+                {label}
+              </span>
+            </AccordionTrigger>
           </div>
-        </AccordionTrigger>
+          <div className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs">
+            <CopyableValue value={externalHash ?? hash} />
+            {verificationBadge}
+          </div>
+        </div>
         <AccordionContent className="px-0">
           <div className="text-muted-foreground flex items-center gap-2 text-xs">
             <span className="break-all">{tLabelExternal}</span>

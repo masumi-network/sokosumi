@@ -31,6 +31,46 @@ export function seoInspectionCrawlTime(line: string) {
   return Number.isNaN(crawledAt.getTime()) ? null : crawledAt;
 }
 
+/** The Google read an assessment records: the SEO bot's fields, or its evidence lines in an older assessment. */
+export interface SeoInspectionSource {
+  inspection?: {
+    verdict: string;
+    coverageState: string | null;
+    lastCrawlTime: ReadTime | null;
+  };
+  evidence?: readonly string[];
+}
+
+/** Google's verdict and coverage state of one assessment, or undefined when it records none. */
+export function seoAssessmentInspection(assessment: SeoInspectionSource) {
+  const fields = assessment.inspection;
+  if (fields) {
+    const verdict = VERDICTS.find((value) => value === fields.verdict);
+    return verdict
+      ? { verdict, coverageState: fields.coverageState }
+      : undefined;
+  }
+  // Legacy: reports from before seo-bot inspection (https://github.com/masumi-network/seo-bot/pull/674). Remove when no shown report predates it.
+  return assessment.evidence
+    ?.map(seoInspectionEvidence)
+    .find((entry) => entry !== undefined);
+}
+
+/** When Google last crawled the URL of one assessment, or null. */
+export function seoAssessmentCrawlTime(assessment: SeoInspectionSource) {
+  if (assessment.inspection) {
+    const value = assessment.inspection.lastCrawlTime;
+    const crawledAt = value === null ? null : new Date(time(value));
+    return crawledAt && !Number.isNaN(crawledAt.getTime()) ? crawledAt : null;
+  }
+  // Legacy: reports from before seo-bot inspection (https://github.com/masumi-network/seo-bot/pull/674). Remove when no shown report predates it.
+  return (
+    assessment.evidence
+      ?.map(seoInspectionCrawlTime)
+      .find((date) => date !== null) ?? null
+  );
+}
+
 /** A failed read and an explicit unknown share the worker's disposition. Only Core verifies the latter. */
 export function seoIndexReviewState<S extends string>(assessment: {
   status: S;
@@ -44,12 +84,11 @@ export function seoIndexReviewState<S extends string>(assessment: {
 
 /** The caller must authorize the parent scope. Sync wins ties and conflicting simultaneous audits remain inconclusive. */
 export function newerSeoAuditVerdict<
-  T extends {
+  T extends SeoInspectionSource & {
     pageUrl: string;
     checkedAt: ReadTime;
     status: string;
     googleReturnedUnknown?: boolean;
-    evidence?: readonly string[];
   },
 >(pageUrl: string, syncedAt: ReadTime | undefined, assessments: readonly T[]) {
   let best:
@@ -66,9 +105,7 @@ export function newerSeoAuditVerdict<
     if (checked < latest || !Number.isFinite(checked)) continue;
     const state = seoIndexReviewState(assessment);
     if (state === "unavailable") continue;
-    const read = assessment.evidence
-      ?.map(seoInspectionEvidence)
-      .find((entry) => entry !== undefined);
+    const read = seoAssessmentInspection(assessment);
     const recorded =
       state === "unknown"
         ? {
@@ -95,9 +132,5 @@ export function newerSeoAuditVerdict<
     }
   }
   if (!best) return undefined;
-  const lastCrawlTime =
-    best.assessment.evidence
-      ?.map(seoInspectionCrawlTime)
-      .find((date) => date !== null) ?? null;
-  return { ...best, lastCrawlTime };
+  return { ...best, lastCrawlTime: seoAssessmentCrawlTime(best.assessment) };
 }

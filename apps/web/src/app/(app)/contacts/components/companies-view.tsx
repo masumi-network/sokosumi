@@ -1,20 +1,17 @@
 "use client";
 import type { ContactCompany, ContactCompanyList } from "@sokosumi/core-client";
-import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, Building2, ListMinus, ListPlus, X } from "lucide-react";
+import { ArrowDown, Building2 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { parseAsString, useQueryState } from "nuqs";
-import { useState } from "react";
-import { toast } from "sonner";
-import { useDebounce } from "use-debounce";
 import {
   coreErrorOf,
-  LIST_COLOR_DOT,
   replaceVisibleSelection,
 } from "@/app/contacts/contacts-view";
-import { EmptyState } from "@/components/common/empty-state";
-import { PageSearchActions } from "@/components/page-search-actions";
-import { PageSearchField } from "@/components/page-search-field";
+import { PageEmpty } from "@/components/common/page-empty";
+import { ListTableSkeleton } from "@/components/list-page-skeleton";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,17 +24,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  HOLDER_CLASS,
-  HOLDER_ITEM_CLASS,
-} from "@/components/ui/holder-surface";
-import { Skeleton } from "@/components/ui/skeleton";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import {
   Table,
   TableBody,
@@ -46,290 +33,85 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { getEnvPublicConfig } from "@/config/env.public";
-import type { CompanyQuery } from "@/lib/services/contacts.client";
-import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
 import { WARMTH_DOT } from "./company-header";
 import { ContactListDialog } from "./contact-list-dialog";
 import { Dot, ListChip } from "./contact-visuals";
-import { ListsMenu } from "./contacts-views-bar";
-import {
-  COMPANIES_KEY,
-  COMPANY_LISTS_KEY,
-  useCompanies,
-  useCompanyLists,
-} from "./use-contacts-data";
-
-/** Core returns at most this many companies per read. */
-const LIMIT = 500;
-const CONTROL = "h-10 md:h-8";
-
-type CompanySort = NonNullable<CompanyQuery["sort"]>;
-type Dialog =
-  | { kind: "list"; list?: ContactCompanyList }
-  | { kind: "deleteList"; list: ContactCompanyList };
+import type { CompaniesState } from "./use-companies-state";
 
 /**
  * One row per company the contacts work at, with the relationship there,
  * and the team's company lists. Opening a company shows its people.
  */
 export function CompaniesView({
+  state,
   onOpenCompany,
 }: {
+  state: CompaniesState;
   onOpenCompany: (name: string) => void;
 }) {
   const t = useTranslations("App.Contacts.companies");
   const tc = useTranslations("App.Contacts.company");
   const te = useTranslations("App.Contacts.errors");
+  const tp = useTranslations("App.PageSearch");
   const format = useFormatter();
-  const cache = useQueryClient();
-  const [listId, setListId] = useQueryState("companyList", parseAsString);
-  const [search, setSearch] = useState("");
-  const [debouncedSearch] = useDebounce(
-    search.trim(),
-    getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME,
-  );
-  const [sort, setSort] = useState<CompanySort>("people");
-  const [selectedIds, setSelected] = useState<string[]>([]);
-  const [dialog, setDialog] = useState<Dialog | null>(null);
-  const lists = useCompanyLists();
-  const allLists = lists.data ?? [];
-  const currentList = allLists.find((list) => list.id === listId) ?? null;
-  const query: CompanyQuery = {
-    sort,
-    limit: LIMIT,
-    ...(debouncedSearch ? { search: debouncedSearch } : {}),
-    ...(currentList ? { listId: currentList.id } : {}),
-  };
-  const companies = useCompanies(query, true);
-  const rows = companies.data?.companies ?? [];
-  const total = companies.data?.total ?? 0;
-  const listsById = new Map(allLists.map((list) => [list.id, list]));
-  const selection = new Set(selectedIds);
-  const selected = rows
-    .filter((row) => selection.has(row.id))
-    .map((row) => row.id);
-  const allSelected = rows.length > 0 && selected.length === rows.length;
-
-  function changeList(next: string | null) {
-    void setListId(next);
-    setSelected([]);
-  }
-
-  async function refresh() {
-    await Promise.all([
-      cache.invalidateQueries({ queryKey: COMPANIES_KEY }),
-      cache.invalidateQueries({ queryKey: COMPANY_LISTS_KEY }),
-    ]);
-  }
-
-  async function changeMembers(
-    list: ContactCompanyList,
-    change: { add?: string[]; remove?: string[] },
-    done: string,
-  ) {
-    try {
-      await contactsService.changeCompanyMembers(list.id, change);
-      toast.success(done);
-      if (change.remove?.length && list.id === currentList?.id) setSelected([]);
-    } catch (error) {
-      toast.error(coreErrorOf(error).message ?? t("saveFailed"));
-    } finally {
-      await refresh();
-    }
-  }
-
-  async function deleteList(list: ContactCompanyList) {
-    try {
-      await contactsService.deleteCompanyList(list.id);
-      if (listId === list.id) changeList(null);
-      setDialog(null);
-    } catch (error) {
-      toast.error(coreErrorOf(error).message ?? t("saveFailed"));
-    } finally {
-      await refresh();
-    }
-  }
-
-  const removable = currentList
-    ? [currentList, ...allLists.filter((list) => list.id !== currentList.id)]
-    : allLists;
+  const { companies, rows, total, listsById, currentList } = state;
+  const { search, setSearch, resultsLoading, sort, setSort } = state;
+  const { selected, setSelected, allSelected, dialog, setDialog } = state;
+  const selection = new Set(selected);
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="@container/page-toolbar flex min-w-0 flex-wrap items-center gap-2">
-        <span className="text-muted-foreground shrink-0 text-sm tabular-nums">
-          {companies.isPending ? null : t("count", { count: total })}
-        </span>
-        <PageSearchActions>
-          <PageSearchField
-            inHeader
-            aria-label={t("search")}
-            placeholder={t("searchPlaceholder")}
-            value={search}
-            maxLength={200}
-            onValueChange={setSearch}
-          />
-          {selected.length ? (
-            <div
-              role="toolbar"
-              aria-label={t("bulkLabel")}
-              className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-            >
-              <span className="me-2 shrink-0 text-sm font-medium tabular-nums">
-                {t("selected", { count: selected.length })}
-              </span>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className={cn(CONTROL, "shrink-0")}
-                  >
-                    <ListPlus aria-hidden className="size-4" />
-                    {t("addToList")}
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  {allLists.map((list) => (
-                    <DropdownMenuItem
-                      key={list.id}
-                      onClick={() =>
-                        void changeMembers(
-                          list,
-                          { add: selected },
-                          t("addedToList", {
-                            count: selected.length,
-                            list: list.name,
-                          }),
-                        )
-                      }
-                    >
-                      <Dot className={LIST_COLOR_DOT[list.color]} />
-                      {list.name}
-                    </DropdownMenuItem>
-                  ))}
-                  {allLists.length === 0 ? (
-                    <DropdownMenuItem
-                      onClick={() => setDialog({ kind: "list" })}
-                    >
-                      <ListPlus aria-hidden className="size-4" />
-                      {t("newList")}
-                    </DropdownMenuItem>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {removable.length ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className={cn(CONTROL, "shrink-0")}
-                    >
-                      <ListMinus aria-hidden className="size-4" />
-                      {t("removeFromList")}
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start">
-                    {removable.map((list) => (
-                      <DropdownMenuItem
-                        key={list.id}
-                        onClick={() =>
-                          void changeMembers(
-                            list,
-                            { remove: selected },
-                            t("removedFromList", {
-                              count: selected.length,
-                              list: list.name,
-                            }),
-                          )
-                        }
-                      >
-                        <Dot className={LIST_COLOR_DOT[list.color]} />
-                        {list.name}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : null}
-              <Button
-                size="sm"
-                variant="ghost"
-                className={cn(CONTROL, "shrink-0")}
-                onClick={() => setSelected([])}
-              >
-                <X aria-hidden className="size-4" />
-                {t("clearSelection")}
-              </Button>
-            </div>
-          ) : (
-            <>
-              <ListsMenu
-                companies
-                view={listId ?? ""}
-                onViewChange={changeList}
-                lists={allLists}
-                onNewList={() => setDialog({ kind: "list" })}
-                onEditList={(list) => setDialog({ kind: "list", list })}
-                onDeleteList={(list) => setDialog({ kind: "deleteList", list })}
-              />
-              {currentList ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={CONTROL}
-                  onClick={() => changeList(null)}
-                >
-                  <X aria-hidden className="size-4" />
-                  {t("allCompanies")}
-                </Button>
-              ) : null}
-            </>
-          )}
-        </PageSearchActions>
-      </div>
       {currentList?.description ? (
-        <p className="text-muted-foreground -mt-1 truncate text-sm">
+        <p className="text-muted-foreground truncate text-sm">
           {currentList.description}
         </p>
       ) : null}
-      <div className={cn(HOLDER_CLASS, "min-w-0")}>
-        <div className={cn(HOLDER_ITEM_CLASS, "min-w-0 overflow-hidden")}>
-          {companies.isPending ? (
-            <div className="grid gap-2 p-4" role="status">
-              <span className="sr-only">{t("loading")}</span>
-              {Array.from({ length: 8 }, (_, index) => (
-                <Skeleton key={index} className="h-8 w-full" />
-              ))}
-            </div>
-          ) : companies.error ? (
-            <EmptyState
-              title={t("loadFailed")}
-              description={coreErrorOf(companies.error).message ?? te("load")}
+      <div
+        className={cn("relative min-w-0", searchResultsClass(resultsLoading))}
+      >
+        <SearchResultsLoadingBar loading={resultsLoading} />
+        {companies.isPending ? (
+          <div role="status">
+            <span className="sr-only">{t("loading")}</span>
+            <ListTableSkeleton />
+          </div>
+        ) : companies.error ? (
+          <PageEmpty
+            kind="error"
+            title={t("loadFailed")}
+            description={coreErrorOf(companies.error).message ?? te("load")}
+            action={
+              <Button
+                variant="outline"
+                onClick={() => void companies.refetch()}
+              >
+                {t("retry")}
+              </Button>
+            }
+          />
+        ) : rows.length === 0 ? (
+          search.trim() ? (
+            <PageEmpty
+              kind="none"
+              title={tp("noMatches")}
+              description={tp("noMatchesDescription", { query: search.trim() })}
               action={
-                <Button
-                  variant="outline"
-                  onClick={() => void companies.refetch()}
-                >
-                  {t("retry")}
+                <Button variant="outline" onClick={() => setSearch("")}>
+                  {tp("clear")}
                 </Button>
               }
             />
-          ) : rows.length === 0 ? (
-            <EmptyState
+          ) : (
+            <PageEmpty
+              kind="first"
               icon={Building2}
               title={t("emptyTitle")}
-              description={
-                debouncedSearch
-                  ? t("noMatches")
-                  : currentList
-                    ? t("emptyList")
-                    : t("empty")
-              }
+              description={currentList ? t("emptyList") : t("empty")}
             />
-          ) : (
+          )
+        ) : (
+          <div className={LIST_BOX_CLASS}>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -413,13 +195,13 @@ export function CompaniesView({
                 ))}
               </TableBody>
             </Table>
-          )}
-          {rows.length > 0 && total > rows.length ? (
-            <p className="text-muted-foreground border-t px-4 py-2 text-sm">
-              {t("showing", { shown: rows.length, total })}
-            </p>
-          ) : null}
-        </div>
+            {total > rows.length ? (
+              <p className="text-muted-foreground border-t px-4 py-2 text-sm">
+                {t("showing", { shown: rows.length, total })}
+              </p>
+            ) : null}
+          </div>
+        )}
       </div>
       {dialog?.kind === "list" ? (
         <ContactListDialog
@@ -428,8 +210,8 @@ export function CompaniesView({
           onClose={() => setDialog(null)}
           onSaved={(list) => {
             setDialog(null);
-            void refresh();
-            if (!dialog.list) changeList(list.id);
+            void state.refresh();
+            if (!dialog.list) state.changeList(list.id);
           }}
         />
       ) : null}
@@ -454,7 +236,8 @@ export function CompaniesView({
               className={buttonVariants({ variant: "destructive" })}
               onClick={(event) => {
                 event.preventDefault();
-                if (dialog?.kind === "deleteList") void deleteList(dialog.list);
+                if (dialog?.kind === "deleteList")
+                  void state.deleteList(dialog.list);
               }}
             >
               {t("deleteConfirm")}

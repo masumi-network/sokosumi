@@ -66,7 +66,6 @@ import {
   OverdueScheduledPostResetError,
   ownMessageProblem,
   prepareSocialPostMutationMedia,
-  requireMonthPostPicture,
   scheduleSocialPost,
   updateSocialPost,
   withSocialPostBatch,
@@ -89,6 +88,7 @@ import {
   claimAccountQuestion,
   requireChosenSocialDestination,
 } from "./social-destination";
+import { withTikTokOwnerPost } from "./tiktok-owner-post";
 
 /**
  * Every write locks the turn's row (`requireMutationAuthority`), so a model's
@@ -653,8 +653,9 @@ export async function executeSocialTool(
             input.input,
           ))
     : null;
+  const cmo = getSokoBotVersion(authorized.turn.versionId).profile === "cmo";
   if (
-    getSokoBotVersion(authorized.turn.versionId).profile === "cmo" &&
+    cmo &&
     (input.capability === "publish_social_post" ||
       input.capability === "schedule_social_post" ||
       (input.capability === "create_social_post" &&
@@ -741,7 +742,9 @@ export async function executeSocialTool(
       const result = await listSocialPosts({ ...params, workspaceId });
       return {
         ...result,
-        posts: result.posts.map((post) => socialPostSchema.parse(post)),
+        posts: result.posts.map((post) =>
+          withTikTokOwnerPost(socialPostSchema.parse(post), cmo),
+        ),
       };
     }
     case "list_social_post_statistics": {
@@ -809,8 +812,9 @@ export async function executeSocialTool(
         input.input,
       );
       await runtime.requireSocialAccess(authorized);
-      return socialPostSchema.parse(
-        await getSocialPost({ ...params, workspaceId }),
+      return withTikTokOwnerPost(
+        socialPostSchema.parse(await getSocialPost({ ...params, workspaceId })),
+        cmo,
       );
     }
     case "publish_social_post": {
@@ -1123,6 +1127,9 @@ export async function executeSocialTool(
                     ...scope,
                     media,
                     threadParts,
+                    cmo:
+                      getSokoBotVersion(authorized.turn.versionId).profile ===
+                      "cmo",
                     sokoBotId: authorized.turn.sokoBotId,
                     ...(requireActiveConnection
                       ? { requireActiveConnection: true }
@@ -1190,6 +1197,9 @@ export async function executeSocialTool(
                       ...scope,
                       media,
                       threadParts,
+                      cmo:
+                        getSokoBotVersion(authorized.turn.versionId).profile ===
+                        "cmo",
                       sokoBotId: authorized.turn.sokoBotId,
                       ...approvalGuard,
                       ...(scheduledAt !== undefined
@@ -1268,10 +1278,6 @@ export async function executeSocialTool(
                     { nextScheduledAt: scheduledAt },
                   );
                 }
-                await requireMonthPostPicture(tx, {
-                  postId: params.postId,
-                  workspaceId,
-                });
                 const approvalGuard = await resolveProductionApprovalGuard();
                 return scheduleSocialPost(
                   {

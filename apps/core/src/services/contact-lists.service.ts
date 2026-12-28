@@ -1,4 +1,5 @@
 import { Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import type {
   CONTACT_LIST_COLORS,
   ContactFilter,
@@ -8,7 +9,6 @@ import type {
 } from "@sokosumi/utils";
 import type { z } from "zod";
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import type { contactListSchema } from "@/schemas/contact.schema";
 import {

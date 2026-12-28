@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -47,29 +47,38 @@ export function AdminSokoBotVersion({
   const [reason, setReason] = useState("");
   const [operationId, setOperationId] = useState(() => newOperationId());
   const [isPending, startTransition] = useTransition();
+  const busyRef = useRef(false);
 
   const unchanged = target === currentVersionId;
 
   function apply() {
+    if (busyRef.current || isPending) return;
+    busyRef.current = true;
     startTransition(async () => {
-      const result = await setAdminSokoBotVersionAction({
-        input: {
-          sokoBotId,
-          versionId: target,
-          reason: reason.trim(),
-          operationId,
-        },
-      });
-      if (!result.ok) {
-        // The operation id survives a failure so a retry is the same
-        // operation to Core rather than a second one.
-        toast.error(result.error.message ?? t("error"));
-        return;
+      try {
+        const result = await setAdminSokoBotVersionAction({
+          input: {
+            sokoBotId,
+            versionId: target,
+            reason: reason.trim(),
+            operationId,
+          },
+        });
+        if (!result.ok) {
+          // The operation id survives a failure so a retry is the same
+          // operation to Core rather than a second one.
+          toast.error(result.error.message ?? t("error"));
+          return;
+        }
+        toast.success(t("done", { version: target }));
+        setReason("");
+        setOperationId(newOperationId());
+        router.refresh();
+      } catch {
+        toast.error(t("error"));
+      } finally {
+        busyRef.current = false;
       }
-      toast.success(t("done", { version: target }));
-      setReason("");
-      setOperationId(newOperationId());
-      router.refresh();
     });
   }
 
@@ -109,6 +118,7 @@ export function AdminSokoBotVersion({
           id={reasonId}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
+          disabled={isPending}
           rows={2}
           maxLength={500}
           placeholder={t("reasonPlaceholder")}

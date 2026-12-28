@@ -113,4 +113,52 @@ describe("SeatManagementContextProvider", () => {
     });
     expect(result.current.unusedSeats).toBe(0);
   });
+
+  it("clears optimistic assignment when the same member is unassigned before refresh", () => {
+    const { result } = renderHook(() => useSeatManagementContext(), {
+      wrapper: createWrapper(1),
+    });
+
+    act(() => {
+      expect(result.current.tryBeginSeatAssign("member-a")).toBe(true);
+    });
+    expect(result.current.unusedSeats).toBe(0);
+    expect(result.current.isMemberSeatAssigned("member-a", false)).toBe(true);
+
+    act(() => {
+      result.current.notifySeatUnassigned("member-a");
+    });
+    expect(result.current.unusedSeats).toBe(1);
+    expect(result.current.isMemberSeatAssigned("member-a", false)).toBe(false);
+    expect(result.current.isMemberSeatAssigned("member-a", true)).toBe(false);
+  });
+
+  it("resets optimistic state on net-zero refresh when server assigned members change", () => {
+    let serverAssignedMemberIds = ["member-b"];
+    const { result, rerender } = renderHook(() => useSeatManagementContext(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <SeatManagementContextProvider
+          showSeatManagement
+          unusedSeats={1}
+          serverAssignedMemberIds={serverAssignedMemberIds}
+        >
+          {children}
+        </SeatManagementContextProvider>
+      ),
+    });
+
+    act(() => {
+      expect(result.current.tryBeginSeatAssign("member-a")).toBe(true);
+      result.current.notifySeatUnassigned("member-b");
+    });
+    expect(result.current.unusedSeats).toBe(1);
+
+    // Server lands with the swap applied: same unusedSeats=1, different assigned IDs.
+    serverAssignedMemberIds = ["member-a"];
+    rerender();
+
+    // Optimistic overrides were cleared, so server truth governs both members.
+    expect(result.current.isMemberSeatAssigned("member-a", false)).toBe(false);
+    expect(result.current.isMemberSeatAssigned("member-b", true)).toBe(true);
+  });
 });

@@ -1,4 +1,5 @@
 import {
+  type EnterpriseContractPeriod,
   EnterpriseContractPeriodStatus,
   EnterpriseContractStatus,
   type Prisma,
@@ -115,9 +116,11 @@ export async function activateEnterpriseContract(
     });
   }
 
-  const createdPeriods = await Promise.all(
-    schedule.map((periodDraft) =>
-      tx.enterpriseContractPeriod.create({
+  // One at a time: Prisma 8 rejects parallel writes on one transaction.
+  const createdPeriods: EnterpriseContractPeriod[] = [];
+  for (const periodDraft of schedule) {
+    createdPeriods.push(
+      await tx.enterpriseContractPeriod.create({
         data: {
           centsToGrant: periodDraft.centsToGrant,
           contractId,
@@ -127,8 +130,8 @@ export async function activateEnterpriseContract(
           status: EnterpriseContractPeriodStatus.scheduled,
         },
       }),
-    ),
-  );
+    );
+  }
 
   const firstPeriod = createdPeriods[0];
   if (!firstPeriod) {

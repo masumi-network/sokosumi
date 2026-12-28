@@ -125,7 +125,7 @@ export interface X402NormalizedRequirementSource {
   source: Readonly<Record<string, unknown>>;
 }
 
-export interface X402NormalizedPaymentRequired {
+interface X402NormalizedPaymentRequired {
   paymentRequired: X402PaymentRequired;
   requirementSources: X402NormalizedRequirementSource[];
 }

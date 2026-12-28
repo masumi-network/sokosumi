@@ -39,7 +39,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-owner", "1", "0"],
             "after": []
           },
@@ -108,16 +108,6 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"AgentFixedPricing\".\"id\", \"public\".\"AgentFixedPricing\".\"createdAt\", \"public\".\"AgentFixedPricing\".\"updatedAt\" FROM \"public\".\"AgentFixedPricing\" WHERE \"public\".\"AgentFixedPricing\".\"id\" IN ($1) OFFSET $2",
-            "values": [null, "0"],
-            "after": []
-          },
-          {
-            "sql": "SELECT \"public\".\"UnitValue\".\"id\", \"public\".\"UnitValue\".\"createdAt\", \"public\".\"UnitValue\".\"updatedAt\", \"public\".\"UnitValue\".\"unit\", \"public\".\"UnitValue\".\"amount\", \"public\".\"UnitValue\".\"agentFixedPricingId\", \"public\".\"UnitValue\".\"paymentRequestId\", \"public\".\"UnitValue\".\"purchaseRequestId\" FROM \"public\".\"UnitValue\" WHERE \"public\".\"UnitValue\".\"agentFixedPricingId\" IN (NULL) OFFSET $1",
-            "values": ["0"],
-            "after": []
-          },
-          {
             "sql": "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"createdAt\", \"public\".\"AgentMetadataOverride\".\"updatedAt\", \"public\".\"AgentMetadataOverride\".\"agentId\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"description\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"capabilityName\", \"public\".\"AgentMetadataOverride\".\"capabilityVersion\", \"public\".\"AgentMetadataOverride\".\"authorName\", \"public\".\"AgentMetadataOverride\".\"authorImage\", \"public\".\"AgentMetadataOverride\".\"authorContactEmail\", \"public\".\"AgentMetadataOverride\".\"authorContactOther\", \"public\".\"AgentMetadataOverride\".\"authorOrganization\", \"public\".\"AgentMetadataOverride\".\"legalPrivacyPolicy\", \"public\".\"AgentMetadataOverride\".\"legalDpa\", \"public\".\"AgentMetadataOverride\".\"legalTerms\", \"public\".\"AgentMetadataOverride\".\"legalOther\", \"public\".\"AgentMetadataOverride\".\"image\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2",
             "values": ["hire-free", "0"],
             "after": []
@@ -125,6 +115,16 @@
           {
             "sql": "SELECT \"public\".\"AgentPaymentSource\".\"id\", \"public\".\"AgentPaymentSource\".\"createdAt\", \"public\".\"AgentPaymentSource\".\"updatedAt\", \"public\".\"AgentPaymentSource\".\"agentId\", \"public\".\"AgentPaymentSource\".\"sourceIndex\", \"public\".\"AgentPaymentSource\".\"chain\", \"public\".\"AgentPaymentSource\".\"network\", \"public\".\"AgentPaymentSource\".\"paymentSourceType\", \"public\".\"AgentPaymentSource\".\"address\", \"public\".\"AgentPaymentSource\".\"payTo\", \"public\".\"AgentPaymentSource\".\"scheme\", \"public\".\"AgentPaymentSource\".\"resource\", \"public\".\"AgentPaymentSource\".\"pricingType\"::text FROM \"public\".\"AgentPaymentSource\" WHERE ((\"public\".\"AgentPaymentSource\".\"chain\" = $1 AND \"public\".\"AgentPaymentSource\".\"network\" = $2 AND \"public\".\"AgentPaymentSource\".\"paymentSourceType\" = $3) AND \"public\".\"AgentPaymentSource\".\"agentId\" IN ($4)) ORDER BY \"public\".\"AgentPaymentSource\".\"sourceIndex\" ASC OFFSET $5",
             "values": ["Cardano", "Mainnet", "Web3CardanoV2", "hire-free", "0"],
+            "after": []
+          },
+          {
+            "sql": "SELECT \"public\".\"AgentFixedPricing\".\"id\", \"public\".\"AgentFixedPricing\".\"createdAt\", \"public\".\"AgentFixedPricing\".\"updatedAt\" FROM \"public\".\"AgentFixedPricing\" WHERE \"public\".\"AgentFixedPricing\".\"id\" IN ($1) OFFSET $2",
+            "values": [null, "0"],
+            "after": []
+          },
+          {
+            "sql": "SELECT \"public\".\"UnitValue\".\"id\", \"public\".\"UnitValue\".\"createdAt\", \"public\".\"UnitValue\".\"updatedAt\", \"public\".\"UnitValue\".\"unit\", \"public\".\"UnitValue\".\"amount\", \"public\".\"UnitValue\".\"agentFixedPricingId\", \"public\".\"UnitValue\".\"paymentRequestId\", \"public\".\"UnitValue\".\"purchaseRequestId\" FROM \"public\".\"UnitValue\" WHERE \"public\".\"UnitValue\".\"agentFixedPricingId\" IN (NULL) OFFSET $1",
+            "values": ["0"],
             "after": []
           },
           {
@@ -213,7 +213,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<id 2>", "0"]
           },
           {
@@ -221,7 +221,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": [null, "0"]
           },
           {
@@ -342,7 +342,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -350,7 +353,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -358,7 +364,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [],
@@ -376,7 +385,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -391,7 +401,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -406,7 +417,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -557,7 +569,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-owner", "1", "0"],
             "after": []
           },
@@ -620,12 +632,12 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"UnitValue\".\"id\", \"public\".\"UnitValue\".\"createdAt\", \"public\".\"UnitValue\".\"updatedAt\", \"public\".\"UnitValue\".\"unit\", \"public\".\"UnitValue\".\"amount\", \"public\".\"UnitValue\".\"agentFixedPricingId\", \"public\".\"UnitValue\".\"paymentRequestId\", \"public\".\"UnitValue\".\"purchaseRequestId\" FROM \"public\".\"UnitValue\" WHERE \"public\".\"UnitValue\".\"agentFixedPricingId\" IN (NULL) OFFSET $1",
+            "sql": "SELECT \"public\".\"AgentPaymentSourceAmount\".\"id\", \"public\".\"AgentPaymentSourceAmount\".\"createdAt\", \"public\".\"AgentPaymentSourceAmount\".\"updatedAt\", \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\", \"public\".\"AgentPaymentSourceAmount\".\"unit\", \"public\".\"AgentPaymentSourceAmount\".\"amount\", \"public\".\"AgentPaymentSourceAmount\".\"decimals\" FROM \"public\".\"AgentPaymentSourceAmount\" WHERE \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\" IN (NULL) OFFSET $1",
             "values": ["0"],
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"AgentPaymentSourceAmount\".\"id\", \"public\".\"AgentPaymentSourceAmount\".\"createdAt\", \"public\".\"AgentPaymentSourceAmount\".\"updatedAt\", \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\", \"public\".\"AgentPaymentSourceAmount\".\"unit\", \"public\".\"AgentPaymentSourceAmount\".\"amount\", \"public\".\"AgentPaymentSourceAmount\".\"decimals\" FROM \"public\".\"AgentPaymentSourceAmount\" WHERE \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\" IN (NULL) OFFSET $1",
+            "sql": "SELECT \"public\".\"UnitValue\".\"id\", \"public\".\"UnitValue\".\"createdAt\", \"public\".\"UnitValue\".\"updatedAt\", \"public\".\"UnitValue\".\"unit\", \"public\".\"UnitValue\".\"amount\", \"public\".\"UnitValue\".\"agentFixedPricingId\", \"public\".\"UnitValue\".\"paymentRequestId\", \"public\".\"UnitValue\".\"purchaseRequestId\" FROM \"public\".\"UnitValue\" WHERE \"public\".\"UnitValue\".\"agentFixedPricingId\" IN (NULL) OFFSET $1",
             "values": ["0"],
             "after": []
           }
@@ -710,7 +722,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<id 2>", "0"]
           },
           {
@@ -718,7 +730,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": [null, "0"]
           },
           {
@@ -894,7 +906,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -902,7 +917,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -910,7 +928,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [],
@@ -928,7 +949,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -943,7 +965,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -958,7 +981,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -1127,7 +1151,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-owner", "1", "0"],
             "after": []
           },
@@ -1248,13 +1272,16 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 3>",
               "2026-11-29 00:00:00",
               "2026-11-29 00:00:00",
               "-30000000000",
               "hire-owner",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -1348,7 +1375,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<id 2>", "0"]
           },
           {
@@ -1356,7 +1383,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": ["<id 3>", "0"]
           },
           {
@@ -1648,7 +1675,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -1656,7 +1686,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -1664,7 +1697,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -1672,7 +1708,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -1698,7 +1737,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -1713,7 +1753,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "30000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -1728,7 +1769,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -1897,7 +1939,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-owner", "1", "0"],
             "after": []
           },
@@ -2018,13 +2060,16 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 3>",
               "2026-11-29 00:00:00",
               "2026-11-29 00:00:00",
               "-30000000000",
               "hire-owner",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -2118,7 +2163,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<id 2>", "0"]
           },
           {
@@ -2126,7 +2171,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": ["<id 3>", "0"]
           },
           {
@@ -2494,7 +2539,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 3>",
@@ -2502,7 +2550,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -2510,7 +2561,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -2518,7 +2572,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -2526,7 +2583,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -2559,7 +2619,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -2574,7 +2635,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "60000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -2589,7 +2651,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -2738,12 +2801,12 @@
       {
         "autocommit": [
           {
-            "sql": "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\", \"public\".\"coworker_api_key\".\"chatRoomId\", \"public\".\"coworker_api_key\".\"network\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["HgFvuGcByZM5hiwrb6tBVWs8hgcN2316it-QYA2evzA", "1", "0"],
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"archivedAt\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"archivedAt\", \"public\".\"coworker\".\"vendorId\", \"public\".\"coworker\".\"legacyUnrestricted\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" = $1 OFFSET $2",
             "values": [null, "0"],
             "after": []
           },
@@ -2763,12 +2826,12 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-owner", "1", "0"],
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"task\".\"id\", \"public\".\"task\".\"createdAt\", \"public\".\"task\".\"updatedAt\", \"public\".\"task\".\"archivedAt\", \"public\".\"task\".\"ownerId\", \"public\".\"task\".\"organizationId\", \"public\".\"task\".\"name\", \"public\".\"task\".\"description\", \"public\".\"task\".\"automaticTags\", \"public\".\"task\".\"previousAutomaticTags\", \"public\".\"task\".\"manualTags\", \"public\".\"task\".\"rejectedTags\", \"public\".\"task\".\"tagContentRevision\", \"public\".\"task\".\"tagClassificationState\", \"public\".\"task\".\"tagClassificationAttempts\", \"public\".\"task\".\"tagClassificationLease\", \"public\".\"task\".\"tagClassificationAvailableAt\", \"public\".\"task\".\"tagVocabularyVersion\", \"public\".\"task\".\"status\"::text, \"public\".\"task\".\"visibility\"::text, \"public\".\"task\".\"priority\"::text, \"public\".\"task\".\"assigneeId\", \"public\".\"task\".\"assigneeSokoBotId\", \"public\".\"task\".\"assigneeUserId\", \"public\".\"task\".\"creatorUserId\", \"public\".\"task\".\"creatorCoworkerId\", \"public\".\"task\".\"creatorSokoBotId\", \"public\".\"task\".\"workspaceId\", \"public\".\"task\".\"pendingVendorGrantId\", \"public\".\"task\".\"grantResumeStatus\"::text, \"public\".\"task\".\"projectId\", \"public\".\"task\".\"number\", \"public\".\"task\".\"scheduleId\", \"public\".\"task\".\"runAt\", \"public\".\"task\".\"dueOn\", \"public\".\"task\".\"parentTaskId\", \"public\".\"task\".\"position\" FROM \"public\".\"task\" WHERE (\"public\".\"task\".\"id\" = $1 AND \"public\".\"task\".\"workspaceId\" = $2 AND \"public\".\"task\".\"assigneeSokoBotId\" = $3 AND \"public\".\"task\".\"status\" <> CAST($4::text AS \"public\".\"TaskStatus\") AND \"public\".\"task\".\"archivedAt\" IS NULL AND (\"public\".\"task\".\"visibility\" = CAST($5::text AS \"public\".\"TaskVisibility\") OR (\"public\".\"task\".\"visibility\" = CAST($6::text AS \"public\".\"TaskVisibility\") AND \"public\".\"task\".\"ownerId\" = $7))) LIMIT $8 OFFSET $9",
+            "sql": "SELECT \"public\".\"task\".\"id\", \"public\".\"task\".\"createdAt\", \"public\".\"task\".\"updatedAt\", \"public\".\"task\".\"archivedAt\", \"public\".\"task\".\"ownerId\", \"public\".\"task\".\"organizationId\", \"public\".\"task\".\"name\", \"public\".\"task\".\"description\", \"public\".\"task\".\"automaticTags\", \"public\".\"task\".\"previousAutomaticTags\", \"public\".\"task\".\"manualTags\", \"public\".\"task\".\"rejectedTags\", \"public\".\"task\".\"tagContentRevision\", \"public\".\"task\".\"tagClassificationState\", \"public\".\"task\".\"tagClassificationAttempts\", \"public\".\"task\".\"tagClassificationLease\", \"public\".\"task\".\"tagClassificationAvailableAt\", \"public\".\"task\".\"tagVocabularyVersion\", \"public\".\"task\".\"status\"::text, \"public\".\"task\".\"visibility\"::text, \"public\".\"task\".\"priority\"::text, \"public\".\"task\".\"assigneeId\", \"public\".\"task\".\"assigneeSokoBotId\", \"public\".\"task\".\"assigneeUserId\", \"public\".\"task\".\"creatorUserId\", \"public\".\"task\".\"creatorCoworkerId\", \"public\".\"task\".\"creatorSokoBotId\", \"public\".\"task\".\"workspaceId\", \"public\".\"task\".\"pendingVendorGrantId\", \"public\".\"task\".\"grantResumeStatus\"::text, \"public\".\"task\".\"maxCents\", \"public\".\"task\".\"autoApproveSpendWithinCap\", \"public\".\"task\".\"ownerLastViewedAt\", \"public\".\"task\".\"projectId\", \"public\".\"task\".\"number\", \"public\".\"task\".\"scheduleId\", \"public\".\"task\".\"runAt\", \"public\".\"task\".\"dueOn\", \"public\".\"task\".\"parentTaskId\", \"public\".\"task\".\"position\" FROM \"public\".\"task\" WHERE (\"public\".\"task\".\"id\" = $1 AND \"public\".\"task\".\"workspaceId\" = $2 AND \"public\".\"task\".\"assigneeSokoBotId\" = $3 AND \"public\".\"task\".\"status\" <> CAST($4::text AS \"public\".\"TaskStatus\") AND \"public\".\"task\".\"archivedAt\" IS NULL AND (\"public\".\"task\".\"visibility\" = CAST($5::text AS \"public\".\"TaskVisibility\") OR (\"public\".\"task\".\"visibility\" = CAST($6::text AS \"public\".\"TaskVisibility\") AND \"public\".\"task\".\"ownerId\" = $7))) LIMIT $8 OFFSET $9",
             "values": [
               "hire-bot-task",
               "<id 3>",
@@ -2831,13 +2894,13 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"AgentFixedPricing\".\"id\", \"public\".\"AgentFixedPricing\".\"createdAt\", \"public\".\"AgentFixedPricing\".\"updatedAt\" FROM \"public\".\"AgentFixedPricing\" WHERE \"public\".\"AgentFixedPricing\".\"id\" IN ($1) OFFSET $2",
-            "values": ["hire-fixed-mainnet", "0"],
+            "sql": "SELECT \"public\".\"AgentPaymentSourceAmount\".\"id\", \"public\".\"AgentPaymentSourceAmount\".\"createdAt\", \"public\".\"AgentPaymentSourceAmount\".\"updatedAt\", \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\", \"public\".\"AgentPaymentSourceAmount\".\"unit\", \"public\".\"AgentPaymentSourceAmount\".\"amount\", \"public\".\"AgentPaymentSourceAmount\".\"decimals\" FROM \"public\".\"AgentPaymentSourceAmount\" WHERE \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\" IN (NULL) OFFSET $1",
+            "values": ["0"],
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"AgentPaymentSourceAmount\".\"id\", \"public\".\"AgentPaymentSourceAmount\".\"createdAt\", \"public\".\"AgentPaymentSourceAmount\".\"updatedAt\", \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\", \"public\".\"AgentPaymentSourceAmount\".\"unit\", \"public\".\"AgentPaymentSourceAmount\".\"amount\", \"public\".\"AgentPaymentSourceAmount\".\"decimals\" FROM \"public\".\"AgentPaymentSourceAmount\" WHERE \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\" IN (NULL) OFFSET $1",
-            "values": ["0"],
+            "sql": "SELECT \"public\".\"AgentFixedPricing\".\"id\", \"public\".\"AgentFixedPricing\".\"createdAt\", \"public\".\"AgentFixedPricing\".\"updatedAt\" FROM \"public\".\"AgentFixedPricing\" WHERE \"public\".\"AgentFixedPricing\".\"id\" IN ($1) OFFSET $2",
+            "values": ["hire-fixed-mainnet", "0"],
             "after": []
           },
           {
@@ -2899,13 +2962,16 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 4>",
               "2026-11-29 00:00:00",
               "2026-11-29 00:00:00",
               "-30000000000",
               "hire-owner",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -3004,7 +3070,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<id 3>", "0"]
           },
           {
@@ -3012,7 +3078,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": ["<id 4>", "0"]
           },
           {
@@ -3456,7 +3522,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 14>",
@@ -3464,7 +3533,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 4>",
@@ -3472,7 +3544,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -3480,7 +3555,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -3488,7 +3566,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -3496,7 +3577,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -3536,7 +3620,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -3551,7 +3636,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "90000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -3566,7 +3652,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -3831,13 +3918,16 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 2>",
               "2026-11-29 00:00:00",
               "2026-11-29 00:00:00",
               "-30000000000",
               "hire-owner",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -3931,7 +4021,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<id 4>", "0"]
           },
           {
@@ -3939,7 +4029,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": ["<id 2>", "0"]
           },
           {
@@ -4459,7 +4549,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 14>",
@@ -4467,7 +4560,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 16>",
@@ -4475,7 +4571,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 2>",
@@ -4483,7 +4582,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -4491,7 +4593,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -4499,7 +4604,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -4507,7 +4615,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -4554,7 +4665,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -4569,7 +4681,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -4584,7 +4697,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -4725,7 +4839,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-short", "1", "0"],
             "after": []
           },
@@ -5276,7 +5390,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 10>",
@@ -5284,7 +5401,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -5292,7 +5412,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 15>",
@@ -5300,7 +5423,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -5308,7 +5434,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -5316,7 +5445,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -5324,7 +5456,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -5371,7 +5506,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -5386,7 +5522,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -5401,7 +5538,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -5547,7 +5685,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-org", "1", "0"],
             "after": []
           },
@@ -6147,7 +6285,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 10>",
@@ -6155,7 +6296,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -6163,7 +6307,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 15>",
@@ -6171,7 +6318,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -6179,7 +6329,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -6187,7 +6340,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -6195,7 +6351,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -6242,7 +6401,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -6257,7 +6417,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -6272,7 +6433,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -6418,7 +6580,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-org", "1", "0"],
             "after": []
           },
@@ -6885,7 +7047,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 9>",
@@ -6893,7 +7058,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 11>",
@@ -6901,7 +7069,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 14>",
@@ -6909,7 +7080,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -6917,7 +7091,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -6925,7 +7102,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -6933,7 +7113,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -6980,7 +7163,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -6995,7 +7179,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -7010,7 +7195,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -7166,7 +7352,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-org", "1", "0"],
             "after": []
           },
@@ -7728,7 +7914,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 7>",
@@ -7736,7 +7925,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 9>",
@@ -7744,7 +7936,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -7752,7 +7947,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -7760,7 +7958,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -7768,7 +7969,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -7776,7 +7980,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -7823,7 +8030,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -7838,7 +8046,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -7853,7 +8062,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -8005,7 +8215,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-owner", "1", "0"],
             "after": []
           },
@@ -8530,7 +8740,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 7>",
@@ -8538,7 +8751,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 9>",
@@ -8546,7 +8762,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -8554,7 +8773,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -8562,7 +8784,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -8570,7 +8795,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -8578,7 +8806,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -8625,7 +8856,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -8640,7 +8872,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -8655,7 +8888,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -8813,7 +9047,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-owner", "1", "0"],
             "after": []
           },
@@ -9338,7 +9572,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 7>",
@@ -9346,7 +9583,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 9>",
@@ -9354,7 +9594,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -9362,7 +9605,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -9370,7 +9616,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -9378,7 +9627,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -9386,7 +9638,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -9433,7 +9688,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -9448,7 +9704,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -9463,7 +9720,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -9626,7 +9884,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-owner", "1", "0"],
             "after": []
           },
@@ -10151,7 +10409,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 7>",
@@ -10159,7 +10420,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 9>",
@@ -10167,7 +10431,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -10175,7 +10442,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-deleted",
@@ -10183,7 +10453,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-deleted",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -10191,7 +10464,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -10199,7 +10475,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -10246,7 +10525,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -10261,7 +10541,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -10276,7 +10557,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -10434,7 +10716,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-deleted", "1", "0"],
             "after": []
           },
@@ -10513,13 +10795,13 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"AgentFixedPricing\".\"id\", \"public\".\"AgentFixedPricing\".\"createdAt\", \"public\".\"AgentFixedPricing\".\"updatedAt\" FROM \"public\".\"AgentFixedPricing\" WHERE \"public\".\"AgentFixedPricing\".\"id\" IN ($1) OFFSET $2",
-            "values": ["hire-fixed-mainnet", "0"],
+            "sql": "SELECT \"public\".\"AgentPaymentSourceAmount\".\"id\", \"public\".\"AgentPaymentSourceAmount\".\"createdAt\", \"public\".\"AgentPaymentSourceAmount\".\"updatedAt\", \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\", \"public\".\"AgentPaymentSourceAmount\".\"unit\", \"public\".\"AgentPaymentSourceAmount\".\"amount\", \"public\".\"AgentPaymentSourceAmount\".\"decimals\" FROM \"public\".\"AgentPaymentSourceAmount\" WHERE \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\" IN (NULL) OFFSET $1",
+            "values": ["0"],
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"AgentPaymentSourceAmount\".\"id\", \"public\".\"AgentPaymentSourceAmount\".\"createdAt\", \"public\".\"AgentPaymentSourceAmount\".\"updatedAt\", \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\", \"public\".\"AgentPaymentSourceAmount\".\"unit\", \"public\".\"AgentPaymentSourceAmount\".\"amount\", \"public\".\"AgentPaymentSourceAmount\".\"decimals\" FROM \"public\".\"AgentPaymentSourceAmount\" WHERE \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\" IN (NULL) OFFSET $1",
-            "values": ["0"],
+            "sql": "SELECT \"public\".\"AgentFixedPricing\".\"id\", \"public\".\"AgentFixedPricing\".\"createdAt\", \"public\".\"AgentFixedPricing\".\"updatedAt\" FROM \"public\".\"AgentFixedPricing\" WHERE \"public\".\"AgentFixedPricing\".\"id\" IN ($1) OFFSET $2",
+            "values": ["hire-fixed-mainnet", "0"],
             "after": []
           },
           {
@@ -11009,7 +11291,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 10>",
@@ -11017,7 +11302,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -11025,7 +11313,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 15>",
@@ -11033,7 +11324,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -11041,7 +11335,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -11049,7 +11346,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -11096,7 +11396,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -11111,7 +11412,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -11983,7 +12285,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -11998,7 +12301,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -12546,7 +12850,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 7>",
@@ -12554,7 +12861,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 9>",
@@ -12562,7 +12872,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -12570,7 +12883,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -12578,7 +12894,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -12586,7 +12905,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -12633,7 +12955,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -12648,7 +12971,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -12786,7 +13110,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-owner", "1", "0"],
             "after": []
           }
@@ -13224,7 +13548,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 7>",
@@ -13232,7 +13559,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 9>",
@@ -13240,7 +13570,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -13248,7 +13581,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -13256,7 +13592,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -13264,7 +13603,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -13311,7 +13653,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -13326,7 +13669,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -13872,7 +14216,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 7>",
@@ -13880,7 +14227,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 9>",
@@ -13888,7 +14238,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -13896,7 +14249,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -13904,7 +14260,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -13912,7 +14271,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -13959,7 +14321,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -13974,7 +14337,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -14112,7 +14476,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["hire-owner", "1", "0"],
             "after": []
           }
@@ -14550,7 +14914,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 7>",
@@ -14558,7 +14925,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 9>",
@@ -14566,7 +14936,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "<id 12>",
@@ -14574,7 +14947,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "-30000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-owner",
@@ -14582,7 +14958,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "500000000000",
             "userId": "hire-owner",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           },
           {
             "id": "hire-grant-hire-short",
@@ -14590,7 +14969,10 @@
             "updatedAt": "2026-11-29T00:00:00.000Z",
             "amount": "10000000000",
             "userId": "hire-short",
-            "organizationId": null
+            "organizationId": null,
+            "coworkerId": null,
+            "workspaceId": null,
+            "taskId": null
           }
         ],
         "consumptions": [
@@ -14637,7 +15019,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -14652,7 +15035,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [

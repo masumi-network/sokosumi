@@ -7,11 +7,6 @@ public enum ChannelLifecycleAction: Sendable {
 }
 
 public extension ChannelEditPermissions {
-  /// Web `rooms-client.tsx`: archiving shares the owner/admin settings gate.
-  var canArchive: Bool {
-    canManageSettings
-  }
-
   /// Web `rooms-client.tsx` / `chat-room-sidebar-row.tsx`: guests and matched channels may always leave;
   /// a host-org channel keeps its last host member so the roster cannot empty before an archive.
   static func canLeave(_ room: Components.Schemas.ChatRoom) -> Bool {

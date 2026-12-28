@@ -4,6 +4,8 @@ import {
   ga4LandingHostArguments,
   ga4LandingPageArguments,
   ga4LandingPlan,
+  ga4OutcomeCountries,
+  ga4OutcomeCountryArguments,
   normalizeGa4LandingPages,
 } from "./native-ga4-landing";
 import type { NativeStatisticsQuery } from "./native-statistics";
@@ -321,4 +323,65 @@ it("reads views and engagement of the same Organic Search landing sessions, and 
   expect(
     normalizeGa4LandingPages(query, { ...input, metadata: {} }).timeZone,
   ).toBeUndefined();
+});
+
+describe("organic market evidence", () => {
+  const events = ["purchase"];
+  const totals = {
+    timeZone: "Europe/Berlin",
+    rows: [{ pageUrl: query.pageUrls[0]!, event: "purchase", count: 7 }],
+  };
+  const split = {
+    dimensionHeaders: [
+      { name: "landingPagePlusQueryString" },
+      { name: "eventName" },
+      { name: "countryId" },
+    ],
+    metricHeaders: [{ name: "eventCount" }],
+    metadata: { timeZone: "Europe/Berlin" },
+    rowCount: 2,
+    rows: [
+      ["DE", "5"],
+      ["ES", "2"],
+    ].map(([value, count]) => ({
+      dimensionValues: [{ value: "/" }, { value: "purchase" }, { value }],
+      metricValues: [{ value: count }],
+    })),
+  };
+  it("only keeps repeated completions with the same page, calendar and total", () => {
+    expect(ga4OutcomeCountryArguments(query, events)).toMatchObject({
+      dimensions: split.dimensionHeaders,
+      metrics: split.metricHeaders,
+    });
+    expect(ga4OutcomeCountries(query, split, events, totals)).toEqual([
+      { ...totals.rows[0], countries: [{ countryCode: "DE", count: 5 }] },
+    ]);
+    expect(
+      ga4OutcomeCountries(
+        query,
+        { ...split, metadata: { timeZone: "UTC" } },
+        events,
+        totals,
+      ),
+    ).toEqual(totals.rows);
+    expect(
+      ga4OutcomeCountries(
+        query,
+        { ...split, rowCount: 1, rows: split.rows.slice(0, 1) },
+        events,
+        totals,
+      ),
+    ).toEqual(totals.rows);
+  });
+  it("rejects incomplete, privacy-thresholded or duplicate breakdowns", () => {
+    for (const patch of [
+      { rowCount: 3 },
+      { metadata: { ...split.metadata, subjectToThresholding: true } },
+      { rows: [split.rows[0], split.rows[0]] },
+    ]) {
+      expect(() =>
+        ga4OutcomeCountries(query, { ...split, ...patch }, events, totals),
+      ).toThrow();
+    }
+  });
 });

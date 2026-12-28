@@ -50,10 +50,10 @@ export async function proxyCoreFileContent(
     }
 
     if (!upstream.ok || !upstream.body) {
-      // 503 passes through as itself: the file is not gone, the store is
-      // temporarily unreadable, and a caller should retry. Everything else
+      // 503 passes through as itself, and 429 as 503: the file is not gone,
+      // it is temporarily unreadable, and a caller should retry. Everything else
       // collapses to 404 rather than describing Core's internals.
-      if (upstream.status === 503) {
+      if (upstream.status === 503 || upstream.status === 429) {
         return NextResponse.json(
           { error: "Unavailable" },
           { status: 503, headers: { "Retry-After": "30" } },

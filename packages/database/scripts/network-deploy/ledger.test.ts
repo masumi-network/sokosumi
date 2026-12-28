@@ -36,20 +36,35 @@ describe("migration ledger prefix", () => {
       ).state,
     ).toBe("L-CURRENT");
   });
-  it("refuses foreign, out-of-order, duplicate, missing and ahead migrations", () => {
+  it("refuses foreign, out-of-order, duplicate and missing migrations", () => {
     for (const rows of [
       [{ ...finished(0), name: "BASELINE" }],
       [finished(1), finished(0)],
       [finished(0), { ...finished(0), id: "another" }],
       [finished(0), finished(2)],
-      [
-        finished(0),
-        finished(1),
-        finished(2),
-        { ...finished(2), id: "extra", name: "new" },
-      ],
+      [finished(0), finished(1), { ...finished(2), name: "a-newer" }],
     ])
       expect(classifyLedger(rows, history).state).toBe("L-MISMATCH");
+  });
+  it("reports newer migrations after the complete history as ahead", () => {
+    const complete = history.map((_, i) => finished(i));
+    const newer = (name: string) => ({ ...finished(2), id: name, name });
+    expect(
+      classifyLedger([...complete, newer("x"), newer("y")], history),
+    ).toMatchObject({ state: "L-AHEAD", prefixMatches: false, applied: 5 });
+    for (const rows of [
+      // A name that sorts inside the history, or newer names out of order.
+      [...complete, newer("second2")],
+      [...complete, newer("y"), newer("x")],
+      [...complete, newer("x"), { ...newer("x"), id: "again" }],
+      // Newer migrations do not hide a gap in the history.
+      [finished(0), finished(1), newer("x")],
+    ])
+      expect(classifyLedger(rows, history).state).toBe("L-MISMATCH");
+    expect(
+      classifyLedger([...complete, { ...newer("x"), finished: null }], history)
+        .state,
+    ).toBe("L-UNFINISHED");
   });
   it("compares the full checksum of a finished migration", () => {
     expect(

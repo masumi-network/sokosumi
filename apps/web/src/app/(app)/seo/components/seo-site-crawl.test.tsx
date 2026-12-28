@@ -219,9 +219,12 @@ describe("crawl of the next pages", () => {
     within(fold).getByText(`${SITE}/shop`);
     within(fold).getByText("Picked for: broken links · 2 issues");
     within(fold).getByText("The page answered 500.");
-    // A test has no level: only the ranked finding shows one.
-    expect(within(fold).getAllByText("High impact")).toHaveLength(1);
-    expect(within(fold).queryByText("Low impact")).toBeNull();
+    // A test has no level: only the ranked finding shows one in the deep audit section.
+    const deepAudit = within(fold)
+      .getByRole("heading", { name: next.audited })
+      .closest("section")!;
+    expect(within(deepAudit).getAllByText("High severity")).toHaveLength(1);
+    expect(within(deepAudit).queryByText("Low severity")).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: next.button }));
     await userEvent.click(screen.getByRole("button", { name: next.confirm }));
@@ -266,8 +269,8 @@ describe("agent instructions for a crawl check", () => {
         `${copy.checks.brokenLinks}: 3`,
         copy.copy.fix.brokenLinks,
         `- ${SITE}/old (Status 404, Linking pages: 2)\n  ${copy.from}: https://EXAMPLE.com:443/, ${SITE}/blog`,
-        "The crawl lists 1 of 3.",
-        "Links not judged: 4",
+        "This report lists 1 of 3 affected items.",
+        "Links the crawl could not evaluate: 4",
       ].join("\n\n"),
     );
   });
@@ -278,7 +281,7 @@ describe("agent instructions for a crawl check", () => {
     const row = view.rows.find((r) => r.check === "brokenLinks");
     if (row?.state !== "found") throw new Error("expected broken links");
     expect(seoCrawlInstructions(row, "page cap", t).split("\n\n").at(-1)).toBe(
-      "Stopped at the page limit. Pages that the crawl did not read can have this problem too.",
+      "Stopped at the page limit. Other pages may have the same issue if the crawl didn’t reach them.",
     );
   });
 

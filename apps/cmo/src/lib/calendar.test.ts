@@ -37,10 +37,10 @@ describe("a written post on a network that is not connected", () => {
     expect(waitsForNetwork(post, ["x", "linkedin"])).toBeNull();
   });
 
-  it("never says so for a scheduled post or a piece that is not a social post", () => {
+  it("requires reconnection after scheduling, and ignores non-social pieces", () => {
     expect(
       waitsForNetwork({ status: "scheduled", channel: "linkedin" }, []),
-    ).toBeNull();
+    ).toBe("linkedin");
     expect(
       waitsForNetwork({ status: "draft", channel: "newsletter" }, []),
     ).toBeNull();

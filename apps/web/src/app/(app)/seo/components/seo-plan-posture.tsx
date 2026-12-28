@@ -13,7 +13,6 @@ import {
   HelpCircle,
   Link2,
   type LucideIcon,
-  MessageSquare,
   Minus,
   Pause,
   Target,
@@ -21,14 +20,14 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { SeoOtherDestinations } from "./seo-action-counts";
+import { SeoAgentButton, SeoAgentIcon } from "./seo-agent-button";
 import type {
   SeoPlanLeverKey,
   SeoPlanLeverSummary,
   SeoPlanMessageStep,
   SeoPlanPriority,
-  SeoPlanStepDiffStatus,
 } from "./seo-plan-message-model";
 import { SeoTooltip, seoPageName } from "./seo-shared";
 
@@ -93,8 +92,8 @@ export function SeoPlanPosture({
   siteUrl,
   openLever: controlledOpenLever,
   onOpenLeverChange,
-  moreActionsByLever,
-  stepComparison,
+  destinations = {},
+  actionsByLever,
   onOpenCategoryActions,
   onInspectAction,
   onInspectStep,
@@ -106,10 +105,9 @@ export function SeoPlanPosture({
   /** Optional controlled open lever (e.g. opened from a linked Key signal card). */
   openLever?: string | null;
   onOpenLeverChange?: (lever: string | null) => void;
-  /** Count of additional open actions outside First wave for each strategic focus category. */
-  moreActionsByLever?: Partial<Record<SeoPlanLeverKey, number>>;
-  /** Optional comparison status ("new" | "carried") per step index against the previous audit. */
-  stepComparison?: ReadonlyMap<number, SeoPlanStepDiffStatus> | null;
+  /** Visible queue rows in the destination, including plan steps. */
+  destinations?: SeoOtherDestinations;
+  actionsByLever?: Partial<Record<SeoPlanLeverKey, number>>;
   /** Opens the Actions tab pre-filtered to this strategic focus category. */
   onOpenCategoryActions?: (lever: SeoPlanLeverKey) => void;
   onInspectAction?: (action: ProjectSeoAction, trigger: HTMLElement) => void;
@@ -174,9 +172,11 @@ export function SeoPlanPosture({
           const LeverIcon = Object.hasOwn(LEVER_ICON, row.lever)
             ? LEVER_ICON[row.lever]
             : Target;
-          const moreInCategory = moreActionsByLever?.[row.lever] ?? 0;
+          const other = !actionsByLever?.[row.lever]
+            ? destinations[row.lever]
+            : undefined;
           const canOpenCategory = Boolean(
-            onOpenCategoryActions && (moreInCategory > 0 || row.stepCount > 0),
+            onOpenCategoryActions && (actionsByLever?.[row.lever] || other),
           );
           const canAsk = Boolean(onAskQuestion || onAskLever);
           const hasPanel = row.steps.length > 0 || canAsk || canOpenCategory;
@@ -284,7 +284,7 @@ export function SeoPlanPosture({
                   <span className="text-foreground truncate">{leverName}</span>
                 </span>
                 {!active || showFocusNowPill ? (
-                  <SeoTooltip content={statusTooltip}>
+                  <SeoTooltip content={statusTooltip} nested={hasPanel}>
                     <span
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
@@ -352,7 +352,7 @@ export function SeoPlanPosture({
                   onClick={() => setOpenLever(isOpen ? null : row.lever)}
                   className={cn(
                     rowGridClass,
-                    "hover:bg-senary focus-visible:ring-ring transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                    "hover:bg-accent focus-visible:ring-ring transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
                   )}
                 >
                   {rowContent}
@@ -365,7 +365,7 @@ export function SeoPlanPosture({
                   id={panelId}
                   tabIndex={-1}
                   data-testid={`seo-plan-lever-detail-${row.lever}`}
-                  className="space-y-4 ps-6 pb-4 outline-none"
+                  className="focus-visible:outline-ring space-y-4 rounded-sm ps-6 pb-4 outline-none focus-visible:outline-2"
                 >
                   {row.steps.length > 0 ? (
                     <ol className="space-y-2">
@@ -387,7 +387,6 @@ export function SeoPlanPosture({
                             ? PRIORITY_STYLE[step.priority]
                             : null;
                         const PriorityIcon = priorityMeta?.icon;
-                        const diffStatus = stepComparison?.get(step.index);
                         const cardBody = (
                           <>
                             <span className="flex flex-wrap items-start justify-between gap-2.5">
@@ -398,31 +397,6 @@ export function SeoPlanPosture({
                                 {step.action}
                               </span>
                               <span className="flex shrink-0 items-center gap-2">
-                                {diffStatus ? (
-                                  <SeoTooltip
-                                    content={ui(
-                                      diffStatus === "new"
-                                        ? "tooltips.stepNew"
-                                        : "tooltips.stepCarriedOver",
-                                    )}
-                                  >
-                                    <span
-                                      data-testid={`seo-plan-step-diff-${diffStatus}`}
-                                      className={cn(
-                                        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
-                                        diffStatus === "new"
-                                          ? "bg-quinary text-foreground dark:bg-quaternary"
-                                          : "bg-background border-border text-muted-foreground border",
-                                      )}
-                                    >
-                                      {ui(
-                                        diffStatus === "new"
-                                          ? "planMessage.posture.stepStatusNew"
-                                          : "planMessage.posture.stepStatusCarried",
-                                      )}
-                                    </span>
-                                  </SeoTooltip>
-                                ) : null}
                                 {step.priority &&
                                 priorityMeta &&
                                 PriorityIcon ? (
@@ -430,6 +404,7 @@ export function SeoPlanPosture({
                                     content={ui(
                                       `planMessage.priorityHint.${step.priority}`,
                                     )}
+                                    nested={canInspect}
                                   >
                                     <span
                                       className={cn(
@@ -520,20 +495,14 @@ export function SeoPlanPosture({
                                 onClick={() => onAskQuestion(question)}
                                 className="bg-background border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring press inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border px-3 py-1 text-left text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-10"
                               >
-                                <MessageSquare
-                                  aria-hidden
-                                  className="size-3.5 shrink-0"
-                                />
+                                <SeoAgentIcon />
                                 <span className="min-w-0 break-words">
                                   {question}
                                 </span>
                               </button>
                             ))
                           ) : onAskLever ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
+                            <SeoAgentButton
                               onClick={() => onAskLever(row)}
                               aria-label={
                                 row.status === "in_plan"
@@ -548,7 +517,6 @@ export function SeoPlanPosture({
                                     })
                               }
                             >
-                              <MessageSquare aria-hidden className="size-3.5" />
                               {row.status === "in_plan"
                                 ? ui("planMessage.posture.askAbout", {
                                     lever: leverName,
@@ -556,7 +524,7 @@ export function SeoPlanPosture({
                                 : ui("planMessage.posture.askHold", {
                                     lever: leverName,
                                   })}
-                            </Button>
+                            </SeoAgentButton>
                           ) : null}
                         </div>
                       ) : null}
@@ -568,9 +536,16 @@ export function SeoPlanPosture({
                             className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area inline-flex items-center gap-1.5 rounded-sm text-xs font-medium underline-offset-4 transition-colors outline-none hover:underline focus-visible:ring-2 max-sm:min-h-10"
                           >
                             <span>
-                              {ui("planMessage.posture.openCategory", {
-                                lever: leverName,
-                              })}
+                              {other
+                                ? ui(
+                                    other.kind === "promotion"
+                                      ? "actions.focusFilter.openPromotion"
+                                      : "actions.dismissed.title",
+                                    { count: other.count },
+                                  )
+                                : ui("planMessage.posture.openCategory", {
+                                    lever: leverName,
+                                  })}
                             </span>
                             <ArrowRight
                               aria-hidden

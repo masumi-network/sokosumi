@@ -1,6 +1,6 @@
 import { Check, type LucideIcon, Minus, TriangleAlert, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import type {
   SeoDeviceVerdict,
@@ -30,30 +30,35 @@ const MARKS: Record<SeoVitalStatus, { icon: LucideIcon; disc: string }> = {
 export function SeoSpeedMark({
   status,
   children,
+  announceStatus = true,
 }: {
   status: SeoVitalStatus;
   children?: ReactNode;
+  /** Prepends the English status name for a screen reader; turn off when localized children already state it. */
+  announceStatus?: boolean;
 }) {
-  const t = useSeoResultTranslations("App.Seo.pageSpeed");
+  const t = useTranslations("App.Seo.pageSpeed");
   const { icon: Icon, disc } = MARKS[status];
   return (
     <span className="inline-flex items-start gap-1.5">
       {/* One line box tall and sized in em: the disc centres on the first line and scales with the text beside it. */}
-      <span className="flex h-lh shrink-0 items-center">
+      <span aria-hidden className="flex h-lh shrink-0 items-center">
         <span
           className={cn(
             "flex size-[1.15em] items-center justify-center rounded-full",
             disc,
           )}
         >
-          <Icon className="size-[0.8em]" />
+          <Icon aria-hidden className="size-[0.8em]" />
         </span>
       </span>
       {/* The icon shows the severity; a screen reader gets it as text before the verdict. */}
       <span className="min-w-0">
         {children ? (
           <>
-            <span className="sr-only">{t(`status.${status}`)}: </span>
+            {announceStatus ? (
+              <span className="sr-only">{t(`status.${status}`)}: </span>
+            ) : null}
             <span>{children}</span>
           </>
         ) : (
@@ -67,7 +72,7 @@ export function SeoSpeedMark({
 /** A verdict in words; one over a limit names the Core Web Vitals that are over it. A pass is one word: the
  * measured value beside it says how fast. */
 export function seoSpeedVerdictText(
-  t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
+  t: ReturnType<typeof useTranslations<"App.Seo">>,
   {
     verdict,
     over,

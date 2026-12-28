@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { createAgentJobForUser } from "@/helpers/job";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
@@ -11,13 +11,7 @@ import { requireWorkspaceContext } from "@/middleware/workspace";
 import { createJobRequestSchema, jobSummarySchema } from "@/schemas/job.schema";
 import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 import { flattenJob } from "@/types/job";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmaeygqwa000e8i0s9s7wif8i",
-  }),
-});
+import { agentParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -27,7 +21,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Create a new job for an agent. Session users only; assigned coworkers use POST /tasks/{id}/jobs.",
     tags: ["Agents"],
     request: {
-      params,
+      params: agentParamsSchema,
       body: {
         content: {
           "application/json": {

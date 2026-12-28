@@ -51,7 +51,6 @@ interface TaskAssigneePickerProps {
   onSelect: (id: string) => void;
   isOptionDisabled?: (option: TaskAssigneePickerOption) => boolean;
   disabled?: boolean;
-  align?: "start" | "end";
   /** `pill` is the compact trigger in the New Task property row. */
   variant?: "field" | "pill";
 }
@@ -129,7 +128,6 @@ export function TaskAssigneePicker({
   onSelect,
   isOptionDisabled,
   disabled = false,
-  align = "start",
   variant = "field",
 }: TaskAssigneePickerProps) {
   const [open, setOpen] = useState(false);
@@ -234,7 +232,7 @@ export function TaskAssigneePicker({
       )}
       <PopoverContent
         id={listId}
-        align={align}
+        align="start"
         container={portalContainer}
         className="w-72 p-0"
         aria-label={labels.ariaLabel}

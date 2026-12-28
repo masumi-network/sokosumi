@@ -5,6 +5,7 @@ import { waitUntil } from "@vercel/functions";
 
 import { forbidden, notFound } from "@/helpers/error";
 import { cancelNotificationEmails } from "@/helpers/notification-email-dispatch";
+import { canReadMailboxNotifications } from "@/helpers/notification-feed";
 import { mapNotificationToItem } from "@/helpers/notification-item";
 import { publishClearedNotifications } from "@/helpers/notifications";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -83,6 +84,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     if (
       !notification ||
+      (notification.kind === NotificationKind.MAILBOX &&
+        !canReadMailboxNotifications(c.var.authContext)) ||
       (notification.network === "preprod" &&
         (notification.userId !== userContext.userId ||
           !(await hasPreprodAccess(c.var.authContext, c))))

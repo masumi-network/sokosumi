@@ -8,14 +8,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { vendorMemberSchema } from "@/schemas/vendor.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Vendor ID",
-    example: "01960001-0001-7001-8001-000000000001",
-  }),
-});
+import { vendorParamsSchema } from "../../params";
 
 const vendorMemberListSchema = z
   .array(vendorMemberSchema)
@@ -29,7 +22,7 @@ const route = createRoute({
     "List vendor members with user identity fields (vendor admin only).",
   tags: ["Vendors"],
   request: {
-    params,
+    params: vendorParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(vendorMemberListSchema, "List of vendor members", {

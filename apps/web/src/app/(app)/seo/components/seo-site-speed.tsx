@@ -2,7 +2,7 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ChevronDown } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
@@ -13,16 +13,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import { seoFoldCount } from "./seo-list-model";
+import { SeoPageListPopover } from "./seo-page-list-popover";
 import { SeoSpeedDetail } from "./seo-page-speed";
 import {
   SEO_STACKED_TABLE_CLASS,
-  SeoDate,
   SeoPageLink,
   SeoSection,
   SeoShowMore,
@@ -45,29 +42,63 @@ export function SeoSiteSpeed({
 }: {
   workspace: ProjectSeoWorkspace;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const locale = useLocale();
+  const t = useTranslations("App.Seo");
   const tooltips = useTranslations("App.Seo.tooltips");
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
   const id = useId();
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const speed = workspace.siteSpeed;
   if (!speed) return null;
   const header = {
-    lang: "en",
+    lang: locale,
     title: t("siteSpeed.title"),
     description: t("siteSpeed.description"),
     actions: (
       <span className="text-muted-foreground text-xs">
-        {t("pageSpeed.date")} <SeoDate report day value={speed.observedAt} />
+        {t("pageSpeed.date")} <SeoDate day value={speed.observedAt} />
       </span>
     ),
   };
+  // A newer audit names the pages it left out. An older one sends the count alone: the audited and crawled
+  // pages without a row are those pages only when they are as many.
+  const tested = new Set(speed.rows.map((row) => row.url));
+  const untested = [
+    ...new Set([
+      ...workspace.pages.map((page) => page.url),
+      ...(workspace.siteEvidence?.sampledPages ?? []),
+    ]),
+  ].filter((url) => !tested.has(url));
+  const leftOut = speed.notChecked?.pages?.length
+    ? speed.notChecked.pages
+    : untested.length === speed.notChecked?.count
+      ? untested
+      : undefined;
+  const unlisted = (speed.notChecked?.count ?? 0) - (leftOut?.length ?? 0);
   const notChecked = speed.notChecked?.count ? (
-    <p className="text-muted-foreground px-2 text-sm">
-      {t("siteSpeed.notChecked", {
+    <p className="text-muted-foreground px-2 pt-2 text-sm">
+      {t.rich("siteSpeed.notChecked", {
         count: speed.notChecked.count,
+        // "More" only reads right after a table of tested pages.
+        some: speed.rows.length ? "yes" : "no",
         reason: t(`siteSpeed.gap.${speed.notChecked.reason}`),
+        pages: (chunks) =>
+          leftOut ? (
+            <SeoPageListPopover
+              title={t("siteSpeed.notCheckedTitle")}
+              rows={leftOut.map((url) => ({ url }))}
+              more={
+                unlisted > 0
+                  ? t("siteSpeed.notCheckedMore", { count: unlisted })
+                  : undefined
+              }
+            >
+              {chunks}
+            </SeoPageListPopover>
+          ) : (
+            chunks
+          ),
       })}
     </p>
   ) : null;
@@ -179,7 +210,11 @@ export function SeoSiteSpeed({
                           <SeoTooltip content={tooltips("lcp")}>
                             <span className="text-muted-foreground ms-1.5 text-xs whitespace-nowrap tabular-nums">
                               {t("siteSpeed.lcpReadout", {
-                                value: seoSpeedValue("lcp", verdict.worstLcp),
+                                value: seoSpeedValue(
+                                  "lcp",
+                                  verdict.worstLcp,
+                                  locale,
+                                ),
                               })}
                             </span>
                           </SeoTooltip>
@@ -275,7 +310,6 @@ export function SeoSiteSpeed({
           </TableBody>
         </Table>
       </div>
-      {notChecked}
       {rows.length > fold && (
         <SeoShowMore
           more={t("siteSpeed.showMore", { count: rows.length - fold })}
@@ -283,6 +317,8 @@ export function SeoSiteSpeed({
           onToggle={() => setAll(!all)}
         />
       )}
+      {/* After the last row and its Show more: the pages without a test are what comes after the tested ones. */}
+      {notChecked}
     </SeoSection>
   );
 }

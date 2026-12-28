@@ -4,6 +4,7 @@ import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
 
 import { LIMITS } from "@/config/constants";
 import { calculateCentsFromMasumiAmountStrings } from "@/helpers/agent-cost";
+import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import { unprocessableEntity } from "@/helpers/error";
 import { requireMasumiPaymentWrites } from "@/helpers/mainnet-masumi-payment";
 import { isV2MasumiTaskPayment } from "@/helpers/masumi-task-payment";
@@ -30,6 +31,13 @@ interface SettleTaskEventChargeParams {
   >["masumiPayment"];
   scope: NetworkScope;
   tx: Prisma.TransactionClient;
+  attribution?: {
+    coworkerId?: string | null;
+    workspaceId?: string | null;
+    taskId?: string | null;
+  };
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
+  sokoBotId?: string;
 }
 
 interface SettleTaskEventChargeResult {
@@ -37,6 +45,8 @@ interface SettleTaskEventChargeResult {
   transactionId: string | null;
   /** When set, charge failed for balance and status was replaced. */
   eventStatus: TaskStatus | null;
+  /** Set when a bot's daily limit, not the balance, paused the Task. */
+  overDailyLimit?: true;
   chargedMasumiPayment: boolean;
 }
 
@@ -46,6 +56,9 @@ export async function settleTaskEventCharge({
   masumiPayment,
   scope,
   tx,
+  attribution,
+  coworkerSpendGuard,
+  sokoBotId,
 }: SettleTaskEventChargeParams): Promise<SettleTaskEventChargeResult> {
   if (masumiPayment) {
     tryUseLiveLogger()?.set({
@@ -111,12 +124,16 @@ export async function settleTaskEventCharge({
       currentStatus: task.status,
       scope,
       tx,
+      ...(attribution ? { attribution } : {}),
+      ...(coworkerSpendGuard ? { coworkerSpendGuard } : {}),
+      ...(sokoBotId ? { sokoBotId } : {}),
     });
     if (charge.eventStatus != null) {
       return {
         cents,
         transactionId: null,
         eventStatus: charge.eventStatus,
+        overDailyLimit: charge.overDailyLimit,
         chargedMasumiPayment: false,
       };
     }
@@ -143,12 +160,16 @@ export async function settleTaskEventCharge({
       currentStatus: task.status,
       scope,
       tx,
+      ...(attribution ? { attribution } : {}),
+      ...(coworkerSpendGuard ? { coworkerSpendGuard } : {}),
+      ...(sokoBotId ? { sokoBotId } : {}),
     });
     if (charge.eventStatus != null) {
       return {
         cents,
         transactionId: null,
         eventStatus: charge.eventStatus,
+        overDailyLimit: charge.overDailyLimit,
         chargedMasumiPayment: false,
       };
     }

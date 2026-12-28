@@ -7,6 +7,7 @@ import {
   findUnreadThreadReplyRows,
   markCoveredThreadReplyRowsRead,
 } from "@/helpers/chat-thread-reply-notifications";
+import { conflict } from "@/helpers/error";
 import {
   cancelNotificationEmails,
   EMAILED_NOTIFICATION_COLUMNS,
@@ -25,17 +26,8 @@ import { requireUserAuthContext } from "@/middleware/auth";
 import { chatRoomSchema } from "@/schemas/chat-room.schema";
 
 import { requireChatRoomUserAccess } from "../../helpers";
+import { roomParamsSchema } from "../../params";
 import { roomSidebarPayload } from "../../room-unread";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -45,13 +37,20 @@ const route = withOrganizationSlugHeaderParameter(
       "Mark an organization chat room as read for the current user. Advances room lastReadAt and clears CHAT notifications, except mention and direct-message notifications for replies in Threads the user Participates in that no Thread look covers yet. Does not clear per-thread look state — remaining unread thread replies still contribute to unreadCount.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
+      query: z.object({
+        ifRoomRevision: z
+          .string()
+          .optional()
+          .describe("Only mark read if the room still has this revision."),
+      }),
     },
     responses: {
       200: jsonSuccessResponse(chatRoomSchema, "Chat room marked read"),
       401: jsonErrorResponse("Unauthorized"),
       403: jsonErrorResponse("Forbidden"),
       404: jsonErrorResponse("Room not found"),
+      409: jsonErrorResponse("Room changed since the timeline was loaded"),
       500: jsonErrorResponse("Internal Server Error"),
     },
   }),
@@ -64,9 +63,26 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const readAt = new Date();
     let clearedRows: EmailedNotificationRow[] = [];
 
-    const room = await prisma.$transaction(async (tx) => {
-      const room = await requireChatRoomUserAccess(id, userContext.userId, tx);
+    const room = await requireChatRoomUserAccess(
+      id,
+      userContext.userId,
+      prisma,
+      {
+        verifiedOrganizationId: userContext.activeOrganizationMembership
+          ? userContext.organizationId
+          : null,
+      },
+    );
 
+    const { ifRoomRevision } = c.req.valid("query");
+    if (
+      ifRoomRevision !== undefined &&
+      ifRoomRevision !== room.updatedAt.toISOString()
+    ) {
+      throw conflict("Room changed since the timeline was loaded");
+    }
+
+    await prisma.$transaction(async (tx) => {
       await tx.chatRoomReadState.upsert({
         where: {
           roomId_userId: {
@@ -126,8 +142,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         select: EMAILED_NOTIFICATION_COLUMNS,
       });
       clearedRows = [...lookedRows, ...roomRows];
-
-      return room;
     });
 
     waitUntil(
@@ -172,6 +186,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       c,
       await roomSidebarPayload(room, userContext.userId, prisma, {
         unreadMentionCount: 0,
+        useLoadedRoomState: true,
+        markedUnreadOverride: false,
       }),
     );
   });

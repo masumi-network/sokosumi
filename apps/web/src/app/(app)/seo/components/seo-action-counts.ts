@@ -18,10 +18,12 @@ import {
   type SeoPlanMessageModel,
   seoActionLever,
   seoEvidenceLever,
+  seoIsContentRow,
   seoPlanMessage,
   seoPlanStepLever,
   seoStepLeverMap,
 } from "./seo-plan-message-model";
+import { partitionPromotionPlaces } from "./seo-promotion-places";
 import { type SeoReviewDismissals } from "./seo-review-dismissals";
 import {
   type SeoEvidenceAction,
@@ -33,8 +35,7 @@ type PlanReport = Parameters<typeof seoPlanMessage>[1];
 
 /**
  * Every source of the Fixes & actions queue, built once so the Actions tab badge, the Fixes & actions
- * sub-tab and the queue's All chip count the same rows. A focus lever narrows each source the way the
- * queue does; the counts on the tabs use the unfocused queue.
+ * sub-tab and the All filter count the same rows. Filter the rows after collecting them.
  */
 export function seoFixesQueue({
   data,
@@ -42,27 +43,25 @@ export function seoFixesQueue({
   result,
   dismissals,
   pageScoped,
-  focus = null,
+  message,
 }: {
   data: ProjectSeoWorkspace;
   report: PlanReport;
   result: Parameters<typeof seoWorklistEvidence>[3];
   dismissals: SeoReviewDismissals;
   pageScoped: boolean;
-  focus?: SeoPlanLeverKey | null;
+  /** The plan already built from the report, when the caller holds it. */
+  message?: SeoPlanMessageModel | null;
 }) {
   const overview = seoOverviewModel(data);
-  const planMessage = seoPlanMessage(data, report, overview.actionSeverity);
+  const planMessage =
+    message === undefined
+      ? seoPlanMessage(data, report, overview.actionSeverity)
+      : message;
   const canEdit = data.availableActions.canEdit;
   const stepLeverByActionKey = seoStepLeverMap(planMessage);
-  const onFocus = <T>(rows: T[], lever: (row: T) => SeoPlanLeverKey | null) =>
-    focus ? rows.filter((row) => lever(row) === focus) : rows;
-  const stepLever = (step: SeoPlanMessageModel["steps"][number]) =>
-    seoPlanStepLever(step.kind);
-  const planSteps = planMessage ? onFocus(planMessage.steps, stepLever) : [];
-  const planDismissed = planMessage
-    ? onFocus(planMessage.dismissedSteps, stepLever)
-    : [];
+  const planSteps = planMessage?.steps ?? [];
+  const planDismissed = planMessage?.dismissedSteps ?? [];
   const hasFirstWave =
     planSteps.length > 0 || (canEdit && planDismissed.length > 0);
   const planHoldsActions = Boolean(
@@ -71,28 +70,23 @@ export function seoFixesQueue({
         (canEdit && planMessage.dismissedSteps.length > 0)),
   );
   // Deduplicate actions already pinned inside First wave so each move lives in one place on the Actions tab.
-  const remainingActions = onFocus(
+  const remainingActions =
     planHoldsActions && planMessage
       ? overview.actions.filter(
           (action) => !planMessage.linkedActionKeys.has(seoActionKey(action)),
         )
-      : overview.actions,
-    (action) => seoActionLever(action, data.findings, stepLeverByActionKey),
-  );
+      : overview.actions;
   const searchResult = currentDiscoveryResult(data, pageScoped);
-  const evidence = onFocus(
-    seoWorklistEvidence(
-      data,
-      searchResult,
-      overview.actions,
-      result,
-      dismissals,
-      { includePlaces: false },
-    ),
-    seoEvidenceLever,
+  const evidence = seoWorklistEvidence(
+    data,
+    searchResult,
+    overview.actions,
+    result,
+    dismissals,
+    { includePlaces: false },
   );
   const health = seoHealthFindings(data, overview);
-  const leverOpen = (lever: SeoPlanLeverKey) => !focus || focus === lever;
+  const keywordIdeas = workspaceKeywordGroups(data);
   const queue = {
     overview,
     planMessage,
@@ -102,23 +96,55 @@ export function seoFixesQueue({
     planSteps: hasFirstWave ? planSteps : [],
     planDismissed: hasFirstWave ? planDismissed : [],
     remainingActions,
+    actionLevers: new Map(
+      remainingActions.map((action) => [
+        seoActionKey(action),
+        seoActionLever(action, data.findings, stepLeverByActionKey),
+      ]),
+    ),
     evidence,
-    unplanned: focus ? [] : health.unplanned,
-    earlier: focus ? [] : health.earlierShown,
-    contentPlans: leverOpen("content")
-      ? contentPlanningIdeas(workspaceKeywordGroups(data).ideas)
-      : [],
-    // Passed seasonal ideas stay listed with their passed label, so they count too.
-    seasonalIdeas: leverOpen("content") ? (data.seasonalIdeas ?? []) : [],
-    crawlItems: leverOpen("foundations") ? seoCrawlActionItems(data) : [],
-    researchItems: leverOpen("measurement")
-      ? seoResearchActionItems(data, searchResult?.discovery)
-      : [],
+    unplanned: health.unplanned,
+    earlier: health.earlierShown,
+    contentPlans: contentPlanningIdeas(
+      keywordIdeas.ideas,
+      keywordIdeas.planIdeas,
+    ),
+    seasonalIdeas: data.seasonalIdeas ?? [],
+    crawlItems: seoCrawlActionItems(data),
+    researchItems: seoResearchActionItems(data, searchResult?.discovery),
   };
   return { ...queue, count: seoFixesQueueCount(queue) };
 }
 
 export type SeoFixesQueue = ReturnType<typeof seoFixesQueue>;
+
+/**
+ * The open rows of the Fixes & actions queue per focus area: the number a focus area shows in the executive
+ * summary matches the number of rows shown when that topic is selected.
+ */
+export function seoActionsByLever(
+  model: Pick<SeoWorkspaceModel, "data" | "filters" | "reviewDismissals">,
+  message: SeoPlanMessageModel | null,
+  result: ReturnType<typeof useSeoResultTranslations>,
+): Record<SeoPlanLeverKey, number> {
+  const queue = seoFixesQueue({
+    data: model.data,
+    report: undefined,
+    result,
+    dismissals: model.reviewDismissals,
+    pageScoped: Boolean(model.filters.pageId || model.filters.scopeId),
+    message,
+  });
+  const count = (focus: SeoPlanLeverKey) =>
+    seoFixesQueueCount(seoQueueForCategory(queue, focus));
+  return {
+    foundations: count("foundations"),
+    content: count("content"),
+    internal_links: count("internal_links"),
+    authority: count("authority"),
+    measurement: count("measurement"),
+  };
+}
 
 /** The open rows of the queue: dismissed plan steps sit in their fold and do not count. */
 export function seoFixesQueueCount(
@@ -153,6 +179,7 @@ type QueueRows = Pick<
   | "planSteps"
   | "planDismissed"
   | "remainingActions"
+  | "actionLevers"
   | "evidence"
   | "unplanned"
   | "earlier"
@@ -191,28 +218,68 @@ export function seoFixesQueueUrlGroups(
   ];
 }
 
-/** A saved recommendation for the page's content (a related search, a page suggestion) is content work, not a page fix. */
-export function seoIsContentEvidence(item: SeoEvidenceAction) {
-  return seoEvidenceLever(item) === "content";
+/** Source and topic filters are alternatives. A content step belongs in both views but occurs only once under All. */
+export function seoQueueForCategory(
+  queue: QueueRows,
+  category: SeoUnifiedQueueCategory,
+): QueueRows {
+  if (category === "all") return queue;
+  const content = category === "content";
+  const matches = (lever: SeoPlanLeverKey | null) =>
+    category === "other" ? lever !== "content" : lever === category;
+  const plan = category === "plan";
+  const stepMatches = (step: QueueRows["planSteps"][number]) =>
+    plan || seoPlanStepLever(step) === category;
+  return {
+    ...queue,
+    planSteps: queue.planSteps.filter(stepMatches),
+    planDismissed: queue.planDismissed.filter(stepMatches),
+    remainingActions: queue.remainingActions.filter((action) =>
+      matches(queue.actionLevers.get(seoActionKey(action)) ?? null),
+    ),
+    evidence: queue.evidence.filter((item) => matches(seoEvidenceLever(item))),
+    unplanned: queue.unplanned.filter((item) =>
+      content
+        ? seoIsContentRow(item.rowId)
+        : category === "other" && !seoIsContentRow(item.rowId),
+    ),
+    earlier:
+      category === "earlier"
+        ? queue.earlier
+        : content
+          ? queue.earlier.filter((item) => seoIsContentRow(item.rowId))
+          : [],
+    contentPlans: content ? queue.contentPlans : [],
+    seasonalIdeas: content ? queue.seasonalIdeas : [],
+    crawlItems:
+      category === "site" || category === "foundations" ? queue.crawlItems : [],
+    researchItems:
+      category === "site"
+        ? queue.researchItems
+        : queue.researchItems.filter((item) =>
+            item.kind === "search_console_actions"
+              ? category === "foundations"
+              : category === "measurement",
+          ),
+  };
 }
 
-/** Each row lands in exactly one category, so the categories add up to All. Severity is sort order only. */
 export function seoQueueCategoryCounts(
   queue: QueueRows,
 ): Record<SeoUnifiedQueueCategory, number> {
-  const contentEvidence = queue.evidence.filter(seoIsContentEvidence).length;
+  const count = (category: SeoUnifiedQueueCategory) =>
+    seoFixesQueueCount(seoQueueForCategory(queue, category));
   return {
-    all: seoFixesQueueCount(queue),
-    plan: queue.planSteps.length,
-    content:
-      queue.contentPlans.length + queue.seasonalIdeas.length + contentEvidence,
-    site: queue.crawlItems.length + queue.researchItems.length,
-    earlier: queue.earlier.length,
-    other:
-      queue.remainingActions.length +
-      queue.evidence.length -
-      contentEvidence +
-      queue.unplanned.length,
+    all: count("all"),
+    plan: count("plan"),
+    content: count("content"),
+    site: count("site"),
+    earlier: count("earlier"),
+    other: count("other"),
+    foundations: count("foundations"),
+    internal_links: count("internal_links"),
+    authority: count("authority"),
+    measurement: count("measurement"),
   };
 }
 
@@ -229,6 +296,7 @@ export function seoFixesQueueOnPage(
     remainingActions: queue.remainingActions.filter((action) =>
       on([action.pageUrl]),
     ),
+    actionLevers: queue.actionLevers,
     evidence: queue.evidence.filter((item) => on(evidenceUrls(item))),
     unplanned: queue.unplanned.filter((finding) => on(findingUrls(finding))),
     earlier: queue.earlier.filter((finding) => on(findingUrls(finding))),
@@ -240,11 +308,7 @@ export function seoFixesQueueOnPage(
 }
 
 /** The queue of the selected plan report, for the tab badge and the Actions tab. */
-export function useSeoFixesQueue(
-  model: SeoWorkspaceModel,
-  report: PlanReport,
-  focus: SeoPlanLeverKey | null = null,
-) {
+export function useSeoFixesQueue(model: SeoWorkspaceModel, report: PlanReport) {
   const result = useSeoResultTranslations("App.Seo");
   const input = {
     data: model.data,
@@ -253,7 +317,34 @@ export function useSeoFixesQueue(
     dismissals: model.reviewDismissals,
     pageScoped: Boolean(model.filters.pageId || model.filters.scopeId),
   };
-  const queue = seoFixesQueue({ ...input, focus });
-  // The tabs count the whole queue: a focus lever narrows the list, not the count on the tab.
-  return { ...queue, total: focus ? seoFixesQueue(input).count : queue.count };
+  const queue = seoFixesQueue(input);
+  return { ...queue, total: queue.count };
 }
+
+/** Secondary destinations are separate from the open work counted on Fixes. */
+export function seoOtherDestinations(
+  model: SeoWorkspaceModel,
+  message: SeoPlanMessageModel | null,
+) {
+  const destinations: Partial<
+    Record<SeoPlanLeverKey, { kind: "dismissed" | "promotion"; count: number }>
+  > = {};
+  if (model.data.availableActions.canEdit) {
+    for (const step of message?.dismissedSteps ?? []) {
+      const area = seoPlanStepLever(step);
+      if (area)
+        destinations[area] = {
+          kind: "dismissed",
+          count: (destinations[area]?.count ?? 0) + 1,
+        };
+    }
+  }
+  const places = partitionPromotionPlaces(
+    model.data.strategy,
+    model.reviewDismissals,
+  ).active.length;
+  // Active opportunities take priority over work the user dismissed.
+  if (places) destinations.authority = { kind: "promotion", count: places };
+  return destinations;
+}
+export type SeoOtherDestinations = ReturnType<typeof seoOtherDestinations>;

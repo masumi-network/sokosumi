@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "@hono/zod-openapi";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
-import { badGateway } from "@/helpers/error";
+import { badGateway, unprocessableEntity } from "@/helpers/error";
 import type {
   Ga4TaskFilter,
   Ga4TaskReport,
@@ -49,103 +49,130 @@ function caseSensitivePage(expression: Ga4TaskFilter): Ga4TaskFilter {
   };
 }
 
-/**
- * Tool arguments in GA4's own names, as the production statistics read sends
- * them. The property is always Core's frozen one. Optional fields go only when
- * the worker sets them.
- */
-export function ga4TaskToolArguments(
-  report: Ga4TaskReport,
-  propertyId: string,
-): Record<string, unknown> {
-  const filter = report.dimensionFilter;
-  return {
-    property: propertyId,
-    dateRanges: report.dateRanges,
-    dimensions: report.dimensions,
-    metrics: report.metrics,
-    ...(filter && {
-      dimensionFilter:
-        "andGroup" in filter
-          ? {
-              andGroup: {
-                expressions: filter.andGroup.expressions.map(caseSensitivePage),
-              },
-            }
-          : caseSensitivePage(filter),
-    }),
-    ...(report.orderBys?.length && { orderBys: report.orderBys }),
-    limit: report.limit,
-    ...(report.offset && { offset: report.offset }),
-  };
-}
-
 /** A path, and any query after it, with no single trailing slash: `/a` and `/a/` name one audit page. */
 function pathKey(value: string) {
   const at = value.indexOf("?");
   const path = at === -1 ? value : value.slice(0, at);
   const query = at === -1 ? "" : value.slice(at);
-  return `${path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path}${query}`;
+  return `${path.length > 1 && path.endsWith("/") && !path.endsWith("//") ? path.slice(0, -1) : path}${query}`;
 }
 
-/** The paths a page filter may name: each page's path, and for the query-string field also path plus query. */
-function auditPaths(pageUrls: readonly string[], field: string) {
-  const paths = new Set<string>();
-  for (const url of pageUrls) {
-    if (!URL.canParse(url)) continue;
-    const { pathname, search } = new URL(url);
-    paths.add(pathKey(pathname));
-    if (field === "landingPagePlusQueryString" && search)
-      paths.add(pathKey(`${pathname}${search}`));
+function outsideAudit() {
+  return unprocessableEntity(
+    "Filter each Google Analytics page dimension on exact approved paths that identify a single audit hostname.",
+  );
+}
+
+/** Separate apex and www paths. Independent host and path lists would also allow unapproved pairs. */
+function scopedPageFilters({ filter }: Ga4TaskFilter, pages: URL[]): unknown[] {
+  if ("stringFilter" in filter && filter.stringFilter.matchType !== "EXACT")
+    throw outsideAudit();
+  const values =
+    "inListFilter" in filter
+      ? filter.inListFilter.values
+      : [filter.stringFilter.value];
+  const hostByPath = new Map<string, string | null>();
+  for (const { pathname, search, hostname } of pages) {
+    const query =
+      filter.fieldName === "landingPagePlusQueryString" ? search : "";
+    const key = pathKey(pathname + query);
+    const previous = hostByPath.get(key);
+    // The worker never receives a host dimension, so a shared path would be ambiguous.
+    hostByPath.set(
+      key,
+      previous === undefined || previous === hostname ? hostname : null,
+    );
   }
-  return paths;
+  const byHost = new Map<string, string[]>();
+  for (const value of values) {
+    const hostname = hostByPath.get(pathKey(value));
+    if (!hostname) throw outsideAudit();
+    const paths = byHost.get(hostname) ?? [];
+    paths.push(value);
+    byHost.set(hostname, paths);
+  }
+
+  const groups = Array.from(byHost, ([hostname, paths]) => ({
+    andGroup: {
+      expressions: [
+        "inListFilter" in filter
+          ? {
+              filter: {
+                ...filter,
+                inListFilter: { values: paths, caseSensitive: true },
+              },
+            }
+          : { filter },
+        {
+          filter: {
+            fieldName: "hostName",
+            stringFilter: {
+              matchType: "EXACT",
+              value: hostname,
+              caseSensitive: true,
+            },
+          },
+        },
+      ],
+    },
+  }));
+  return groups.length === 1
+    ? groups[0]!.andGroup.expressions
+    : [{ orGroup: { expressions: groups } }];
 }
 
-/** True when this one filter keeps only rows of audit pages. */
-function limitsToAuditPages(
-  { filter }: Ga4TaskFilter,
-  pageUrls: readonly string[],
-) {
-  if (!PAGE_FIELDS.has(filter.fieldName)) return false;
-  const paths = auditPaths(pageUrls, filter.fieldName);
-  const isAuditPath = (value: string) => paths.has(pathKey(value));
-  if ("inListFilter" in filter)
-    return filter.inListFilter.values.every(isAuditPath);
-  return (
-    filter.stringFilter.matchType === "EXACT" &&
-    isAuditPath(filter.stringFilter.value)
-  );
-}
-
-/**
- * A report limited to audit pages. Expressions of an andGroup are joined with
- * AND, so one page filter among them limits every row. A second page
- * dimension would list other pages of the same sessions, so every page
- * dimension the report names must be one the filter limits.
- */
-export function isGa4AuditScoped(
+/** Null is reserved for an explicitly approved property-wide report. */
+export function ga4TaskToolArguments(
   report: Ga4TaskReport,
-  pageUrls: readonly string[],
-) {
+  propertyId: string,
+  pageUrls: readonly string[] | null,
+): Record<string, unknown> {
   const filter = report.dimensionFilter;
-  if (!filter) return false;
-  const expressions =
-    "andGroup" in filter ? filter.andGroup.expressions : [filter];
-  const limited = new Set(
-    expressions
-      .filter((expression) => limitsToAuditPages(expression, pageUrls))
-      .map(({ filter }) => filter.fieldName),
+  const filters = filter
+    ? ("andGroup" in filter ? filter.andGroup.expressions : [filter]).map(
+        caseSensitivePage,
+      )
+    : [];
+  const pages = pageUrls === null ? null : pageUrls.map((url) => new URL(url));
+  if (pages) {
+    const limited = new Set<string>(
+      filters
+        .map(({ filter }) => filter.fieldName)
+        .filter((name) => PAGE_FIELDS.has(name)),
+    );
+    // A second page dimension could list other pages of the same sessions.
+    const named = [
+      ...report.dimensions.map(({ name }) => name),
+      ...(report.orderBys ?? []).flatMap((order) =>
+        "dimension" in order ? [order.dimension.dimensionName] : [],
+      ),
+    ];
+    if (
+      !limited.size ||
+      named.some((name) => PAGE_FIELDS.has(name) && !limited.has(name))
+    )
+      throw outsideAudit();
+  }
+  const expressions = filters.flatMap((expression) =>
+    pages && PAGE_FIELDS.has(expression.filter.fieldName)
+      ? scopedPageFilters(expression, pages)
+      : [expression],
   );
-  const named = [
-    ...report.dimensions.map(({ name }) => name),
-    ...(report.orderBys ?? []).flatMap((order) =>
-      "dimension" in order ? [order.dimension.dimensionName] : [],
-    ),
-  ];
-  return (
-    limited.size > 0 &&
-    named.every((name) => !PAGE_FIELDS.has(name) || limited.has(name))
-  );
+  return {
+    property: propertyId,
+    dateRanges: report.dateRanges,
+    dimensions: report.dimensions,
+    metrics: report.metrics,
+    ...(expressions.length && {
+      dimensionFilter:
+        expressions.length === 1 && !(filter && "andGroup" in filter)
+          ? expressions[0]
+          : { andGroup: { expressions } },
+    }),
+    ...(report.orderBys?.length && { orderBys: report.orderBys }),
+    limit: report.limit,
+    ...(report.offset && { offset: report.offset }),
+  };
 }
 
 const textHash = (text: string) =>

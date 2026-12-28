@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { listMock, queryRawMock } = vi.hoisted(() => ({
+const { listMock, findManyMock } = vi.hoisted(() => ({
   listMock: vi.fn(),
-  queryRawMock: vi.fn(),
+  findManyMock: vi.fn(),
 }));
 vi.mock("@vercel/blob", () => ({ list: listMock }));
 vi.mock("@/middleware/auth", async (importOriginal) => {
@@ -14,7 +14,8 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 });
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    $queryRaw: queryRawMock,
+    $queryRaw: findManyMock,
+    member: { findUnique: vi.fn(async () => null) },
     dataRoom: { findMany: vi.fn(async () => []) },
   },
 }));
@@ -30,7 +31,6 @@ vi.mock("@/config/env", async (importOriginal) => {
 });
 
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { expectCoreLogWhys } from "@/test/core-log";
 import mountGet from "./get.js";
 
 const resolveFileRequestContextMock = vi.hoisted(() => vi.fn());
@@ -63,40 +63,21 @@ beforeEach(() => {
 describe("GET /v1/drive/folders", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("lists an empty folder made with New folder", async () => {
-    queryRawMock.mockResolvedValue([{ folder: "Marketing/Q4" }]);
-    listMock.mockResolvedValue({
-      blobs: [
-        { pathname: "drive/organizations/org_1/Marketing/Q4/plan.md" },
-        {
-          pathname:
-            "drive/organizations/org_1/Masumi Fundraising/__drive_folder__",
-        },
-      ],
-      hasMore: false,
-    });
+  it("lists the store's folder rows and their ancestors, not Blob", async () => {
+    findManyMock.mockResolvedValue([{ path: "Marketing/Q4" }, { path: "Old" }]);
 
     const response = await app().request("/?scope=org&organizationId=org_1");
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: string[] };
-    expect(body.data).toEqual([
-      "Marketing",
-      "Marketing/Q4",
-      "Masumi Fundraising",
-    ]);
+    expect(body.data).toEqual(["Marketing", "Marketing/Q4", "Old"]);
+    expect(listMock).not.toHaveBeenCalled();
   });
 
-  it("keeps the catalog's folders when storage is unavailable", async () => {
-    expectCoreLogWhys(
-      "warn",
-      "Listed drive folders without the empty ones",
-      ["Blob storage could not list the folder markers"],
-      ["down"],
-    );
-    queryRawMock.mockResolvedValue([{ folder: "Media" }]);
-    listMock.mockRejectedValue(new Error("down"));
+  it("lists nothing for a store without rows, without Blob", async () => {
+    findManyMock.mockResolvedValue([]);
     const response = await app().request("/?scope=org&organizationId=org_1");
     const body = (await response.json()) as { data: string[] };
-    expect(body.data).toEqual(["Media"]);
+    expect(body.data).toEqual([]);
+    expect(listMock).not.toHaveBeenCalled();
   });
 });

@@ -7,7 +7,7 @@ import { invokedToolName } from "../lib/soko-bot/deferred-tools";
  * history again. At 160k with only results shortened, a six-hour Gmail run
  * averaged 170k input tokens a step.
  */
-export const HISTORY_BUDGET_CHARS = 80_000;
+export const HISTORY_BUDGET_CHARS = 140_000;
 /** The newest messages stay whole: the model is usually working on them. */
 const RECENT_MESSAGES = 6;
 /**
@@ -15,7 +15,7 @@ const RECENT_MESSAGES = 6;
  * for several steps and the provider's prompt cache keeps hitting.
  */
 const BOUNDARY_BLOCK = 8;
-const KEPT_CHARS = 400;
+const KEPT_CHARS = 1_200;
 const SHORTENED_NOTE =
   " … [shortened to save room; call the tool again if you need it]";
 

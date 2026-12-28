@@ -451,7 +451,7 @@ struct WorkspaceStateTests {
     #expect(!state.archivedChannels.canDelete)
   }
 
-  /// Row 32b2: a failed role read still fills the Archived section, with Delete off until a read knows the role.
+  /// A failed role read still fills the Archived section, with Delete off until a read knows the role.
   @Test func archivedSectionSurvivesARoleReadFailure() async throws {
     func envelope(_ data: String) -> String {
       #"{"data":\#(data),"meta":{"timestamp":"2026-01-01T00:00:00.000Z","requestId":"req-1"}}"#
@@ -556,7 +556,7 @@ struct WorkspaceStateTests {
     #expect(transport.operationIDs.filter { $0 == "post/chats/rooms" }.count == 1)
   }
 
-  /// Row 27c: the New chat roster offers Message yourself from the signed-in reader even when every recipient
+  /// The New chat roster offers Message yourself from the signed-in reader even when every recipient
   /// list fails (web `loadChatComposeRosterAction`), and choosing it sends Core the reader's own id alone; Core's
   /// existing Self Direct (200) joins the sidebar once and opens.
   @Test func messageYourselfOpensTheReadersSelfDirect() async throws {
@@ -1178,7 +1178,7 @@ struct WorkspaceStateTests {
     state.openRoom.thread.close()
   }
 
-  /// Row 07d: an explicit thread re-read (envelope, lost continuity) runs while no chat window is active, without
+  /// An explicit thread re-read (envelope, lost continuity) runs while no chat window is active, without
   /// Looking at the Thread or marking the room read.
   @Test func hiddenThreadRecoveryReadsWithoutMarkingRead() async throws {
     let roomID = "550e8400-e29b-41d4-a716-446655440000"
@@ -1523,7 +1523,7 @@ struct WorkspaceStateTests {
     #expect(posts[1]["content"] as? String == "@peer:peer")
   }
 
-  /// Row 42: the send carries `skillIds`, its shell shows the chips, Core's 400 for a skill it cannot read fails
+  /// The send carries `skillIds`, its shell shows the chips, Core's 400 for a skill it cannot read fails
   /// the shell with Core's words, and Retry sends the same skills again (web `ClassicOutboundJob.skillIds`).
   @Test func skillsRideTheSendAndItsRetry() async throws {
     let roomID = "550e8400-e29b-41d4-a716-446655440000"
@@ -1561,7 +1561,7 @@ struct WorkspaceStateTests {
     #expect(posts.map { $0["skillIds"] as? [String] } == [[skill.id], [skill.id]])
   }
 
-  /// Row 42: the composer's skill picker reads Core's catalog through the signed-in client.
+  /// The composer's skill picker reads Core's catalog through the signed-in client.
   @Test func theSkillPickerSearchesCoresCatalog() async throws {
     let (state, _, transport, _) = try ephemeralState([
       (200, #"{"data":[{"id":"a/b/c","name":"c","source":"a/b","description":null,"installs":5}],"meta":{"timestamp":"\#(timestamp)","requestId":"req-1"}}"#)
@@ -1688,7 +1688,7 @@ struct WorkspaceStateTests {
     #expect(state.openRoom.room.timeline.messages.first?.deletedAt != nil)
     await state.openRoom.directStream.task?.value
     #expect(state.openRoom.directStream.overlayMessages.isEmpty)
-    // Row 19a: the deleted root stays in state and as the open thread's tombstone, not in the room transcript.
+    // The deleted root stays in state and as the open thread's tombstone, not in the room transcript.
     #expect(state.openRoom.displayedTranscript.map(\.id) == ["persisted"])
     #expect(state.openRoom.room.timeline.messages.first { $0.id == "root" }?.deletedAt != nil)
     #expect(transport.operationIDs == ["get/chats/rooms/{id}/messages", "post/chats/rooms/{id}/stream", "get/chats/rooms/{id}/messages"])
@@ -1971,7 +1971,7 @@ private func createdMessageBody(id: String, roomId: String, content: String) -> 
 }
 
 /// `split` gives the answer ADR 0037's two halves beside the total, with the room's unread Thread count.
-/// A room's `unreadThreads` as Core lists them (row 24g2): one unread reply each, parent text "Parent".
+/// A room's `unreadThreads` as Core lists them: one unread reply each, parent text "Parent".
 private func unreadThreadsJSON(_ parents: [String]) -> String {
   let threads = parents.map {
     #"{"parentMessageId":"\#($0)","firstUnreadReplyId":"\#($0)-reply","parentContent":"Parent","unreadReplyCount":1,"unreadMentionCount":0}"#
@@ -2619,7 +2619,7 @@ extension WorkspaceStateTests {
     #expect(transport.operationIDs.filter { $0 == "get/chats/rooms/{id}/threads/{parentMessageId}/messages" }.count == 2)
   }
 
-  /// Row 19a: the search hit still carries its old body, so the loaded thread row decides.
+  /// The search hit still carries its old body, so the loaded thread row decides.
   @Test func searchReplyDeletedSinceTheSearchIsUnavailable() async throws {
     let parentRow = transcriptMessage(id: "parent", roomId: "room", content: "Parent")
     let deleted = transcriptMessage(id: "old", roomId: "room", content: "")
@@ -2716,7 +2716,7 @@ extension WorkspaceStateTests {
     #expect(transport.operationIDs.count == 1)
   }
 
-  /// Row 19a: a quote or link to a deleted message has no row to land on, so it stops before the context load.
+  /// A quote or link to a deleted message has no row to land on, so it stops before the context load.
   @Test func deletedMessageLinkIsUnavailableWithoutContextRequest() async throws {
     let deleted = createdMessageBody(id: "gone", roomId: "room", content: "")
       .replacingOccurrences(of: "\"deletedAt\":null", with: "\"deletedAt\":\"2026-01-02T00:00:00.000Z\"")
@@ -2762,7 +2762,7 @@ extension WorkspaceStateTests {
     #expect(state.openRoom.thread.transcript.jumpTarget?.messageId == "reply")
   }
 
-  /// Row 25c (web `performRoomSearchJump`): after the reply's branch, the room is sent to the Thread's parent,
+  /// Web `performRoomSearchJump`: after the reply's branch, the room is sent to the Thread's parent,
   /// which it marks on its own clock; the reply keeps its own mark in the Thread.
   @Test func aReplyJumpMarksItsParentInTheRoom() async throws {
     let parent = transcriptMessage(id: "parent", roomId: "room", content: "Parent")
@@ -2786,7 +2786,7 @@ extension WorkspaceStateTests {
     #expect(transport.operationIDs == ["get/chats/rooms/{id}/messages", "get/chats/rooms/{id}/threads/{parentMessageId}/messages"])
   }
 
-  /// Row 25c: web lands the room after the reply's branch whatever it found; a reply window Core refused (web's
+  /// Web lands the room after the reply's branch whatever it found; a reply window Core refused (web's
   /// toast) still marks the parent.
   @Test func aReplyWindowThatFailsStillMarksTheParent() async throws {
     let parent = transcriptMessage(id: "parent", roomId: "room", content: "Parent")
@@ -2809,8 +2809,8 @@ extension WorkspaceStateTests {
     #expect(state.openRoom.messageJump?.isThreadParent == true)
   }
 
-  /// Row 25c: a quote in the same room only scrolls on web (`onJumpToQuotedMessage`) and marks no parent. Apple
-  /// keeps opening the Thread for a quoted reply (row 25) but leaves the room alone.
+  /// A quote in the same room only scrolls on web (`onJumpToQuotedMessage`) and marks no parent. Apple
+  /// keeps opening the Thread for a quoted reply but leaves the room alone.
   @Test func aSameRoomQuoteOfAReplyMarksNoParent() async throws {
     let parent = transcriptMessage(id: "parent", roomId: "room", content: "Parent")
     let reply = transcriptMessage(id: "reply", roomId: "room", content: "Reply").replacingOccurrences(of: "\"parentMessageId\":null", with: "\"parentMessageId\":\"parent\"")
@@ -2829,7 +2829,7 @@ extension WorkspaceStateTests {
     #expect(state.openRoom.messageJump == nil)
   }
 
-  /// Row 25c (web `isNewestJump`): a newer jump in the same room while the reply's window loads supersedes this
+  /// Web `isNewestJump`: a newer jump in the same room while the reply's window loads supersedes this
   /// one, and its parent is not marked.
   @Test func aSupersededReplyJumpMarksNoParent() async throws {
     let parent = transcriptMessage(id: "parent", roomId: "room", content: "Parent")
@@ -2861,7 +2861,7 @@ extension WorkspaceStateTests {
     #expect(state.openRoom.messageJump == nil)
   }
 
-  /// Row 25c: a parent further back than the room's loaded rows is left alone; no window is loaded around it.
+  /// A parent further back than the room's loaded rows is left alone; no window is loaded around it.
   @Test func aParentOutsideTheLoadedRoomIsLeftAlone() async throws {
     let other = transcriptMessage(id: "other", roomId: "room", content: "Other")
     let reply = transcriptMessage(id: "reply", roomId: "room", content: "Reply").replacingOccurrences(of: "\"parentMessageId\":null", with: "\"parentMessageId\":\"parent\"")
@@ -3234,7 +3234,7 @@ extension WorkspaceStateTests {
     #expect(transport.remainingStubs == 0)
   }
 
-  /// SOK-1258: the members panel adds and removes through the incremental routes, single-flight, without navigating.
+  /// The members panel adds and removes through the incremental routes, single-flight, without navigating.
   /// Adding and removing a Coworker take Core's room; removing a person drops them and the Soko Bots they own locally.
   @Test func channelMembershipChangesReconcileTheRoomInPlace() async throws {
     let general = "550e8400-e29b-41d4-a716-446655440000"
@@ -3335,12 +3335,12 @@ extension WorkspaceStateTests {
   }
 }
 
-// MARK: - Coworker mention retry (slice 37)
+// MARK: - Coworker mention retry
 
 private let mentionRoomId = "550e8400-e29b-41d4-a716-446655440000"
 private let mentionRetryOperation = "post/chats/rooms/{id}/messages/{messageId}/mentions/{mentionId}/retry"
 
-/// Who an @mention named: the coworker Elena, or Soko, the reader's Soko Bot (row 38d).
+/// Who an @mention named: the coworker Elena, or Soko, the reader's Soko Bot.
 private enum MentionTarget {
   case coworker
   case sokoBot
@@ -3514,7 +3514,7 @@ extension WorkspaceStateTests {
     #expect(!state.openRoom.canRetryMention(shell))
   }
 
-  /// Row 38d: a Soko Bot's failed shell stays in the room's transcript like a coworker's (web #5617), offers
+  /// A Soko Bot's failed shell stays in the room's transcript like a coworker's (web #5617), offers
   /// the mentioner the same Retry, and keeps its row while the retry flips it back to Thinking.
   @Test func aSokoBotShellStaysDisplayedThroughItsRetry() async throws {
     let (state, _, transport) = try await mentionRetryFixture(target: .sokoBot, retryResponses: [
@@ -3580,7 +3580,7 @@ extension WorkspaceStateTests {
       (200, transcriptPageBody(messages: [], nextCursor: nil)),
       (201, createdMessageBody(id: "saved", roomId: you, content: "")),
       (200, roomsBody(names: ["general", "You"])),
-      // A send-to-self row has no body by design; its quote is what keeps it in the transcript (row 19a).
+      // A send-to-self row has no body by design; its quote is what keeps it in the transcript.
       (200, transcriptPageBody(messages: [
         transcriptMessage(id: "saved", roomId: you, content: "")
           .replacingOccurrences(of: "\"quote\":null", with: #""quote":{"messageId":"source","authorName":"Ada","snippet":"Keep","roomId":"550e8400-e29b-41d4-a716-446655440000"}"#)
@@ -3711,7 +3711,7 @@ extension WorkspaceStateTests {
     #expect(!state.sokoBotFeedback(forTurn: sokoBotTurnId).isSending)
   }
 
-  /// The toolbar's thumbs (row 38b): unrated, locked while the POST runs, then locked on the stored rating.
+  /// The toolbar's thumbs: unrated, locked while the POST runs, then locked on the stored rating.
   @Test func aMessagesThumbsFollowItsTurnThroughARating() async throws {
     let (state, _, transport) = try await sokoBotFeedbackFixture([(200, envelope(#"{"useful":false}"#))])
     var reply = durableRoomMessage(roomId: "room_1")
@@ -3897,7 +3897,7 @@ extension WorkspaceStateTests {
   }
 }
 
-/// Row 04a: the history gap row loads itself once it is in view, keeps a failure on the row and reloads on Try again.
+/// The history gap row loads itself once it is in view, keeps a failure on the row and reloads on Try again.
 @MainActor
 extension WorkspaceStateTests {
   private static let latestPage = (200, transcriptPageBody(messages: [transcriptMessage(id: "z", roomId: "room", content: "Latest")], nextCursor: "z"))
@@ -4029,7 +4029,7 @@ extension WorkspaceStateTests {
   }
 }
 
-/// Row 24b: the open thread reads its mute, a toggle writes it, and a written mute re-counts the Threads
+/// The open thread reads its mute, a toggle writes it, and a written mute re-counts the Threads
 /// trigger and re-reads the room's attention, as web's `onMuteChanged` does.
 extension WorkspaceStateTests {
   private static let muteRoomId = "550e8400-e29b-41d4-a716-446655440000"
@@ -4111,7 +4111,7 @@ extension WorkspaceStateTests {
   }
 }
 
-/// Row 24c: every Look re-counts the Threads trigger, the automatic one included, and Mark all posts the
+/// Every Look re-counts the Threads trigger, the automatic one included, and Mark all posts the
 /// room read and re-counts before it reloads the list, as web's `onThreadLooked` and `onAllThreadsLooked` do.
 extension WorkspaceStateTests {
   private static let lookBody = """
@@ -4191,7 +4191,7 @@ extension WorkspaceStateTests {
   }
 }
 
-/// Row 24g1 (ADR 0037): a thread mute and Mark all end in the room read, and the sidebar row takes Core's
+/// ADR 0037: a thread mute and Mark all end in the room read, and the sidebar row takes Core's
 /// answer whole — the channel half that decides bold, the Thread half and the room's unread Threads.
 extension WorkspaceStateTests {
   @Test func aThreadMuteSettlesTheRowOnCoresHalves() async throws {
@@ -4210,7 +4210,7 @@ extension WorkspaceStateTests {
     state.openRoom.thread.close()
   }
 
-  /// Spec SOK-1481: the room read after a thread change is automatic too, so it waits for the end of the transcript;
+  /// The room read after a thread change is automatic too, so it waits for the end of the transcript;
   /// the mute itself still goes through.
   @Test func aThreadMuteAwayFromTheEndReadsNoRoom() async throws {
     let (state, _, transport) = try await Self.openMuteThread([
@@ -4241,7 +4241,7 @@ extension WorkspaceStateTests {
   }
 }
 
-/// Row 24f1: the chat-level Threads view takes the detail column in place of the selected room (web
+/// The chat-level Threads view takes the detail column in place of the selected room (web
 /// `/chat/threads`), so the room behind it is not on screen and nothing in it is read; a row opens its
 /// Thread in its own room.
 extension WorkspaceStateTests {
@@ -4361,7 +4361,7 @@ extension WorkspaceStateTests {
   }
 }
 
-/// Row 24g2: a room's unread Threads inset under its sidebar row. Nothing moves them optimistically; each
+/// A room's unread Threads inset under its sidebar row. Nothing moves them optimistically; each
 /// Look, thread mute, Mark all and room-list read replaces them with Core's answer, a room mute hides them,
 /// and the overflow row opens the room's thread overview.
 extension WorkspaceStateTests {
@@ -4497,7 +4497,7 @@ extension WorkspaceStateTests {
   }
 }
 
-/// Row 24f2: the sidebar's Unreads filter through the real coordinator. Mark all as read runs each room's reads as
+/// The sidebar's Unreads filter through the real coordinator. Mark all as read runs each room's reads as
 /// `roomUnreadReads` says, then reads the rooms again whatever the outcome (web `ChatUnreadNavRows`).
 extension WorkspaceStateTests {
   private static let designRoomId = "550e8400-e29b-41d4-a716-446655440001"
@@ -4590,7 +4590,7 @@ extension WorkspaceStateTests {
   }
 }
 
-/// Row 24h (SOK-1151): the transcript's reply bars and the Threads trigger read one answer, and a Look or
+/// The transcript's reply bars and the Threads trigger read one answer, and a Look or
 /// Mark all drops the Threads it cleared from both before the re-count, as web's `clearThreadUnreadReplies`.
 extension WorkspaceStateTests {
   private static func unreadCountsBody(_ threads: [(String, Int)]) -> String {
@@ -4722,7 +4722,7 @@ extension WorkspaceStateTests {
   }
 }
 
-/// Row 07e: the open room is read again while the room list still counts it unread (web `useOpenRoomUnreadRecheck`).
+/// The open room is read again while the room list still counts it unread (web `useOpenRoomUnreadRecheck`).
 /// The recheck's wait is held by `RecheckClock`; Core is faked at the transport.
 extension WorkspaceStateTests {
   private static let recheckRoomId = "550e8400-e29b-41d4-a716-446655440000"
@@ -4734,7 +4734,7 @@ extension WorkspaceStateTests {
       (200, workspacesBody()), (200, userBody),
       (200, read ? roomsBody(names: ["general"]) : channelUnreadRoomsBody(id: recheckRoomId, channel: 1, updatedAt: timestamp)),
       (200, transcriptPageBody(messages: [recheckFirst], nextCursor: nil))
-      // A room showing Room unread asks for the newest page beside Core's answer (SOK-1481): the same page here.
+      // A room showing Room unread asks for the newest page beside Core's answer: the same page here.
     ] + (read ? [(200, roomReadBody(id: recheckRoomId, unread: 0))] : [(200, transcriptPageBody(messages: [recheckFirst], nextCursor: nil))])
   }
 
@@ -4816,7 +4816,7 @@ extension WorkspaceStateTests {
     #expect(transport.remainingStubs == 0)
   }
 
-  /// Web's read also takes an open Thread's latest page. With the window hidden the read still runs (row 07d) and
+  /// Web's read also takes an open Thread's latest page. With the window hidden the read still runs and
   /// marks nothing read.
   @Test func theRecheckAlsoReadsAnOpenThread() async throws {
     let clock = RecheckClock()

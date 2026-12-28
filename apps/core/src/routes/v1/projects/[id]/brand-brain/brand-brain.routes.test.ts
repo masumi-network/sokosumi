@@ -65,14 +65,17 @@ const BRAIN = {
 };
 const SAVED_AT = new Date("2026-10-20T10:00:00.000Z");
 
-function createApp(workspaceContext: WorkspaceContext | null = WORKSPACE) {
+function createApp(
+  workspaceContext: WorkspaceContext | null = WORKSPACE,
+  auth: AuthenticationContext = AUTH,
+) {
   const app = new OpenAPIHono<EnvVariables>({
     defaultHook: defaultValidationHook,
   });
   app.use("*", async (c, next) => {
     c.set("requestId", "brand_brain_test");
     c.set("isAuthenticated", true);
-    c.set("authContext", AUTH);
+    c.set("authContext", auth);
     c.set("workspaceContext", workspaceContext);
     await next();
   });
@@ -169,6 +172,20 @@ describe("Brand Brain on the Project", () => {
     expect(upsert.where).toEqual({ projectId: PROJECT_ID });
     expect(upsert.create.body.summary).toBe("Acme sells boosters.");
     expect(upsert.update.updatedAt).toBeInstanceOf(Date);
+  });
+
+  it("blocks API-key answers and confirmations before changing the recorded member decision", async () => {
+    const app = createApp(WORKSPACE, {
+      ...AUTH,
+      authenticationMethod: "api_key",
+    });
+    const confirm = await app.request(`${BASE}/confirm`, { method: "POST" });
+    const answer = await app.request(
+      `${BASE}/answers`,
+      json("POST", { questionId: QUESTION.id, answer: "yes" }),
+    );
+    expect([confirm.status, answer.status]).toEqual([403, 403]);
+    expect(m.brainUpdate).not.toHaveBeenCalled();
   });
 
   it("records the member who confirmed it", async () => {

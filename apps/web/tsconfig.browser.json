@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "next-env.d.ts",
+    "src/types/**/*.d.ts",
+    "vitest.browser.config.mts",
+    "src/test/setup.browser.ts",
+    "src/**/*.browser.test.ts",
+    "src/**/*.browser.test.tsx"
+  ],
+  "exclude": ["node_modules"]
+}

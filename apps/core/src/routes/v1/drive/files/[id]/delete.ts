@@ -1,5 +1,4 @@
 import { createRoute } from "@hono/zod-openapi";
-
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import {
   drivePathOf,
@@ -9,6 +8,7 @@ import { parseDriveFilePathname } from "@/helpers/drive-file-pathname";
 import { resolveDriveTasksWorkspace } from "@/helpers/drive-tasks-workspace";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
+import { empty } from "@/helpers/response";
 import { driveDel, driveExists } from "@/lib/drive-blob";
 import {
   type OpenAPIHonoWithAuth,
@@ -93,6 +93,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       pathname,
     });
 
-    return c.body(null, 204);
+    return empty(c);
   });
 }

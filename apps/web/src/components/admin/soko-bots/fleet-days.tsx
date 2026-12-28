@@ -208,7 +208,7 @@ export async function FleetDays({ fleet }: FleetDaysProps) {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {[...days].reverse().map((day) => (
+              {days.toReversed().map((day) => (
                 <tr key={day.day}>
                   <td className="px-4 py-1.5">{dayName(day)}</td>
                   <td className="px-4 py-1.5 text-end">{day.users}</td>

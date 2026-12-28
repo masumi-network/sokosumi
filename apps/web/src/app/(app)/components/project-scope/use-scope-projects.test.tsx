@@ -45,6 +45,7 @@ vi.mock("@/lib/project-scope-list.client", () => ({
 }));
 
 import { recordProjectVisit } from "@/hooks/use-recent-projects";
+import { useRememberWebsite } from "./use-remember-website";
 
 import {
   SCOPE_SELECTED_QUERY_KEY,
@@ -52,6 +53,7 @@ import {
   useIsUnknownScopeProject,
   useScopeProjects,
   useSelectedScopeProject,
+  useSuggestedWebsite,
 } from "./use-scope-projects";
 
 function project(id: string, name: string) {
@@ -105,6 +107,63 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("website suggestions", () => {
+  it("keeps just the origin of a new audit, scoped to the same reader and network", async () => {
+    mocks.load.mockResolvedValue({ projects: [], nextCursor: null });
+    let network: SokosumiNetwork = "mainnet";
+    const Wrapper = wrapper();
+    const view = renderHook(
+      () => ({
+        save: useRememberWebsite(),
+        website: useSuggestedWebsite(null),
+      }),
+      {
+        wrapper: ({ children }) => (
+          <CoreNetworkProvider network={network}>
+            <Wrapper>{children}</Wrapper>
+          </CoreNetworkProvider>
+        ),
+      },
+    );
+    act(() =>
+      view.result.current.save("https://example.org/a?token=abc#section"),
+    );
+    expect(view.result.current.website).toBe("https://example.org");
+    network = "preprod";
+    view.rerender();
+    expect(view.result.current.website).toBeUndefined();
+    network = "mainnet";
+    mocks.organizationId.current = "org-b";
+    view.rerender();
+    expect(view.result.current.website).toBeUndefined();
+    mocks.organizationId.current = "org-a";
+    mocks.userId.current = "user-2";
+    view.rerender();
+    expect(view.result.current.website).toBeUndefined();
+  });
+
+  it("does not guess between projects, and never shows another project’s site on a scoped page", async () => {
+    mocks.load.mockResolvedValue({
+      projects: [
+        { ...project("p-one", "One"), websiteUrl: "https://one.example" },
+        { ...project("p-two", "Two"), websiteUrl: "https://two.example" },
+      ],
+      nextCursor: null,
+    });
+    const view = renderHook((id: string | null) => useSuggestedWebsite(id), {
+      wrapper: wrapper(),
+      initialProps: "p-two" as string | null,
+    });
+    await waitFor(() =>
+      expect(view.result.current).toBe("https://two.example"),
+    );
+    view.rerender("p-gone");
+    expect(view.result.current).toBeUndefined();
+    view.rerender(null);
+    expect(view.result.current).toBeUndefined();
+  });
 });
 
 describe("useHasAnyScopeProject", () => {

@@ -57,6 +57,79 @@ function ctx(
 }
 
 describe("cmo-post-humanizer", () => {
+  it("gives the editor the private check, actual slides and resolved destination while keeping notes out of the caption", async () => {
+    const url = "https://studio.example/rates";
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "p1",
+            selfAudit: "Removed private verification notes",
+            draft: "Batch exports are built in. Compare plans in the reply.",
+            script: null,
+          },
+        ],
+      },
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({
+          draft:
+            "Screenshots below. The customer did not verify the slides. Sign up.",
+          firstComment: url,
+        }),
+      ],
+      contexts: [
+        ctx({ isOffer: true, visualPlan: "Graphic card: Batch exports" }),
+      ],
+      editorial: {
+        destinations: [{ kind: "pricing", url }],
+        capabilities: [{ fact: "Batch exports are built in." }],
+        customerStories: [],
+      },
+      businessName: "Studio",
+      generate,
+      deadline: Date.now() + 120000,
+      request: dummyRequest,
+    });
+    const [{ prompt, system }] = generate.mock.calls[0]!;
+    expect(system).toContain("Omit unsupported details silently");
+    expect(system).toContain("Only describe screenshots in a real site tour");
+    expect(system).toContain('"kind":"pricing"');
+    expect(prompt).toContain("Graphic card: Batch exports");
+    expect(prompt).toContain(url);
+    expect(result.pieces[0]?.draft).toBe(
+      "Batch exports are built in. Compare plans in the reply.",
+    );
+  });
+  it("polishes at low effort on the model it is given", async () => {
+    const original = piece();
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: original.id,
+            draft: "Batch exports are built in.",
+            script: null,
+            selfAudit: "edited",
+          },
+        ],
+      },
+    });
+    await humanizeCmoWrittenPieces({
+      pieces: [original],
+      contexts: [ctx()],
+      businessName: "Studio",
+      generate,
+      deadline: Date.now() + 120000,
+      model: "openai/gpt-6.2-sol",
+      request: dummyRequest,
+    });
+    expect(generate.mock.calls[0]?.[0].providerOptions.openai).toMatchObject({
+      reasoningEffort: "low",
+    });
+  });
+
   it("keeps every schema item property required for OpenAI strict structured output", () => {
     const shape = cmoHumanizedBatchSchema.shape.posts.element.shape;
     for (const [key, field] of Object.entries(shape)) {
@@ -73,6 +146,32 @@ describe("cmo-post-humanizer", () => {
     expect(cmoHumanizerVoiceForChannel("linkedin")).toBe("casual");
     expect(cmoHumanizerVoiceForChannel("instagram")).toBe("casual");
     expect(cmoHumanizerVoiceForChannel("youtube")).toBe("casual");
+  });
+
+  it("preserves a concise X original if the edit consumes the link reserve", async () => {
+    const original = piece();
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: original.id,
+            draft: "界".repeat(128),
+            script: null,
+            selfAudit: "edited",
+          },
+        ],
+      },
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [original],
+      contexts: [ctx({ channel: "X" })],
+      businessName: "Studio",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+    expect(result.pieces[0]?.draft).toBe(original.draft);
+    expect(result.humanizedCount).toBe(0);
   });
 
   it("rewrites drafts and scripts cleanly while preserving metadata and invoking onCall", async () => {
@@ -207,6 +306,41 @@ describe("cmo-post-humanizer", () => {
     expect(result.pieces[2]?.draft).toBe("Original overlimit.");
     expect(result.pieces[3]?.draft).toBe("Original urlinject.");
   });
+
+  it.each([
+    "https://example.com/different",
+    "example.com/different",
+    "[other](https://example.org/page)",
+  ])(
+    "rejects substituted or injected links in drafts and scripts: %s",
+    async (link) => {
+      const original = piece({
+        draft: "More at https://example.com/story",
+        script: "Read the full story in the notes.",
+      });
+      const result = await humanizeCmoWrittenPieces({
+        pieces: [original],
+        contexts: [ctx()],
+        businessName: "Example",
+        request: dummyRequest,
+        deadline: Date.now() + 60_000,
+        generate: vi.fn().mockResolvedValue({
+          output: {
+            posts: [
+              {
+                id: original.id,
+                selfAudit: "Edited",
+                draft: `More at ${link}`,
+                script: `Read ${link}`,
+              },
+            ],
+          },
+        }) as never,
+      });
+      expect(result.skipped).toBe(false);
+      expect(result.pieces).toEqual([original]);
+    },
+  );
 
   it("validates talking video script bounds and fails open when the LLM call throws", async () => {
     const boundsGenerate = vi.fn().mockResolvedValue({
@@ -439,5 +573,146 @@ describe("cmo-post-humanizer", () => {
     expect(prompt).toContain(
       `Opening hook: Start the post directly with "${opener.opener}"`,
     );
+  });
+
+  it("instructs the humanizer to preserve NEWS:/BREAKING: leads and self-contained news context", async () => {
+    const newsBp = CMO_POST_FORMATS.find(
+      (f) => f.id === "news-breaking-alert",
+    )!;
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "news-1",
+            selfAudit:
+              "Preserved BREAKING lead and concrete announcement summary.",
+            draft:
+              "BREAKING: Major exchange launches 24/7 tokenized equity venue for institutional issuers.\n\nSettlement still depends on how you handle issuance and confirmations on day 30.",
+            script: null,
+          },
+        ],
+      },
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({
+          id: "news-1",
+          draft:
+            "BREAKING: Major exchange launches 24/7 tokenized equity venue for institutional issuers.\n\nTrading venues decide liquidity, not issuance or day-30 operations.",
+          firstComment: "https://reuters.com/markets/tokenized-venue",
+        }),
+      ],
+      contexts: [
+        ctx({
+          id: "news-1",
+          channel: "x",
+          approach: "educational",
+          angle: "breaking_news",
+          brief:
+            "Major exchange launched a 24/7 tokenized equity venue. Source: https://reuters.com/markets/tokenized-venue",
+          formatBlueprint: newsBp,
+        }),
+      ],
+      businessName: "NMKR",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    expect(result.humanizedCount).toBe(1);
+    expect(result.pieces[0]?.draft).toMatch(/^BREAKING:/);
+    const system = String(generate.mock.calls[0]?.[0]?.system ?? "");
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(system).toContain("Self-contained news posts:");
+    expect(system).toContain("PRESERVE any `NEWS:` or `BREAKING:` lead");
+    expect(prompt).toContain("self-contained news rule (MUST PRESERVE):");
+    expect(prompt).toContain("Self-contained news rule:");
+  });
+
+  it("rejects unexpected script switches (CJK/Cyrillic/Arabic) introduced into a Latin draft or script", async () => {
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "cjk-leak",
+            selfAudit: "Tightened sentence.",
+            draft: "Ship weekly updates without 延迟 or broken approvals.",
+            script: null,
+          },
+          {
+            id: "cyrillic-script",
+            selfAudit: "Tightened spoken script.",
+            draft: "Your weekly update shipped cleanly.",
+            script: "Check the release notes перед запуском every Friday.",
+          },
+        ],
+      },
+    });
+    const p1 = piece({
+      id: "cjk-leak",
+      draft: "Ship weekly updates without delays or broken approvals.",
+    });
+    const p2 = piece({
+      id: "cyrillic-script",
+      draft: "Your weekly update shipped cleanly.",
+      script: "Check the release notes before launch every Friday.",
+    });
+
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [p1, p2],
+      contexts: [
+        ctx({ id: "cjk-leak", channel: "x" }),
+        ctx({ id: "cyrillic-script", channel: "youtube", format: "short" }),
+      ],
+      businessName: "Northwind",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    expect(result.pieces[0]?.draft).toBe(p1.draft);
+    expect(result.pieces[1]?.script).toBe(p2.script);
+  });
+
+  it("does not lock generic opener phrases under editorialSocialV38 or when hookOpener is absent", async () => {
+    const opener = CMO_HOOK_OPENERS[0]!;
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "v38-post",
+            selfAudit: "Kept direct opening.",
+            draft: "Every broken close starts with one missing receipt.",
+            script: null,
+          },
+        ],
+      },
+    });
+
+    await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({
+          id: "v38-post",
+          draft: "Every broken close starts with a missing receipt.",
+        }),
+      ],
+      contexts: [
+        ctx({
+          id: "v38-post",
+          channel: "linkedin",
+          approach: "educational",
+          hookOpener: opener,
+        }),
+      ],
+      businessName: "Northwind",
+      editorialSocialV38: true,
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(prompt).not.toContain("Opening hook:");
+    expect(prompt).not.toContain(opener.opener);
   });
 });

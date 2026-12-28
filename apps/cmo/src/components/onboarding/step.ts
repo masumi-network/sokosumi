@@ -77,16 +77,18 @@ export function onboardingOutOfCredits(overview: CmoOverview): boolean {
 }
 
 /**
- * A no on the plan's checks that Cuso has not fitted the plan to yet.
- * A non-empty `changes` list means the last revision already fitted the
- * nos of that round; Core clears `changes` when a new or changed no lands
- * so Update plan shows again.
+ * A no or a note on the plan's checks that Cuso has not fitted the plan to
+ * yet. A non-empty `changes` list means the last revision already fitted that
+ * round's answers; Core clears `changes` when a new or changed one lands so
+ * Update plan shows again.
  */
 export function planUnfitted(overview: CmoOverview): boolean {
   const strategy = overview.strategy;
   return (
-    (strategy?.questions ?? []).some((question) => question.answer === "no") &&
-    (strategy?.changes ?? []).length === 0
+    (strategy?.questions ?? []).some(
+      (question) =>
+        question.answer && (question.answer === "no" || question.note),
+    ) && (strategy?.changes ?? []).length === 0
   );
 }
 

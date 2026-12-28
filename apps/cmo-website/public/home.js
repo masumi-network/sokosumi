@@ -1,5 +1,5 @@
 (() => {
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motion = matchMedia("(prefers-reduced-motion: no-preference)");
 
   function isDark() {
     return document.documentElement.dataset.theme === "dark";
@@ -9,240 +9,151 @@
     return `/assets/cuso/${pose}-gs${isDark() ? "-dark" : ""}.svg`;
   }
 
-  // ---- Stationary Hero Cuso (Calm Idle + Social Fan-Arc + Backflip) ----
   function initHeroCuso() {
-    const bg = document.getElementById("hlBg");
     const painter = document.getElementById("painter");
-    const vidIdle = document.getElementById("heroCusoIdle");
-    const vidFlip = document.getElementById("heroCusoFlip");
-    const fan = document.getElementById("heroCusoFan");
-    const speech = document.getElementById("heroCusoSpeech");
-    if (!bg || !painter) return;
+    if (!painter) return;
+    const figure = painter.querySelector(".cuso-figure");
+    const wave = figure.querySelector(".cuso-wave");
+    const juggle = figure.querySelector(".cuso-juggle");
+    const flip = figure.querySelector(".cuso-flip");
+    const canvas = figure.querySelector("canvas");
+    // WebKit skips the dark theme filter on a GPU-backed video canvas.
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const tricks = [juggle, flip, wave];
+    let visible = false;
+    let active;
+    let queued;
+    let next = 0;
+    let timer;
+    let greeting;
+    let bounce;
+    let frame;
 
-    const bumpWaitlistCount = () => {
-      const countEl = document.getElementById("wlCount");
-      if (countEl) {
-        const n = Number.parseInt(countEl.textContent || "", 10);
-        if (Number.isFinite(n)) countEl.textContent = String(n + 1);
+    // Keep the resting pose visible until the decoder supplies a frame.
+    function draw(video) {
+      if (active !== video) return;
+      if (video.readyState >= video.HAVE_CURRENT_DATA) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       }
-    };
-
-    if (reducedMotion) {
-      bg.classList.add("painted");
-      painter.classList.add("is-static");
-      document.addEventListener("waitlist:joined", bumpWaitlistCount);
-      return;
+      frame = video.requestVideoFrameCallback
+        ? video.requestVideoFrameCallback(() => draw(video))
+        : requestAnimationFrame(() => draw(video));
     }
 
-    // Smooth Electric Iris sweep behind "AI CMO." while Cuso stays cleanly parked
-    setTimeout(() => {
-      bg.style.transition = "transform .85s cubic-bezier(.22,1,.36,1)";
-      bg.classList.add("painted");
-    }, 120);
-
-    let trickTimer = null;
-    let fanTimer = null;
-    let speechTimer = null;
-    let flipSafety = null;
-    let busy = false;
-    let hovering = false;
-    let nextTrick = 0; // 0 = fan-arc, 1 = backflip, 2 = speech greeting
-
-    function hideSpeech() {
-      if (speechTimer) {
-        clearTimeout(speechTimer);
-        speechTimer = null;
-      }
-      speech?.classList.remove("is-open");
+    function greet() {
+      clearTimeout(greeting);
+      painter.classList.add("greeting");
+      greeting = setTimeout(() => painter.classList.remove("greeting"), 2400);
     }
 
-    function showSpeech(durationMs) {
-      if (!speech || busy) return;
-      if (speechTimer) {
-        clearTimeout(speechTimer);
-        speechTimer = null;
-      }
-      speech.classList.add("is-open");
-      if (durationMs > 0) {
-        speechTimer = setTimeout(() => {
-          speechTimer = null;
-          if (!hovering) speech.classList.remove("is-open");
-        }, durationMs);
-      }
+    function hop() {
+      if (bounce?.playState === "running") return;
+      bounce = figure.animate(
+        [
+          { transform: "none" },
+          { transform: "scale(1.03, .95)", offset: 0.2 },
+          { transform: "translateY(-4%)", offset: 0.55 },
+          { transform: "none" },
+        ],
+        { duration: 340, easing: "ease-in-out" },
+      );
     }
 
-    function clearTimers() {
-      if (trickTimer) {
-        clearTimeout(trickTimer);
-        trickTimer = null;
-      }
-      if (fanTimer) {
-        clearTimeout(fanTimer);
-        fanTimer = null;
-      }
-      if (speechTimer) {
-        clearTimeout(speechTimer);
-        speechTimer = null;
-      }
-      if (flipSafety) {
-        clearTimeout(flipSafety);
-        flipSafety = null;
+    function stop() {
+      clearTimeout(timer);
+      if (!active) return;
+      active.pause();
+      if (active.cancelVideoFrameCallback) active.cancelVideoFrameCallback(frame);
+      else cancelAnimationFrame(frame);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      frame = null;
+      painter.classList.remove("performing");
+      active = null;
+    }
+
+    function finish(video) {
+      if (active !== video) return;
+      stop();
+      if (queued) {
+        const pending = queued;
+        queued = null;
+        perform(pending);
+      } else {
+        timer = setTimeout(advance, video === wave ? 4100 : 8500);
       }
     }
 
-    function showIdle() {
-      fan?.classList.remove("is-open");
-      if (vidFlip) {
-        vidFlip.classList.remove("is-active");
-        vidFlip.pause();
-      }
-      if (vidIdle && !painter.classList.contains("is-static")) {
-        vidIdle.classList.add("is-active");
-        vidIdle.play().catch(() => {
-          painter.classList.add("is-static");
-        });
-      }
-    }
-
-    function scheduleNext(delayMs) {
-      clearTimeout(trickTimer);
-      if (document.hidden) return;
-      trickTimer = setTimeout(() => {
-        if (document.hidden || busy) return;
-        runNextTrick();
-      }, delayMs);
-    }
-
-    function triggerHop() {
-      painter.classList.remove("is-hop");
-      void painter.offsetWidth;
-      painter.classList.add("is-hop");
-    }
-
-    function playFanArc() {
-      if (!fan) return;
-      clearTimers();
-      hideSpeech();
-      busy = true;
-      showIdle();
-      triggerHop();
-      fan.classList.add("is-open");
-      fanTimer = setTimeout(() => {
-        fan.classList.remove("is-open");
-        busy = false;
-        scheduleNext(9500);
-      }, 3000);
-    }
-
-    function playSpeechGreeting() {
-      if (!speech) {
-        playFanArc();
+    function perform(video) {
+      if (!ctx || !visible || document.hidden || !motion.matches) return;
+      // A tap can interrupt the wave. Let Cuso land before starting another trick.
+      if (active === wave || frame == null) stop();
+      if (active) {
+        queued = video;
         return;
       }
-      clearTimers();
-      busy = true;
-      showIdle();
-      triggerHop();
-      speech.classList.add("is-open");
-      speechTimer = setTimeout(() => {
-        speechTimer = null;
-        if (!hovering) speech.classList.remove("is-open");
-        busy = false;
-        scheduleNext(7500);
-      }, 3800);
-    }
-
-    function playBackflip() {
-      if (!vidFlip || painter.classList.contains("is-static")) {
-        playFanArc();
-        return;
+      clearTimeout(timer);
+      active = video;
+      if (video.currentTime) video.currentTime = 0;
+      if (video === wave) {
+        greet();
+        hop();
       }
-      clearTimers();
-      hideSpeech();
-      busy = true;
-      fan?.classList.remove("is-open");
-      vidFlip.currentTime = 0;
-
-      const finish = () => {
-        clearTimeout(flipSafety);
-        flipSafety = null;
-        vidFlip.onended = null;
-        showIdle();
-        busy = false;
-        scheduleNext(9500);
-      };
-
-      vidFlip.onended = finish;
-      vidFlip.play().then(() => {
-        vidIdle?.classList.remove("is-active");
-        vidFlip.classList.add("is-active");
-        flipSafety = setTimeout(finish, 6500);
-      }).catch(() => {
-        busy = false;
-        playFanArc();
+      timer = setTimeout(() => finish(video), 2300);
+      video.play().catch((error) => {
+        if (active !== video || error.name === "AbortError") return;
+        greet();
+        finish(video);
       });
     }
 
-    function runNextTrick() {
-      const idx = nextTrick;
-      nextTrick = (nextTrick + 1) % 3;
-      if (idx === 0) playFanArc();
-      else if (idx === 1) playBackflip();
-      else playSpeechGreeting();
+    function advance() {
+      perform(tricks[next]);
+      next = (next + 1) % tricks.length;
     }
 
-    if (vidIdle) {
-      vidIdle.addEventListener("error", () => painter.classList.add("is-static"));
-      vidIdle.play().catch(() => painter.classList.add("is-static"));
+    function sync() {
+      stop();
+      queued = null;
+      bounce?.cancel();
+      if (!ctx || !visible || document.hidden || !motion.matches) return;
+      for (const video of tricks) {
+        if (!video.src) video.src = video.dataset.src;
+      }
+      timer = setTimeout(() => perform(wave), 650);
+    }
+
+    // Pay the first canvas upload cost before the welcome animation starts.
+    wave.addEventListener("loadeddata", () => {
+      if (!active && motion.matches) ctx.drawImage(wave, 0, 0);
+    }, { once: true });
+    for (const video of tricks) {
+      video.addEventListener("playing", () => {
+        if (video !== active) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(video), (video.duration + 1) * 1000);
+        painter.classList.toggle("performing", video !== wave);
+        if (frame == null) draw(video);
+      });
+      video.addEventListener("ended", () => finish(video));
+      video.addEventListener("error", () => finish(video));
+    }
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        sync();
+      }).observe(painter);
     } else {
-      painter.classList.add("is-static");
+      visible = true;
+      sync();
     }
-
+    document.addEventListener("visibilitychange", sync);
+    motion.addEventListener("change", sync);
     painter.addEventListener("click", () => {
-      if (busy) return;
-      runNextTrick();
+      if (!motion.matches) return greet();
+      hop();
+      if (!queued) advance();
     });
-    painter.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      if (!busy) runNextTrick();
-    });
-
-    painter.addEventListener("mouseenter", () => {
-      hovering = true;
-      if (!busy) showSpeech(0);
-    });
-    painter.addEventListener("mouseleave", () => {
-      hovering = false;
-      if (!busy && !speechTimer) speech?.classList.remove("is-open");
-    });
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        clearTimers();
-        hideSpeech();
-        busy = false;
-        showIdle();
-      } else {
-        scheduleNext(6500);
-      }
-    });
-
-    document.addEventListener("waitlist:joined", () => {
-      bumpWaitlistCount();
-      playBackflip();
-    });
-
-    // Greet the visitor right after "AI CMO." finishes highlighting, then tuck
-    // cleanly away before the first social fan-arc opens at 6.5s.
-    setTimeout(() => {
-      if (!document.hidden && !busy) {
-        triggerHop();
-        showSpeech(4200);
-      }
-    }, 650);
-
-    scheduleNext(6500);
+    document.addEventListener("waitlist:joined", () => perform(flip));
   }
 
   // ---- Copy MCP Endpoint ----
@@ -302,25 +213,28 @@
     const stages = Array.from(document.querySelectorAll("[data-cuso-video]"));
     if (!stages.length) return;
 
-    if (reducedMotion) {
-      for (const stage of stages) stage.classList.add("is-static");
-      return;
+    const visible = new Set();
+    function syncStage(stage) {
+      const vid = stage.querySelector("video");
+      if (!vid || stage.classList.contains("is-static")) return;
+      if (!visible.has(stage) || document.hidden || !motion.matches) {
+        vid.pause();
+        return;
+      }
+      vid.play().catch((err) => {
+        if (err.name !== "AbortError") stage.classList.add("is-static");
+      });
     }
 
-    const playStage = (stage) => {
-      if (stage.classList.contains("is-static")) return;
-      const vid = stage.querySelector("video");
-      if (!vid) return;
-      vid.play().catch((err) => {
-        if (err && err.name === "AbortError") return;
-        stage.classList.add("is-static");
-      });
-    };
-
-    const pauseStage = (stage) => {
-      const vid = stage.querySelector("video");
-      if (vid && !vid.paused) vid.pause();
-    };
+    const io = typeof IntersectionObserver === "function"
+      ? new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) visible.add(entry.target);
+            else visible.delete(entry.target);
+            syncStage(entry.target);
+          }
+        }, { rootMargin: "120px 0px", threshold: 0.05 })
+      : null;
 
     for (const stage of stages) {
       const vid = stage.querySelector("video");
@@ -329,34 +243,15 @@
         continue;
       }
       vid.addEventListener("error", () => stage.classList.add("is-static"));
+      if (io) io.observe(stage);
+      else {
+        visible.add(stage);
+        syncStage(stage);
+      }
     }
-
-    if (typeof IntersectionObserver === "function") {
-      const io = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (entry.isIntersecting && !document.hidden) playStage(entry.target);
-            else pauseStage(entry.target);
-          }
-        },
-        { rootMargin: "120px 0px", threshold: 0.05 },
-      );
-      for (const stage of stages) io.observe(stage);
-      document.addEventListener("visibilitychange", () => {
-        if (document.hidden) {
-          for (const stage of stages) pauseStage(stage);
-        } else {
-          for (const stage of stages) {
-            const rect = stage.getBoundingClientRect();
-            if (rect.bottom > -120 && rect.top < window.innerHeight + 120) {
-              playStage(stage);
-            }
-          }
-        }
-      });
-    } else {
-      for (const stage of stages) playStage(stage);
-    }
+    const syncVisible = () => visible.forEach(syncStage);
+    document.addEventListener("visibilitychange", syncVisible);
+    motion.addEventListener("change", syncVisible);
   }
 
   // ---- Interactive Agent Stage (Cuso collaborating with Claude Code, Hermes, Grok Bot, OpenClaw, Meta Muse, Codex) ----
@@ -376,10 +271,9 @@
       for (const vid of cusoStage.querySelectorAll("video[data-pose]")) {
         const pose = vid.dataset.pose;
         if (pose) videosByPose.set(pose, vid);
-        vid.addEventListener("error", () => cusoStage.classList.add("is-static"));
-      }
-      if (reducedMotion || videosByPose.size === 0) {
-        cusoStage.classList.add("is-static");
+        vid.addEventListener("error", () => {
+          if (vid.classList.contains("is-active")) cusoStage.classList.add("is-static");
+        });
       }
     }
 
@@ -387,8 +281,8 @@
       claude: {
         name: "Claude Code",
         pose: "idea",
-        ask: '"Draft next week\'s LinkedIn launch posts for v2.4."',
-        reply: '"Done. 4 on-brand drafts are queued in your calendar for your OK."',
+        ask: '"Turn v2.4 release notes into an X thread, a 15s Studio video, and our newsletter draft."',
+        reply: '"Rendered the video in Studio, queued your X thread and newsletter draft, and built approval links."',
       },
       hermes: {
         name: "Hermes",
@@ -411,7 +305,7 @@
       metamuse: {
         name: "Meta Muse",
         pose: "idea",
-        ask: '"Turn our winning Meta ads into this week\'s Reels and posts."',
+        ask: '"Turn our winning search ads into this week\'s Reels and posts."',
         reply: '"Built 3 Reel scripts and 4 social drafts queued for your OK."',
       },
       codex: {
@@ -425,21 +319,29 @@
     const order = tiles.map((t) => t.dataset.agent);
     let idx = 0;
     let currentKey = order[0];
-    let stageVisible = true;
-    let timer = null;
+    let stageVisible = typeof IntersectionObserver !== "function";
+    let picked = false;
+    let timer;
+
+    function canPlay() {
+      return stageVisible && motion.matches && !document.hidden;
+    }
 
     function syncVideoPose(pose) {
-      if (!cusoStage || cusoStage.classList.contains("is-static")) return;
-      for (const [p, vid] of videosByPose.entries()) {
-        if (p === pose) {
-          vid.classList.add("is-active");
-          if (stageVisible && !document.hidden) {
-            vid.play().catch(() => cusoStage.classList.add("is-static"));
-          }
-        } else {
-          vid.classList.remove("is-active");
-          if (!vid.paused) vid.pause();
+      if (!cusoStage) return;
+      const active = videosByPose.get(pose);
+      cusoStage.classList.toggle("is-static", !active || Boolean(active.error));
+      for (const vid of videosByPose.values()) {
+        vid.classList.toggle("is-active", vid === active);
+        if (vid !== active || !canPlay() || vid.error) {
+          vid.pause();
+          continue;
         }
+        vid.play().catch((err) => {
+          if (err.name !== "AbortError" && vid.classList.contains("is-active")) {
+            cusoStage.classList.add("is-static");
+          }
+        });
       }
     }
 
@@ -448,7 +350,11 @@
       if (!s) return;
       currentKey = key;
       idx = order.indexOf(key);
-      tiles.forEach((t) => t.classList.toggle("is-active", t.dataset.agent === key));
+      for (const tile of tiles) {
+        const active = tile.dataset.agent === key;
+        tile.classList.toggle("is-active", active);
+        tile.setAttribute("aria-pressed", String(active));
+      }
       img.dataset.pose = s.pose;
       img.src = poseSrc(s.pose);
       syncVideoPose(s.pose);
@@ -457,45 +363,35 @@
       reply.textContent = s.reply;
     }
 
-    if (cusoStage && !reducedMotion && typeof IntersectionObserver === "function") {
-      const io = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            stageVisible = entry.isIntersecting;
-            const activePose = SCENES[currentKey]?.pose || "idea";
-            if (stageVisible && !document.hidden) {
-              syncVideoPose(activePose);
-            } else {
-              for (const vid of videosByPose.values()) {
-                if (!vid.paused) vid.pause();
-              }
-            }
-          }
-        },
-        { rootMargin: "120px 0px", threshold: 0.05 },
-      );
-      io.observe(cusoStage);
+    function syncPlayback() {
+      syncVideoPose(SCENES[currentKey].pose);
+      clearInterval(timer);
+      if (canPlay() && !picked) {
+        timer = setInterval(() => select(order[(idx + 1) % order.length]), 4200);
+      }
+    }
+
+    if (typeof IntersectionObserver === "function") {
+      const io = new IntersectionObserver((entries) => {
+        stageVisible = entries.at(-1).isIntersecting;
+        syncPlayback();
+      }, { rootMargin: "120px 0px", threshold: 0.05 });
+      io.observe(stage);
     }
 
     tiles.forEach((tile) => {
       tile.addEventListener("click", () => {
+        picked = true;
+        clearInterval(timer);
         select(tile.dataset.agent);
-        if (timer) {
-          clearInterval(timer);
-          timer = null;
-        }
       });
     });
 
     document.addEventListener("cmo:theme-change", () => select(currentKey));
+    document.addEventListener("visibilitychange", syncPlayback);
+    motion.addEventListener("change", syncPlayback);
     select(currentKey);
-
-    if (!reducedMotion) {
-      timer = setInterval(() => {
-        idx = (idx + 1) % order.length;
-        select(order[idx]);
-      }, 4200);
-    }
+    if (stageVisible) syncPlayback();
   }
 
   // ---- Special Friend Invite Card (?ref=<code>) ----
@@ -610,15 +506,18 @@
     });
   }
 
-  function initLiveWaitlistCount() {
-    const countEl = document.getElementById("wlCount");
-    if (!countEl) return;
+  function initFoundersInCount() {
+    const countEl = document.getElementById("wlIn");
+    const wrap = document.getElementById("wlInWrap");
+    const sep = document.getElementById("wlInSep");
+    if (!countEl || !wrap || !sep) return;
     fetch("/api/waitlist?stats=1", { headers: { Accept: "application/json" } })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data && typeof data.totalWaitlist === "number" && data.totalWaitlist > 0) {
-          countEl.textContent = String(data.totalWaitlist);
-        }
+        if (!data || typeof data.alreadyIn !== "number" || data.alreadyIn <= 0) return;
+        countEl.textContent = data.alreadyIn.toLocaleString("en-US");
+        wrap.hidden = false;
+        sep.hidden = false;
       })
       .catch(() => {});
   }
@@ -630,5 +529,5 @@
   initPlatformPills();
   initAgentStage();
   initCopyButtons();
-  initLiveWaitlistCount();
+  initFoundersInCount();
 })();

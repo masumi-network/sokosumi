@@ -75,3 +75,18 @@ export function seoReviewIdentity(command: SeoCommand) {
     return "session";
   return analysis?.sharedBrief ? "viewer" : null;
 }
+
+/** One action of one check; action ids repeat across checks. */
+export function seoActionKey(action: { observationId: string; id: string }) {
+  return `${action.observationId}:${action.id}`;
+}
+
+/** A manual Run uses the frozen schedule revision. Other launches use their Core idempotency key. */
+export function seoLaunchKey(command: SeoCommand) {
+  if (command.kind === "request_analysis") return command.body.idempotencyKey;
+  if (command.kind === "create_monitor") return command.body.operationId;
+  if (command.kind === "monitor_run_now")
+    return `run:${command.monitorId}:${command.expectedRevision}`;
+  if (command.kind === "continue_crawl") return command.idempotencyKey;
+  return null;
+}

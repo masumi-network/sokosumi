@@ -79,6 +79,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     if (deleted.memberIds.length > 0) {
+      // awaited-publish: Revocation notice: the removed member's open tabs must drop the room
+      // awaited-publish: before this answer says the removal happened.
       const [revokeResult] = await Promise.allSettled([
         publishChatMembershipRevokedToUsers(
           deleted.id,

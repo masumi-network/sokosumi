@@ -4,6 +4,7 @@ import {
   CircleAlert,
   CircleCheck,
   CreditCard,
+  Mail,
   MessageCircle,
   TriangleAlert,
 } from "lucide-react";
@@ -36,6 +37,7 @@ describe("getNotificationIcon", () => {
     ["TASK", "Notifications.Task.scheduleRepaired", Bell],
     ["PROJECT", "Notifications.Project.closed", CircleCheck],
     ["PROJECT", "Notifications.Project.closeFailed", TriangleAlert],
+    ["MAILBOX", "Notifications.Mailbox.assigned", Mail],
     ["SYSTEM", "notifications.vendorGrant.pending", Bell],
   ] as const)("%s %s", (kind, messageKey, expected) => {
     expect(getNotificationIcon({ kind, messageKey })).toBe(expected);

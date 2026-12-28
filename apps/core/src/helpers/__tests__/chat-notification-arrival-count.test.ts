@@ -52,7 +52,8 @@ vi.mock("@/lib/db/prisma", () => {
       rows.find((row) => matches(row, where)) ?? null,
     findUnique: async ({ where }: { where: NotificationWhere }) =>
       rows.find((row) => matches(row, where)) ?? null,
-    create: async ({ data }: { data: NotificationData }) => insert(data),
+    createManyAndReturn: async ({ data }: { data: NotificationData[] }) =>
+      data.map(insert),
     createMany: async ({ data }: { data: NotificationData }) => {
       if (
         rows.some((row) =>

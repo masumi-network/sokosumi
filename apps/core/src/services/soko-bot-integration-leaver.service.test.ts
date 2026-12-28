@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   integrationFindMany: vi.fn(),
   integrationDelete: vi.fn(),
   revoke: vi.fn(),
+  clearStoredCalendarsOf: vi.fn(),
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
@@ -17,6 +18,9 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   revokeSokoBotIntegrationAccounts: mocks.revoke,
+}));
+vi.mock("@/services/connected-calendar-store", () => ({
+  clearStoredCalendarsOf: mocks.clearStoredCalendarsOf,
 }));
 
 import { expectCoreLog } from "@/test/core-log";
@@ -55,6 +59,13 @@ describe("disconnectLeaverSokoBotIntegrations", () => {
     });
     expect(mocks.integrationFindMany).not.toHaveBeenCalled();
     expect(mocks.integrationDelete).not.toHaveBeenCalled();
+    expect(mocks.clearStoredCalendarsOf).not.toHaveBeenCalled();
+  });
+
+  it("deletes the stored copy of the leaver's calendars in the Organization", async () => {
+    mocks.integrationFindMany.mockResolvedValue([]);
+    await disconnectLeaverSokoBotIntegrations("leaver", "org");
+    expect(mocks.clearStoredCalendarsOf).toHaveBeenCalledWith("leaver", "org");
   });
 
   it("disconnects the leaver's shared bot integrations and keeps personal ones", async () => {

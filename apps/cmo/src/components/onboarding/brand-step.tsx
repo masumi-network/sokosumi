@@ -324,6 +324,7 @@ export function brandTiles(
 }
 
 interface BrandStepProps {
+  galleryStatus?: ReactNode;
   overview: CmoOverview;
   messages: CusoMessage[];
   /** Sends what is off to Cuso in the chat; used when there is no onFix. */
@@ -359,6 +360,7 @@ interface BrandStepProps {
 
 /** What Cuso learned, as the founder's brand: a promise, six tiles, a side panel. */
 export function BrandStep({
+  galleryStatus,
   overview,
   messages,
   onCorrect,
@@ -413,11 +415,15 @@ export function BrandStep({
   const fixing = onFix
     ? overview.botStatus === "RUNNING" && overview.work?.change === "fix"
     : sent !== null && !answered && !stale;
-  // Right after research Cuso is still wrapping up his turn for a few seconds.
-  // The plan he starts next runs for minutes and never holds the founder.
+  // Neither the research turn wrapping up (it took 50 seconds on 2026-12-18)
+  // nor the plan Cuso starts next holds the founder: Core starts the plan
+  // itself once the research ends. Any other running turn still does.
+  const researchEnding =
+    overview.work?.kind === "research" && overview.work.status === "running";
   const finishing =
     !fixing &&
     !stale &&
+    !researchEnding &&
     overview.botStatus === "RUNNING" &&
     overview.work?.kind !== "strategy";
 
@@ -510,10 +516,10 @@ export function BrandStep({
   const left = questions.filter((question) => !question.answer);
   const openQuestion = questions.findIndex((question) => !question.answer);
   const current = questions[openQuestion];
-  // A no waits for Cuso to rewrite its section; opened again after the plan,
+  // A no or a note waits for Cuso to rewrite its section; opened again after the plan,
   // the founder sends him to fix it instead of moving on.
   const corrections = questions.filter(
-    (question) => question.answer === "no" && question.corrected === false,
+    (question) => question.answer && question.corrected === false,
   ).length;
   const lead = corrections > 0 ? undefined : ahead;
   const insights = brain.reveal?.insights ?? [];
@@ -620,6 +626,7 @@ export function BrandStep({
             </details>
           ) : null}
 
+          {overview.brandMedia ? null : galleryStatus}
           {overview.brandMedia && siteFinds(overview.brandMedia) > 0 ? (
             <details className="ob-fold ob-found">
               <summary>

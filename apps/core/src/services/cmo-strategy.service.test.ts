@@ -4,6 +4,7 @@ import {
   marketingStrategyPlanSchema,
 } from "@sokosumi/soko-bot";
 import {
+  afterAll,
   afterEach,
   beforeEach,
   describe,
@@ -25,10 +26,14 @@ import {
   eventFindFirst,
   eventFindMany,
   expireTurn,
+  memoryRevisionFindFirst,
+  messageFindFirst,
   postCreateMany,
   postFindFirst,
   postFindMany,
   postUpdateMany,
+  projectAdAccountFindFirst,
+  projectAdAccountUpdateMany,
   projectFindFirst,
   projectUpdate,
   referenceFindMany,
@@ -46,10 +51,24 @@ import {
 
 const kickCmoProduction = vi.hoisted(() => vi.fn());
 const postSokoBotOwnerNotice = vi.hoisted(() => vi.fn());
+// Meta ads are off (META_ADS_OFFERED); tests turn it off where that matters.
+const meta = vi.hoisted(() => ({ offered: true }));
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  get META_ADS_OFFERED() {
+    return meta.offered;
+  },
+}));
+
 vi.mock("@/services/soko-bot-chat.service", () => ({
   postSokoBotOwnerNotice,
+  sokoBotNoticeClientMessageId: (key: string) => `soko-bot:notice:${key}`,
 }));
 vi.mock("@/services/cmo-production.service", () => ({ kickCmoProduction }));
+const logUnwrittenRecoveryEmail = vi.hoisted(() => vi.fn());
+vi.mock("@/services/cuso-email-asks.service", () => ({
+  logUnwrittenRecoveryEmail,
+}));
 vi.mock("@/services/cmo-industry.service", () => ({
   cmoIndustryBeforePlan: vi.fn(async () => undefined),
   cmoIndustryPillarProblems: vi.fn(async () => null),
@@ -145,6 +164,7 @@ import {
   startNextCmoChange,
   withoutDashes,
   withoutUnaskedAds,
+  withoutUnpaidAds,
 } from "./cmo-strategy.service";
 
 const detectSiteLanguageMock = vi.hoisted(() => vi.fn());
@@ -529,8 +549,342 @@ describe("requestCmoStrategy", () => {
     });
     expect(plan(added).summary).toBe("Ads around the owner's budget.");
     expect(added.plan).toMatchObject({
-      ads: { monthly: 500, currency: "EUR", setByOwner: true },
+      // The managed budget is US dollars, whatever currency was sent.
+      ads: { monthly: 500, currency: "USD", setByOwner: true },
     });
+  });
+});
+
+describe("the managed budget and the Meta budget are apart", () => {
+  const oldAds = {
+    monthly: 400,
+    currency: "EUR",
+    expect: "Orders",
+    without: "Posts",
+    setByOwner: true,
+  };
+
+  const cuso = {
+    ...HIRE,
+    userId: "user-1",
+    businessName: "Acme",
+    goals: "More sales",
+    brandBrain: {
+      summary: "Acme sells rockets.",
+      voice: { tone: "Direct", do: [], dont: [], examples: [] },
+      audience: ["Founders"],
+      products: ["Rockets"],
+      competitors: [],
+      channels: [],
+      profile: {},
+    },
+  };
+
+  it("moves a budget from before the split to the Meta account, then sets US dollars", async () => {
+    cusoFind.mockResolvedValue(cuso);
+    // 400.019 approved: the account gets it rounded down, never up.
+    const running = seedStrategy(
+      { ...strategy, ads: { ...oldAds, monthly: 400.019 } },
+      { approvedAt: new Date("2026-10-01T09:00:00Z") },
+    );
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "EUR",
+      monthlyBudget: 400.01,
+    });
+    startTurn.mockResolvedValue({ turnId: "turn-9" });
+
+    await setCmoAdBudget({
+      projectId: "project-1",
+      userId: "user-1",
+      monthly: 500,
+    });
+
+    expect(projectAdAccountUpdateMany).toHaveBeenCalledWith({
+      where: {
+        projectId: "project-1",
+        provider: "meta_ads",
+        currency: { equals: "EUR", mode: "insensitive" },
+        monthlyBudget: null,
+      },
+      data: { monthlyBudget: 400.01 },
+    });
+    const added = strategyRows.find((row) => row.id !== running.id)!;
+    expect(added.plan).toMatchObject({
+      ads: {
+        monthly: 500,
+        currency: "USD",
+        meta: { monthly: 400.01, currency: "EUR" },
+      },
+    });
+    expect(startTurn.mock.lastCall?.[0]).toMatchObject({
+      message: expect.stringContaining("fully managed Google ads is USD 500"),
+    });
+  });
+
+  it("never copies a draft's amount to the Meta account", async () => {
+    cusoFind.mockResolvedValue(cuso);
+    seedStrategy(
+      { ...strategy, ads: { ...oldAds, monthly: 300 } },
+      { approvedAt: new Date("2026-10-01T09:00:00Z") },
+    );
+    // Cuso's newer proposal, which the owner never approved.
+    seedStrategy({ ...strategy, ads: { ...oldAds, monthly: 3000 } });
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "EUR",
+      monthlyBudget: 300,
+    });
+    startTurn.mockResolvedValue({ turnId: "turn-9" });
+    await setCmoAdBudget({
+      projectId: "project-1",
+      userId: "user-1",
+      monthly: 500,
+    });
+    expect(projectAdAccountUpdateMany).toHaveBeenCalledTimes(1);
+    expect(projectAdAccountUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { monthlyBudget: 300 } }),
+    );
+  });
+
+  it("copies nothing when only a draft carries the old budget", async () => {
+    cusoFind.mockResolvedValue(cuso);
+    seedStrategy({ ...strategy, ads: oldAds });
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "EUR",
+      monthlyBudget: null,
+    });
+    startTurn.mockResolvedValue({ turnId: "turn-9" });
+    await setCmoAdBudget({
+      projectId: "project-1",
+      userId: "user-1",
+      monthly: 500,
+    });
+    expect(projectAdAccountUpdateMany).not.toHaveBeenCalled();
+    const added = strategyRows.at(-1)!;
+    expect(added.plan).toMatchObject({ ads: { monthly: 500 } });
+    expect((added.plan as { ads: object }).ads).not.toHaveProperty(
+      "meta.monthly",
+    );
+  });
+
+  it.each([
+    [44.699999999999996, 44.69],
+    [34.8, 34.8],
+  ])(
+    "carries %d over as %d, never a cent more",
+    async (approvedMonthly, stored) => {
+      cusoFind.mockResolvedValue(cuso);
+      seedStrategy(
+        { ...strategy, ads: { ...oldAds, monthly: approvedMonthly } },
+        { approvedAt: new Date("2026-10-01T09:00:00Z") },
+      );
+      startTurn.mockResolvedValue({ turnId: "turn-9" });
+      await setCmoAdBudget({
+        projectId: "project-1",
+        userId: "user-1",
+        monthly: 500,
+      });
+      expect(projectAdAccountUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { monthlyBudget: stored } }),
+      );
+    },
+  );
+
+  it("leaves the Meta account alone when the budget was US dollars already", async () => {
+    cusoFind.mockResolvedValue(cuso);
+    seedStrategy({ ...strategy, ads: { ...oldAds, currency: "usd" } });
+    startTurn.mockResolvedValue({ turnId: "turn-9" });
+    await setCmoAdBudget({
+      projectId: "project-1",
+      userId: "user-1",
+      monthly: 500,
+    });
+    expect(projectAdAccountUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("saves the Meta budget the account holds, whatever Cuso sent", async () => {
+    cusoFind.mockResolvedValue(HIRE);
+    seedStrategy({
+      ...strategy,
+      ads: {
+        ...oldAds,
+        monthly: 0,
+        currency: "USD",
+        meta: { monthly: 9999, currency: "EUR" },
+      },
+    });
+    const newest = () =>
+      plan(strategyRows.at(-1)!) as unknown as MarketingStrategyPlan;
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "eur",
+      monthlyBudget: new Prisma.Decimal("250.50"),
+    } as never);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, { summary: "One." });
+    expect(newest().ads).toMatchObject({
+      monthly: 0,
+      meta: { monthly: 250.5, currency: "EUR" },
+    });
+
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "EUR",
+      monthlyBudget: new Prisma.Decimal(0),
+    } as never);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, { summary: "Two." });
+    expect(newest().summary).toBe("Two.");
+    expect(newest().ads?.meta).toBeUndefined();
+  });
+
+  const entry = (id: string, channel: string) => ({
+    id,
+    date: "2026-11-20",
+    channel,
+    format: "ad",
+    title: id,
+    status: "idea",
+  });
+  const both = (ads: object) =>
+    ({
+      channels: [],
+      funnel: [],
+      calendar: [entry("g", "google_ads"), entry("m", "meta_ads")],
+      ads: { ...oldAds, currency: "USD", ...ads },
+    }) as unknown as MarketingStrategyPlan;
+  const skipped = (stored: MarketingStrategyPlan) =>
+    stored.calendar
+      .filter((item) => item.status === "skipped")
+      .map((item) => item.id);
+
+  it("skips the ads of each budget that is zero, and only those", () => {
+    expect(skipped(withoutUnpaidAds(both({ monthly: 300 })))).toEqual(["m"]);
+    expect(
+      skipped(
+        withoutUnpaidAds(
+          both({ monthly: 0, meta: { monthly: 200, currency: "EUR" } }),
+        ),
+      ),
+    ).toEqual(["g"]);
+    expect(skipped(withoutUnpaidAds(both({ monthly: 0 })))).toEqual(["g", "m"]);
+    // An amount from before the split, in another currency, funds no Google ad.
+    expect(
+      skipped(withoutUnpaidAds(both({ monthly: 300, currency: "EUR" }))),
+    ).toEqual(["g", "m"]);
+    expect(
+      skipped(
+        withoutUnpaidAds(
+          both({ monthly: 300, meta: { monthly: 200, currency: "EUR" } }),
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("while Meta ads are off", () => {
+  const ad = (id: string, channel: string) => ({
+    id,
+    date: "2026-11-20",
+    time: "09:00",
+    channel,
+    format: "image_ad",
+    title: id,
+    status: "idea" as const,
+  });
+  const metaChannel = {
+    channel: "meta_ads",
+    why: "Reach",
+    cadence: "1 a week",
+  };
+  const newest = () =>
+    plan(strategyRows.at(-1)!) as unknown as MarketingStrategyPlan;
+  afterAll(() => {
+    meta.offered = true;
+  });
+  beforeEach(() => {
+    meta.offered = false;
+    cusoFind.mockResolvedValue(HIRE);
+    // A Meta budget, so only the switch can keep the pieces out.
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "EUR",
+      monthlyBudget: new Prisma.Decimal(250),
+    } as never);
+  });
+
+  it("saves no new Meta ads channel or piece", async () => {
+    seedStrategy(strategy);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, {
+      channels: [...strategy.channels, metaChannel],
+      calendar: [...strategy.calendar, ad("m-new", "meta_ads")],
+    } as never);
+    expect(newest().channels.map((c) => c.channel)).not.toContain("meta_ads");
+    expect(newest().calendar.map((e) => e.id)).not.toContain("m-new");
+  });
+
+  it("keeps the Meta channel and pieces already planned", async () => {
+    seedStrategy({
+      ...strategy,
+      channels: [...strategy.channels, metaChannel],
+      calendar: [...strategy.calendar, ad("m-old", "meta_ads")],
+    } as never);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, { summary: "Sharper." });
+    expect(newest().channels.map((c) => c.channel)).toContain("meta_ads");
+    expect(newest().calendar.map((e) => e.id)).toContain("m-old");
+  });
+
+  it("saves no new Meta ads proposal, campaign channel or before and after", async () => {
+    seedStrategy(strategy);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, {
+      proposals: [
+        { channel: "meta_ads", what: "Feed ads", why: "Reach", perMonth: 4 },
+      ],
+      beforeAfter: [{ channel: "meta_ads", before: "None", after: "Weekly" }],
+      campaigns: [
+        {
+          id: "launch",
+          name: "Launch",
+          message: "Try it",
+          channels: ["linkedin", "meta_ads"],
+          start: "2026-11-01",
+          end: "2026-11-30",
+          metric: "Signups",
+        },
+      ],
+    } as never);
+    expect(JSON.stringify(newest())).not.toContain("meta_ads");
+  });
+
+  it("tells a chat calendar save too", async () => {
+    seedStrategy(strategy);
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        { calendar: [ad("m-new", "meta_ads")] } as never,
+        { turnId: "turn-1", part: "calendar" },
+      ),
+    ).rejects.toThrow("Meta ads are not available yet");
+  });
+
+  it("drops them quietly on Core's own strategy turn", async () => {
+    seedStrategy(strategy);
+    turnFindUnique.mockResolvedValue({
+      clientTurnId: "cmo:strategy:bot-1:1",
+    } as never);
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      { calendar: [...strategy.calendar, ad("m-new", "meta_ads")] } as never,
+      { turnId: "turn-1", part: "all" },
+    );
+    expect(newest().calendar.map((e) => e.id)).not.toContain("m-new");
+    turnFindUnique.mockReset();
+  });
+
+  it("tells Cuso when a chat change adds a Meta ad", async () => {
+    seedStrategy(strategy);
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        { calendar: [ad("m-new", "meta_ads")] } as never,
+        { turnId: "turn-1", part: "patch" },
+      ),
+    ).rejects.toThrow("Meta ads are not available yet");
+    expect(strategyRows).toHaveLength(1);
   });
 });
 
@@ -592,6 +946,24 @@ describe("the plan starts when the research ends", () => {
     expect(isEvalCusoProject).not.toHaveBeenCalled();
     expect(startTurn).not.toHaveBeenCalled();
     expect(kickCmoProduction).not.toHaveBeenCalled();
+  });
+
+  it("logs a recovery turn that ended without its email, and only that kind", async () => {
+    await afterCmoTurn({
+      sokoBotId: "bot-1",
+      userId: "user-1",
+      clientTurnId: "cmo:recovery:thread-1",
+      turnId: "turn-9",
+    });
+    expect(logUnwrittenRecoveryEmail).toHaveBeenCalledWith("turn-9", "bot-1");
+    logUnwrittenRecoveryEmail.mockClear();
+    await afterCmoTurn({
+      sokoBotId: "bot-1",
+      userId: "user-1",
+      clientTurnId: "chat:1",
+      turnId: "turn-10",
+    });
+    expect(logUnwrittenRecoveryEmail).not.toHaveBeenCalled();
   });
 
   it("defers post-apply production scoped to the patch's entries and skips production when zero entries need it", async () => {
@@ -785,7 +1157,29 @@ describe("the plan starts when the research ends", () => {
       }),
     ).resolves.toEqual({ turnId: "ads-1" });
     expect(JSON.stringify(startTurn.mock.calls[0])).toContain(
-      "My ad budget is USD 300 a month",
+      "My budget for fully managed Google ads is USD 300 a month",
+    );
+    expect(projectUpdate).toHaveBeenCalledWith({
+      where: { id: "project-1" },
+      data: { cmoPendingAdBudget: Prisma.DbNull },
+    });
+  });
+
+  it("drops a budget queued in another currency before the split", async () => {
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    seedStrategy(strategy);
+    cusoFind.mockResolvedValue({
+      ...cuso,
+      pendingAdBudget: { monthly: 300, currency: "EUR", userId: "user-1" },
+    });
+    turnFindFirst.mockResolvedValue(planTurn(1, "COMPLETED"));
+    await afterCmoTurn({
+      sokoBotId: "bot-1",
+      userId: "user-1",
+      clientTurnId: "cmo:strategy:bot-1:1",
+    });
+    expect(JSON.stringify(startTurn.mock.calls)).not.toContain(
+      "fully managed Google ads",
     );
     expect(projectUpdate).toHaveBeenCalledWith({
       where: { id: "project-1" },
@@ -1055,6 +1449,31 @@ describe("the plan starts when the research ends", () => {
     expect(postSokoBotOwnerNotice).not.toHaveBeenCalled();
   });
 
+  it("finds the ready notice of a version after any later save of it", async () => {
+    const { cmoStrategyAnnouncedReady } = await import(
+      "./cmo-strategy.service"
+    );
+    messageFindFirst.mockResolvedValueOnce({ id: "notice-1" });
+    await expect(
+      cmoStrategyAnnouncedReady("room-1", "strategy-1"),
+    ).resolves.toBe(true);
+    expect(messageFindFirst).toHaveBeenLastCalledWith({
+      where: {
+        roomId: "room-1",
+        deletedAt: null,
+        clientMessageId: {
+          startsWith: "soko-bot:notice:cmo-strategy-ready:strategy-1:",
+        },
+      },
+      select: { id: true },
+    });
+
+    messageFindFirst.mockResolvedValueOnce(null);
+    await expect(
+      cmoStrategyAnnouncedReady("room-1", "strategy-2"),
+    ).resolves.toBe(false);
+  });
+
   it("finishes nothing for a whole month, an approved one, or a Cuso who saves in two calls", async () => {
     // Four weeks at "3 a week", the cadence the owner asked for: twelve pieces.
     const day = (index: number) => ({
@@ -1128,6 +1547,36 @@ describe("the plan starts when the research ends", () => {
       startCmoPlanAfterResearch({ sokoBotId: "bot-1", userId: "user-1" }),
     ).resolves.toBeNull();
     expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("starts the first plan after an admin in-place restart even when pre-restart strategy turns exist", async () => {
+    const preRestart = planTurn(30, "COMPLETED");
+    const restartedAt = new Date(preRestart.createdAt.getTime() + 60_000);
+    memoryRevisionFindFirst.mockResolvedValueOnce({ createdAt: restartedAt });
+    turnFindFirst.mockImplementationOnce(
+      async (args?: { where?: { createdAt?: { gte?: Date } } }) => {
+        if (
+          args?.where?.createdAt?.gte &&
+          preRestart.createdAt < args.where.createdAt.gte
+        ) {
+          return null;
+        }
+        return preRestart;
+      },
+    );
+    startTurn.mockResolvedValue({ turnId: "plan-after-restart" });
+
+    await expect(
+      startCmoPlanAfterResearch({ sokoBotId: "bot-1", userId: "user-1" }),
+    ).resolves.toEqual({ turnId: "plan-after-restart" });
+    expect(turnFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: "bot-1",
+          createdAt: { gte: restartedAt },
+        }),
+      }),
+    );
   });
 
   it("starts the first plan after a brand fix that ran before it", async () => {
@@ -1231,13 +1680,26 @@ describe("the plan starts when the research ends", () => {
     expect(projectUpdate).toHaveBeenCalledWith({
       where: { id: "project-1" },
       data: {
-        cmoPendingAdBudget: { monthly: 500, currency: "EUR", userId: "user-1" },
+        cmoPendingAdBudget: { monthly: 500, currency: "USD", userId: "user-1" },
       },
     });
   });
 });
 
 describe("saving versions", () => {
+  it("also blocks a direct save that contradicts the brief after the writer falls back", async () => {
+    cusoFind.mockResolvedValue(HIRE);
+    seedStrategy({ ...strategy, contentLanguage: "German" });
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        { summary: "A new headline." },
+        { turnId: "turn-1", requestedLanguage: "English" },
+      ),
+    ).rejects.toThrow("set contentLanguage to English");
+    expect(strategyRows).toHaveLength(1);
+  });
+
   it("adds a version per turn and completes it with the turn's later saves", async () => {
     cusoFind.mockResolvedValue(HIRE);
     const running = seedStrategy(strategy, {
@@ -1365,6 +1827,43 @@ describe("saving versions", () => {
           picture({ id: "p2", styleReferenceId: STYLE_A }),
         ]),
       ).rejects.toThrow("p2 and p1 use the same style reference");
+    });
+
+    it("allows cross-post siblings sharing a style reference in stored posts without blocking other pieces", async () => {
+      postFindMany.mockResolvedValue([
+        {
+          id: "01a10b97-d4d3-7264-b4d5-0a396e87c0a1",
+          status: "DRAFT",
+          planning: {
+            id: "m-tiktok-20261214-1",
+            title: "Shared video",
+            format: "video",
+            channel: "tiktok",
+            styleReferenceId: STYLE_B,
+          },
+        },
+        {
+          id: "01a10b97-d4d3-7264-b4d5-0a396e87c0a2",
+          status: "DRAFT",
+          planning: {
+            id: "m-tiktok-20261214-1@instagram",
+            videoOf: "m-tiktok-20261214-1",
+            title: "Shared video",
+            format: "reel",
+            channel: "instagram",
+            styleReferenceId: STYLE_B,
+          },
+        },
+      ]);
+
+      await expect(
+        savePieces([picture({ id: "p1", styleReferenceId: STYLE_A })]),
+      ).resolves.toBeDefined();
+      await expect(
+        savePieces([picture({ id: "p2", styleReferenceId: STYLE_B })]),
+      ).rejects.toThrow(
+        "p2 and m-tiktok-20261214-1 use the same style reference",
+      );
     });
 
     // cmo-v9 (2026-11-21): NMKR's visuals named "cream paper, dark ink, one
@@ -2319,6 +2818,14 @@ describe("plan questions", () => {
       '"Do you get about 30 orders a week?" No. What is true: About 80',
     );
     expect(note).toContain("You had assumed: About 30 orders a week.");
+    expect(
+      cmoPlanAnswerNote([
+        question("q1", { answer: "unsure", note: "We rebrand in January" }),
+        question("q2", { answer: "yes", note: "Mostly in the US" }),
+      ]),
+    ).toMatch(
+      /Not sure\. The owner added: We rebrand in January[\s\S]*Yes\. The owner added: Mostly in the US/,
+    );
   });
 });
 
@@ -2948,7 +3455,7 @@ describe("changes after the plan", () => {
     expect(startTurn.mock.lastCall?.[0]).toMatchObject({
       clientTurnId: expect.stringMatching(/:patch:/),
     });
-    expect(message()).toContain("EUR 300");
+    expect(message()).toContain("USD 300");
   });
 
   it("refuses to approve a month short of the volume it promises", async () => {
@@ -3005,7 +3512,7 @@ describe("changes after the plan", () => {
     expect(startTurn).not.toHaveBeenCalled();
   });
 
-  describe("a no on a Brand Brain question", () => {
+  describe("an answer to a Brand Brain question", () => {
     const asked = {
       ...essentials,
       questions: [
@@ -3017,7 +3524,7 @@ describe("changes after the plan", () => {
         },
       ],
     };
-    const answer = (value: "yes" | "no", note?: string) =>
+    const answer = (value: "yes" | "no" | "unsure", note?: string) =>
       answerCmoBrandQuestion({
         projectId: "project-1",
         userId: "user-1",
@@ -3110,6 +3617,102 @@ describe("changes after the plan", () => {
         note: `Not true: Acme starts at 9 dollars a month. True instead: ${note}`,
         fixed: false,
       });
+    });
+
+    it.each([
+      ["unsure", "was not sure"],
+      ["yes", "said yes"],
+    ] as const)(
+      "works a note on %s into the brand and the plan",
+      async (value, said) => {
+        turnFindFirst.mockResolvedValue(turn("plan", 2));
+
+        await answer(value, "We rebrand and launch in the US on January 2.");
+
+        const stored = brainUpdate.mock.lastCall?.[0].data.body;
+        expect(stored.questions[0]).toMatchObject({ corrected: false });
+        expect(stored.profile.pricing.fix).toMatchObject({
+          note: expect.stringContaining("launch in the US on January 2."),
+          fixed: false,
+        });
+
+        seedStrategy(wholePlan());
+        cusoFind.mockResolvedValue({ ...cuso, brandBrain: stored });
+        turnFindFirst.mockResolvedValue(turn("plan", 1, "COMPLETED"));
+        await expect(
+          startNextCmoChange({ sokoBotId: "bot-1", userId: "user-1" }),
+        ).resolves.toEqual({ turnId: "turn-9" });
+        expect(message()).toContain(
+          `and the owner ${said}, and added: We rebrand and launch in the US on January 2.`,
+        );
+        expect(message()).toContain("part patch");
+      },
+    );
+
+    it("takes a note back when the owner answers again without it", async () => {
+      turnFindFirst.mockResolvedValue(turn("plan", 2));
+      await answer("unsure", "We rebrand.");
+      await answer("unsure");
+
+      const stored = brainUpdate.mock.lastCall?.[0].data.body;
+      expect(stored.profile.pricing.fix).toMatchObject({ fixed: true });
+      expect(stored.questions[0]).not.toHaveProperty("corrected");
+    });
+
+    it("saves an answer whose note no longer fits beside the section's other fixes", async () => {
+      turnFindFirst.mockResolvedValue(turn("plan", 2));
+      const waiting = "x".repeat(1_900);
+      const full = {
+        ...asked,
+        profile: {
+          ...asked.profile,
+          pricing: {
+            ...asked.profile.pricing,
+            fix: {
+              note: waiting,
+              at: "2026-01-01T00:00:00.000Z",
+              fixed: false,
+            },
+          },
+        },
+      };
+      brainFindUnique.mockImplementation(async () => ({
+        body: brainUpdate.mock.lastCall?.[0].data.body ?? full,
+      }));
+      const note = "We launch in the US.".padEnd(400, ".");
+
+      await answer("unsure", note);
+
+      // The question carries the words; the fix's new time sends them.
+      const stored = brainUpdate.mock.lastCall?.[0].data.body;
+      expect(stored.questions[0]).toMatchObject({ note, corrected: false });
+      expect(stored.profile.pricing.fix.note).toBe(waiting);
+      expect(stored.profile.pricing.fix.at).not.toBe(
+        "2026-01-01T00:00:00.000Z",
+      );
+    });
+
+    it("asks nothing new when the same answer is tapped again after its section holds it", async () => {
+      const done = {
+        ...asked,
+        questions: [
+          {
+            ...asked.questions[0],
+            answer: "unsure",
+            note: "We rebrand.",
+            corrected: true,
+          },
+        ],
+      };
+      brainFindUnique.mockImplementation(async () => ({
+        body: brainUpdate.mock.lastCall?.[0].data.body ?? done,
+      }));
+      seedStrategy(wholePlan());
+      turnFindFirst.mockResolvedValue(turn("plan", 30, "COMPLETED"));
+
+      await answer("unsure", "We rebrand.");
+
+      expect(startTurn).not.toHaveBeenCalled();
     });
 
     it("leaves a yes in its section and starts nothing", async () => {
@@ -3371,12 +3974,92 @@ describe("withoutUnaskedAds", () => {
     });
   });
 
+  it("keeps Meta ads on the owner's own Meta budget, and still takes Google ads out", () => {
+    const withMeta = {
+      ...plan,
+      channels: [...plan.channels, { channel: "meta_ads", cadence: "2 ads" }],
+      calendar: [
+        ...plan.calendar,
+        { ...plan.calendar[1], id: "meta1", channel: "meta_ads" },
+      ],
+      ads: { ...plan.ads, meta: { monthly: 200, currency: "EUR" } },
+    } as unknown as MarketingStrategyPlan;
+    const kept = withoutUnaskedAds(withMeta);
+    expect(kept.channels.map((channel) => channel.channel)).toEqual([
+      "linkedin",
+      "meta_ads",
+    ]);
+    expect(kept.calendar.find((entry) => entry.id === "meta1")?.status).toBe(
+      "idea",
+    );
+    expect(kept.calendar.find((entry) => entry.id === "ad1")?.status).toBe(
+      "skipped",
+    );
+    expect(kept.ads).toMatchObject({
+      monthly: 0,
+      meta: { monthly: 200, currency: "EUR" },
+    });
+    // Without a Meta budget the Meta ads go too.
+    const none = withoutUnaskedAds({
+      ...withMeta,
+      ads: { ...withMeta.ads!, meta: undefined },
+    });
+    expect(none.calendar.find((entry) => entry.id === "meta1")?.status).toBe(
+      "skipped",
+    );
+  });
+
   it("keeps the ads once the owner said yes and set an amount", () => {
     const yes = {
       ...plan,
       ads: { ...plan.ads, setByOwner: true },
     } as MarketingStrategyPlan;
-    expect(withoutUnaskedAds(yes)).toBe(yes);
+    expect(withoutUnaskedAds(yes)).toEqual(yes);
+  });
+
+  it("takes Meta ads out when the Yes is for the managed budget and Meta has none", () => {
+    const yes = {
+      ...plan,
+      channels: [...plan.channels, { channel: "meta_ads", cadence: "2 ads" }],
+      calendar: [
+        ...plan.calendar,
+        { ...plan.calendar[1], id: "meta1", channel: "meta_ads" },
+      ],
+      funnel: [
+        {
+          ...plan.funnel[0],
+          channels: ["linkedin", "google_ads", "meta_ads"],
+          plays: [
+            ...plan.funnel[0]!.plays,
+            { channel: "meta_ads", what: "Meta ads" },
+          ],
+        },
+      ],
+      ads: { ...plan.ads, setByOwner: true },
+    } as unknown as MarketingStrategyPlan;
+    const kept = withoutUnaskedAds(yes);
+    expect(kept.channels.map((channel) => channel.channel)).toEqual([
+      "linkedin",
+      "Google_Ads",
+    ]);
+    expect(kept.calendar.find((entry) => entry.id === "meta1")?.status).toBe(
+      "skipped",
+    );
+    expect(kept.calendar.find((entry) => entry.id === "ad1")?.status).toBe(
+      "idea",
+    );
+    expect(kept.funnel[0]?.channels).toEqual(["linkedin", "google_ads"]);
+    expect(kept.funnel[0]?.plays.map((play) => play.channel)).toEqual([
+      "linkedin",
+      "google_ads",
+    ]);
+    expect(kept.ads?.monthly).toBe(600);
+    // With a Meta budget of the owner's own, they stay.
+    const paid = {
+      ...yes,
+      ads: { ...yes.ads!, meta: { monthly: 200, currency: "EUR" } },
+    };
+    expect(withoutUnaskedAds(paid)).toBe(paid);
   });
 
   it("clamps budget, currency, and ad destinations on approved-strategy patches without fresh owner authorization", async () => {
@@ -3442,6 +4125,11 @@ describe("withoutUnaskedAds", () => {
     expect(snuckPlan.channels.map((c) => c.channel)).toEqual(["google_ads"]);
 
     // A fresh owner authorization (setByOwner: true on this patch) allows expanding budget and destinations.
+    // Meta ads run on the Meta account's own budget, so that account needs one.
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "EUR",
+      monthlyBudget: 200,
+    });
     const authorized = await saveCmoStrategy(
       { sokoBotId: "bot-1" },
       {
@@ -4586,5 +5274,124 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
     expect(savedPlan.leftOut).toEqual([
       { channel: "facebook", why: "Owner: No Facebook for now." },
     ]);
+  });
+
+  it("migrates leaked research IDs from pillar.why and calendar[].brief into sourceIds and strips founder-facing prose", async () => {
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "ws-1",
+      businessName: "NMKR",
+      websiteUrl: "https://nmkr.io",
+      brandBrain: null,
+      brandBrainUpdatedAt: null,
+      brandBrainConfirmedAt: null,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    const saved = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ...strategy,
+        pillars: [
+          {
+            name: "Creator Launch Playbooks",
+            share: 50,
+            why: "Separate project setup from confirmed delivery (i3, i7, i11).",
+            sourceIds: ["i1", "i3"],
+          },
+          {
+            name: "Enterprise Tokenization",
+            share: 50,
+            why: "Show real institutional adoption benchmarks (sources: i5, i8 and i9).",
+          },
+        ],
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "ex-1",
+            brief:
+              "Walk through how a launch avoids checkout drop-off (i2, i6, i10, i12, i14, i16, i18).",
+            sourceIds: ["i2"],
+          },
+        ],
+      },
+      { turnId: "turn-sanitize-ids" },
+    );
+
+    const savedPlan = marketingStrategyPlanSchema.parse(saved.plan);
+    expect(savedPlan.pillars).toEqual([
+      {
+        name: "Creator Launch Playbooks",
+        share: 50,
+        why: "Separate project setup from confirmed delivery.",
+        sourceIds: ["i1", "i3", "i7", "i11"],
+      },
+      {
+        name: "Enterprise Tokenization",
+        share: 50,
+        why: "Show real institutional adoption benchmarks.",
+        sourceIds: ["i5", "i8", "i9"],
+      },
+    ]);
+    expect(savedPlan.calendar[0]?.brief).toBe(
+      "Walk through how a launch avoids checkout drop-off.",
+    );
+    expect(savedPlan.calendar[0]?.sourceIds).toEqual([
+      "i2",
+      "i6",
+      "i10",
+      "i12",
+      "i14",
+      "i16",
+    ]);
+  });
+
+  it("strips leaked research IDs from calendar why/claim/story/title and summary/plan why", async () => {
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "ws-1",
+      businessName: "NMKR",
+      websiteUrl: "https://nmkr.io",
+      brandBrain: null,
+      brandBrainUpdatedAt: null,
+      brandBrainConfirmedAt: null,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    const saved = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ...strategy,
+        summary: "Show real minting results (i1).",
+        why: "Ground the month in live proof; i4.",
+        pillars: [
+          { name: "Product", share: 100, why: "Real Studio mechanics." },
+        ],
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "ex-why-1",
+            title: "Book drops (i3)",
+            brief: "Highlight real Cardano book drops.",
+            why: "Show real Cardano book sales; i2.",
+            claim:
+              "More than 70 book titles shipped via our API (sources: i7).",
+            story: "Book.io used NMKR Studio (i9).",
+          },
+        ],
+      },
+      { turnId: "turn-sanitize-why" },
+    );
+
+    const savedPlan = marketingStrategyPlanSchema.parse(saved.plan);
+    expect(savedPlan.summary).toBe("Show real minting results.");
+    expect(savedPlan.why).toBe("Ground the month in live proof.");
+    expect(savedPlan.calendar[0]).toMatchObject({
+      title: "Book drops",
+      why: "Show real Cardano book sales.",
+      claim: "More than 70 book titles shipped via our API.",
+      story: "Book.io used NMKR Studio.",
+      sourceIds: ["i3", "i2", "i7", "i9"],
+    });
   });
 });

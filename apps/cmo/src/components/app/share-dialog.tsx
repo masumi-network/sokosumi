@@ -1,8 +1,8 @@
 "use client";
 
 import { Check, Copy, Gift, Mail, X } from "lucide-react";
-import { useState } from "react";
-import { useEventListener } from "../../hooks/effects/use-event-listener";
+import { useRef, useState } from "react";
+import { useModalDialog } from "../../hooks/effects/use-modal-dialog";
 import { AGENT_NAME } from "../../lib/agent";
 import { CusoVideo } from "../cuso-video";
 
@@ -39,9 +39,8 @@ export function ShareDialog({
 }: ShareDialogProps) {
   const [copied, setCopied] = useState(false);
 
-  useEventListener("window", "keydown", (event) => {
-    if (event.key === "Escape") onClose();
-  });
+  const dialog = useRef<HTMLDialogElement>(null);
+  useModalDialog(dialog, true, onClose);
 
   async function copyLink() {
     if (!referral?.shareUrl) return;
@@ -65,130 +64,127 @@ export function ShareDialog({
     : null;
 
   return (
-    <>
-      <div className="sheet-scrim" aria-hidden="true" onClick={onClose} />
-      <div
-        className="share-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="share-dialog-title"
-      >
-        <div className="share-dialog-head">
-          <span className="share-dialog-pill">
-            <Gift size={14} aria-hidden="true" />
-            Give 1 month, get 1 month
-          </span>
+    <dialog
+      ref={dialog}
+      className="share-dialog"
+      {...({ closedby: "any" } as Record<string, string>)}
+      aria-labelledby="share-dialog-title"
+    >
+      <div className="share-dialog-head">
+        <span className="share-dialog-pill">
+          <Gift size={14} aria-hidden="true" />
+          Give 1 month, get 1 month
+        </span>
+        <button
+          type="button"
+          className="ob-side-close"
+          aria-label="Close"
+          onClick={onClose}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="share-dialog-lead">
+        <CusoVideo
+          clip="idle"
+          fallback="friendly"
+          alt={`${AGENT_NAME} waving`}
+          size={96}
+        />
+        <h2 id="share-dialog-title">
+          Share {AGENT_NAME}, both get a month free
+        </h2>
+        <p className="muted">
+          Your friend sees 1 month free right on the pricing page. When they
+          subscribe to a paid plan, your next month is free too.
+        </p>
+      </div>
+
+      {loading ? (
+        <p className="muted share-dialog-status" role="status">
+          Loading your share link…
+        </p>
+      ) : error ? (
+        <div className="share-dialog-error">
+          <p className="alert" role="alert">
+            {error}
+          </p>
           <button
             type="button"
-            className="ob-side-close"
-            aria-label="Close"
-            onClick={onClose}
+            className="button button-small"
+            onClick={onRetry}
           >
-            <X size={16} aria-hidden="true" />
+            Try again
           </button>
         </div>
-
-        <div className="share-dialog-lead">
-          <CusoVideo
-            clip="idle"
-            fallback="friendly"
-            alt={`${AGENT_NAME} waving`}
-            size={96}
-          />
-          <h2 id="share-dialog-title">
-            Share {AGENT_NAME}, both get a month free
-          </h2>
-          <p className="muted">
-            Your friend sees 1 month free right on the pricing page. When they
-            subscribe to a paid plan, your next month is free too.
-          </p>
-        </div>
-
-        {loading ? (
-          <p className="muted share-dialog-status" role="status">
-            Loading your share link…
-          </p>
-        ) : error ? (
-          <div className="share-dialog-error">
-            <p className="alert" role="alert">
-              {error}
-            </p>
+      ) : referral ? (
+        <>
+          <div className="share-dialog-link-row">
+            <label className="ob-sr" htmlFor="share-referral-url">
+              Your share link
+            </label>
+            <input
+              id="share-referral-url"
+              type="text"
+              readOnly
+              value={referral.shareUrl}
+              onFocus={(event) => event.currentTarget.select()}
+            />
             <button
               type="button"
-              className="button button-small"
-              onClick={onRetry}
+              className="button"
+              autoFocus
+              onClick={() => void copyLink()}
             >
-              Try again
+              {copied ? (
+                <>
+                  <Check size={16} aria-hidden="true" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy size={16} aria-hidden="true" />
+                  Copy link
+                </>
+              )}
             </button>
           </div>
-        ) : referral ? (
-          <>
-            <div className="share-dialog-link-row">
-              <label className="ob-sr" htmlFor="share-referral-url">
-                Your share link
-              </label>
-              <input
-                id="share-referral-url"
-                type="text"
-                readOnly
-                value={referral.shareUrl}
-                onFocus={(event) => event.currentTarget.select()}
-              />
-              <button
-                type="button"
-                className="button"
-                autoFocus
-                onClick={() => void copyLink()}
+
+          <div className="share-dialog-actions">
+            {xIntentUrl ? (
+              <a
+                className="button button-secondary button-small"
+                href={xIntentUrl}
+                target="_blank"
+                rel="noopener noreferrer"
               >
-                {copied ? (
-                  <>
-                    <Check size={16} aria-hidden="true" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy size={16} aria-hidden="true" />
-                    Copy link
-                  </>
-                )}
-              </button>
-            </div>
+                Share on X
+              </a>
+            ) : null}
+            {mailtoUrl ? (
+              <a
+                className="button button-secondary button-small"
+                href={mailtoUrl}
+              >
+                <Mail size={14} aria-hidden="true" />
+                Email link
+              </a>
+            ) : null}
+          </div>
 
-            <div className="share-dialog-actions">
-              {xIntentUrl ? (
-                <a
-                  className="button button-secondary button-small"
-                  href={xIntentUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Share on X
-                </a>
-              ) : null}
-              {mailtoUrl ? (
-                <a
-                  className="button button-secondary button-small"
-                  href={mailtoUrl}
-                >
-                  <Mail size={14} aria-hidden="true" />
-                  Email link
-                </a>
-              ) : null}
+          <dl className="share-dialog-stats">
+            <div>
+              <dt>Friends signed up</dt>
+              <dd className="num">{referral.referralsCount}</dd>
             </div>
-
-            <dl className="share-dialog-stats">
-              <div>
-                <dt>Friends signed up</dt>
-                <dd className="num">{referral.referralsCount}</dd>
-              </div>
-              <div>
-                <dt>Free months earned</dt>
-                <dd className="num">{referral.rewardedCount}</dd>
-              </div>
-            </dl>
-          </>
-        ) : null}
-      </div>
-    </>
+            <div>
+              <dt>Free months earned</dt>
+              <dd className="num">{referral.rewardedCount}</dd>
+            </div>
+          </dl>
+        </>
+      ) : null}
+    </dialog>
   );
 }

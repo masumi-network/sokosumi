@@ -348,7 +348,13 @@ describe("RoomSessionComposer pasted Message link", () => {
 
   async function pasteAndAwaitQuote(editor: HTMLElement) {
     pasteText(editor, link);
-    await screen.findByText("Earlier point about launch risk");
+    // The first quote of a run renders cold; under CI load it took over the
+    // default second.
+    await screen.findByText(
+      "Earlier point about launch risk",
+      {},
+      { timeout: 5000 },
+    );
   }
 
   it("turns the pasted link into the pending quote and sends it without a body", async () => {
@@ -624,6 +630,36 @@ describe("RoomSessionComposer addMention", () => {
       expect(onSend).toHaveBeenCalledWith(
         expect.objectContaining({ mentionedIds: [BOT] }),
       );
+    });
+  });
+  it("has the chip and the caret after it as soon as it returns", async () => {
+    const BOT = "01a2262c-0000-7000-8000-000000000001";
+    const ref = createRef<RoomSessionComposerHandle>();
+    render(
+      <RoomSessionComposer
+        ref={ref}
+        roomId="room-caret"
+        draftKey={composeDraftKey.room("room-caret")}
+        mentions={{
+          [BOT]: { value: "Studio Helper", slug: "studio-helper" },
+        }}
+        placeholder="Message"
+        pendingQuote={null}
+        isSending={false}
+        showMentionShortcut
+        onSend={vi.fn()}
+      />,
+    );
+    const editor = await screen.findByRole("textbox");
+
+    // No waiting: a key pressed right after the click must land after the chip.
+    act(() => {
+      ref.current?.addMention(`@${BOT}:studio-helper`);
+      expect(editor.textContent).toContain("Studio Helper");
+      expect(document.activeElement).toBe(editor);
+      const caret = window.getSelection()!.getRangeAt(0);
+      expect(caret.startContainer).toBe(editor);
+      expect(caret.startOffset).toBe(editor.childNodes.length);
     });
   });
 });

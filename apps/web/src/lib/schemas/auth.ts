@@ -13,6 +13,9 @@ export type SocialProviderId = z.infer<typeof socialProviderIdSchema>;
 /** Every way to sign in, for analytics (`provider` on `sign_up` / `login`). */
 export const authMethodIdSchema = z.enum([
   ...socialProviderIdSchema.options,
+  // Sign in with Claude, from CMO.xyz's MCP connector (ADR 0097). Core
+  // starts it; Web only counts the sign-up.
+  "claude",
   "credential",
   "email-otp",
   "passkey",

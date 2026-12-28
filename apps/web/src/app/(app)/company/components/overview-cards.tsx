@@ -19,7 +19,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { HOLDER_CLASS } from "@/components/ui/holder-surface";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+  HOLDER_ITEM_HOVER_CLASS,
+} from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import {
   awayOn,
@@ -111,15 +115,17 @@ export function OverviewCards({
     ];
     return (
       <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
-        <p className="text-muted-foreground px-1 pt-1 text-sm">
-          {t("firstSteps")}
-        </p>
+        <p className="text-muted-foreground text-sm">{t("firstSteps")}</p>
         <ol className="flex flex-col gap-2">
           {steps.map((step, index) => (
             <li key={step.key}>
               <Link
                 href={step.href}
-                className="bg-background border-border hover:bg-accent focus-visible:ring-ring flex min-h-14 items-center gap-3 rounded-lg border px-3 py-2 outline-none transition-colors focus-visible:ring-2"
+                className={cn(
+                  HOLDER_ITEM_CLASS,
+                  HOLDER_ITEM_HOVER_CLASS,
+                  "focus-visible:ring-ring flex min-h-14 items-center gap-3 px-3 py-2 outline-none focus-visible:ring-2",
+                )}
               >
                 <span className="bg-quinary text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums">
                   {index + 1}
@@ -146,10 +152,7 @@ export function OverviewCards({
 
   return (
     <div
-      className={cn(
-        HOLDER_CLASS,
-        "grid gap-2 p-2 md:grid-cols-2 xl:grid-cols-3",
-      )}
+      className={cn(HOLDER_CLASS, "grid gap-2 md:grid-cols-2 xl:grid-cols-3")}
     >
       <OverviewCard
         icon={Users}

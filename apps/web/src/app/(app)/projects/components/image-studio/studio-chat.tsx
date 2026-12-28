@@ -519,7 +519,7 @@ function StudioConversation({
         ))}
         {isBusy ? (
           <p className="text-muted-foreground flex items-center gap-2 text-xs">
-            <Loader2 className="size-3 animate-spin" aria-hidden />
+            <Loader2 className="size-3 motion-safe:animate-spin" aria-hidden />
             {t("thinking")}
           </p>
         ) : null}

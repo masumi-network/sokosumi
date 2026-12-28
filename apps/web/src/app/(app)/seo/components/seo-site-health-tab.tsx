@@ -3,9 +3,15 @@
 import { Play } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
+import {
+  matchesMediaQuery,
+  REDUCED_MOTION_MEDIA_QUERY,
+} from "@/hooks/use-media-query";
 import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import {
   type SeoAdvancedView,
@@ -16,14 +22,13 @@ import { SeoArticleDates } from "./seo-article-dates";
 import { SeoAuditResearch } from "./seo-audit-research";
 import { SeoIndexStatus } from "./seo-index-status";
 import { SeoPageDetails } from "./seo-page-details";
+import { SeoPriorities, seoBriefPriorities } from "./seo-priorities";
 import { SeoEmpty } from "./seo-shared";
 import { SeoSiteCrawl } from "./seo-site-crawl";
 import { SeoCrawlNextButton } from "./seo-site-crawl-next";
+import { SeoSiteIndexAction } from "./seo-site-index-action";
+import { SeoCannibalization, SeoRefreshQueue } from "./seo-site-search-extra";
 import { SeoSiteSpeed } from "./seo-site-speed";
-import {
-  SeoStrategicPlanning,
-  seoBriefPriorities,
-} from "./seo-strategic-planning";
 import { SeoSummaryTiles } from "./seo-summary-tiles";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -58,6 +63,15 @@ export function SeoSiteHealthTab({
   const wanted = jumpTarget ?? choice;
   // A link to a sub tab whose section has no data now opens the first sub tab with data.
   const view = wanted && views.includes(wanted) ? wanted : first;
+  const viewList = useRef<HTMLDivElement>(null);
+  useScrollChildIntoViewX(
+    viewList,
+    () =>
+      viewList.current?.querySelector<HTMLElement>(
+        '[role="tab"][data-state="active"]',
+      ),
+    view,
+  );
   const urlValue = (next: SeoAdvancedView) => (next === first ? null : next);
 
   function bindJumpAnchor(node: HTMLElement | null) {
@@ -68,27 +82,46 @@ export function SeoSiteHealthTab({
     if (view && choice !== urlValue(view))
       void setChoice(urlValue(view), { history: "replace" });
     requestAnimationFrame(() => {
-      node.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (!node.isConnected) return;
+      const panel =
+        jumpTarget === "indexing"
+          ? node.querySelector("[data-seo-console-actions]")?.closest("details")
+          : null;
+      if (panel) {
+        panel.open = true;
+        panel.querySelector("summary")?.focus({ preventScroll: true });
+      }
+      (panel ?? node).scrollIntoView({
+        behavior: matchesMediaQuery(REDUCED_MOTION_MEDIA_QUERY)
+          ? "auto"
+          : "smooth",
+        block: panel ? "center" : "start",
+      });
     });
   }
 
   if (!view) {
     return (
-      <SeoEmpty
-        title={t("health.empty")}
-        body={t(
-          model.data.availableActions.canRequestAnalysis
-            ? "health.emptyBody"
-            : "health.emptyBodyOff",
-        )}
-      >
-        {model.data.availableActions.canRequestAnalysis ? (
-          <Button variant="outline" onClick={() => model.setDialog("analysis")}>
-            <Play />
-            {t("runAnalysis")}
-          </Button>
-        ) : null}
-      </SeoEmpty>
+      <div className={HOLDER_CLASS}>
+        <SeoEmpty
+          title={t("health.empty")}
+          body={t(
+            model.data.availableActions.canRequestAnalysis
+              ? "health.emptyBody"
+              : "health.emptyBodyOff",
+          )}
+        >
+          {model.data.availableActions.canRequestAnalysis ? (
+            <Button
+              variant="outline"
+              onClick={() => model.setDialog("analysis")}
+            >
+              <Play />
+              {t("runAnalysis")}
+            </Button>
+          ) : null}
+        </SeoEmpty>
+      </div>
     );
   }
 
@@ -120,6 +153,7 @@ export function SeoSiteHealthTab({
     ),
     indexing: (
       <>
+        <SeoSiteIndexAction model={model} />
         <SeoIndexStatus workspace={model.data} />
         <SeoAuditResearch
           workspace={model.data}
@@ -132,16 +166,23 @@ export function SeoSiteHealthTab({
     pages: (
       <>
         <SeoSummaryTiles workspace={model.data} filters={model.filters} />
-        <SeoStrategicPlanning model={model} prioritiesOnly />
-        <SeoPageDetails model={model} overview={overview} />
+        {/* The research checks belong to the verdicts over them: both say what the audit ran, the notes what it found. */}
         <SeoAuditResearch
           workspace={model.data}
           discovery={discovery}
           rows={["checks"]}
         />
+        <SeoPriorities model={model} />
+        <SeoPageDetails model={model} overview={overview} />
       </>
     ),
-    content: <SeoArticleDates workspace={model.data} />,
+    content: (
+      <>
+        <SeoArticleDates workspace={model.data} />
+        <SeoRefreshQueue workspace={model.data} />
+        <SeoCannibalization workspace={model.data} />
+      </>
+    ),
   };
   const labels: Record<SeoAdvancedView, string> = {
     crawl: t("health.views.crawl"),
@@ -171,6 +212,7 @@ export function SeoSiteHealthTab({
           className="gap-4"
         >
           <TabsList
+            ref={viewList}
             aria-label={t("health.views.label")}
             // Five tabs pass a phone's width: the row scrolls on its own, never the page.
             className="scroll-edge-x max-w-full justify-start overflow-x-auto [scrollbar-width:none]"

@@ -2,8 +2,8 @@
 
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
-import { SearchIcon } from "lucide-react"
 
+import { SearchFieldIcon } from "@/components/search-field-icon"
 import { cn } from "@/lib/utils"
 import { withEditableTextSize } from "@/lib/utils/editable-text-size"
 import {
@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { useUiMessages } from "@/components/ui/use-ui-messages"
 
 function Command({
   className,
@@ -31,8 +32,8 @@ function Command({
 }
 
 function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
+  title,
+  description,
   children,
   contentProps,
   commandProps,
@@ -52,6 +53,10 @@ function CommandDialog({
   >
   onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>["onCloseAutoFocus"]
 }) {
+  const t = useUiMessages()
+  const resolvedTitle = title ?? t("commandPaletteTitle")
+  const resolvedDescription = description ?? t("commandPaletteDescription")
+
   return (
     <Dialog {...props}>
       <DialogContent
@@ -63,12 +68,15 @@ function CommandDialog({
         <DialogHeader
           className={showHeader ? "px-4 pt-4 pr-12 text-left" : "sr-only"}
         >
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogTitle>{resolvedTitle}</DialogTitle>
+          <DialogDescription>{resolvedDescription}</DialogDescription>
         </DialogHeader>
         <Command
-          className="[&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:size-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]>svg]:size-4"
           {...commandProps}
+          className={cn(
+            "[&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:size-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]>svg]:size-4",
+            commandProps?.className
+          )}
         >
           {children}
         </Command>
@@ -80,18 +88,27 @@ function CommandDialog({
 function CommandInput({
   className,
   hideIcon = false,
+  loading = false,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
   /** Omit the leading search glyph so the input text lines up with row icons. */
   hideIcon?: boolean
+  /** The search behind the list is still running: a spinner takes the glyph's place. */
+  loading?: boolean
 }) {
   return (
     <div
       data-slot="command-input-wrapper"
       className="flex h-10 items-center gap-2 border-b px-3"
     >
-      {hideIcon ? null : <SearchIcon className="size-4 shrink-0 opacity-50" />}
+      {hideIcon ? null : (
+        <SearchFieldIcon
+          className="size-4 shrink-0 opacity-50"
+          loading={loading}
+        />
+      )}
       <CommandPrimitive.Input
+        aria-busy={loading || undefined}
         data-slot="command-input"
         className={withEditableTextSize(
           "placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
@@ -99,6 +116,12 @@ function CommandInput({
         )}
         {...props}
       />
+      {hideIcon && loading ? (
+        <SearchFieldIcon
+          className="size-4 shrink-0 opacity-50"
+          loading
+        />
+      ) : null}
     </div>
   )
 }
@@ -111,7 +134,7 @@ function CommandList({
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "app-scrollbar max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto",
+        "app-scrollbar max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-contain",
         className
       )}
       {...props}

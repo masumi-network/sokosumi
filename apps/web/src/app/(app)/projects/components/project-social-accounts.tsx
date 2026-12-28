@@ -258,7 +258,10 @@ export function ProjectSocialAccounts({
                   : error.kind ===
                       CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED
                     ? t("errors.youtubeChannel")
-                    : fallback,
+                    : error.kind ===
+                        CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED
+                      ? t("errors.youtubeBusy")
+                      : fallback,
     });
   }
 
@@ -577,7 +580,7 @@ export function ProjectSocialAccounts({
         {reconnections.map(({ connection, affectedPosts }) => (
           <li
             key={connection.id}
-            className="bg-card-background flex flex-wrap items-center gap-3 rounded-lg border p-3"
+            className="bg-card-background flex flex-wrap items-center gap-3 rounded-lg p-3"
             data-testid={`social-reconnect-${connection.id}`}
           >
             <AccountChipMark

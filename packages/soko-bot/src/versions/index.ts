@@ -4,18 +4,25 @@ import {
 } from "../cmo-gtm.js";
 import {
   CMO_CHAT_GUIDANCE,
+  CMO_NATURAL_WRITING,
+  CMO_REPLY_GUIDANCE,
   CUSO_IDENTITY,
   composeCusoPersona,
   cusoToolDescription,
 } from "../cmo-texts.js";
+import { MEMORY_WRITE_RULE } from "../dream.js";
 import { composeSokoBotPersona, type SokoBotPersona } from "../persona.js";
 import {
+  isSokoBotCmoBrandPictureCapability,
   isSokoBotCmoCapability,
+  isSokoBotCmoProductionPauseCapability,
   isSokoBotCmoReadCapability,
   isSokoBotCmoTrendCapability,
   isSokoBotCmoTrendWatchlistCapability,
   isSokoBotCompetitorCapability,
+  SOKO_BOT_CMO_BRAND_PICTURE_CAPABILITIES,
   SOKO_BOT_CMO_CAPABILITIES,
+  SOKO_BOT_CMO_PRODUCTION_PAUSE_CAPABILITIES,
   SOKO_BOT_CMO_TREND_CAPABILITIES,
   SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
@@ -34,10 +41,12 @@ import {
   applyAutoResultCardsToolDescription,
 } from "./auto-result-cards.js";
 import { cmoAppliesChanges } from "./cmo-apply-changes-skill.js";
+import { cmoManagesBrandPictures } from "./cmo-brand-pictures-skill.js";
 import { applyLaunchVideoStorytellingSkill } from "./cmo-launch-video-skill.js";
 import { CMO_MODEL_TRIALS } from "./cmo-model-trials.js";
 import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
-import { cmoWritesMonthAtOnce } from "./cmo-skills.js";
+import { cmoPausesProduction } from "./cmo-production-pause-skill.js";
+import { cmoWritesMonthAtOnce, outcomeMeasurement } from "./cmo-skills.js";
 import { cmoV1 } from "./cmo-v1.js";
 import { cmoV2 } from "./cmo-v2.js";
 import { cmoV3 } from "./cmo-v3.js";
@@ -74,6 +83,23 @@ import { cmoV30 } from "./cmo-v30.js";
 import { cmoV31 } from "./cmo-v31.js";
 import { cmoV32 } from "./cmo-v32.js";
 import { cmoV33 } from "./cmo-v33.js";
+import { cmoV34 } from "./cmo-v34.js";
+import { cmoV35 } from "./cmo-v35.js";
+import { cmoV36 } from "./cmo-v36.js";
+import { cmoV37 } from "./cmo-v37.js";
+import { cmoV38 } from "./cmo-v38.js";
+import { cmoV39 } from "./cmo-v39.js";
+import { cmoV40 } from "./cmo-v40.js";
+import { cmoV41 } from "./cmo-v41.js";
+import { cmoV42 } from "./cmo-v42.js";
+import { cmoV43 } from "./cmo-v43.js";
+import { cmoV44 } from "./cmo-v44.js";
+import { cmoV45 } from "./cmo-v45.js";
+import { cmoV46 } from "./cmo-v46.js";
+import {
+  CMO_VERTICAL_VIDEO_SKILL,
+  CMO_VIDEO_SHAPES_SKILL,
+} from "./cmo-video-shapes-skill.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -137,6 +163,9 @@ import { v40 } from "./v40.js";
 import { v41 } from "./v41.js";
 import { v42 } from "./v42.js";
 import { v43 } from "./v43.js";
+import { v44 } from "./v44.js";
+import { v45 } from "./v45.js";
+import { v46 } from "./v46.js";
 
 /** Newest last. To iterate, add `vN.ts` and append it here. */
 export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
@@ -183,6 +212,9 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v41,
   v42,
   v43,
+  v44,
+  v45,
+  v46,
 ];
 export const DEFAULT_SOKO_BOT_VERSION_ID = "v42";
 
@@ -220,10 +252,23 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV31,
   cmoV32,
   cmoV33,
+  cmoV34,
+  cmoV35,
+  cmoV36,
+  cmoV37,
+  cmoV38,
+  cmoV39,
+  cmoV40,
+  cmoV41,
+  cmoV42,
+  cmoV43,
+  cmoV44,
+  cmoV45,
+  cmoV46,
   ...CMO_MODEL_TRIALS,
 ];
-/** The Cuso version a new hire starts on. */
-export const CMO_SOKO_BOT_VERSION_ID = cmoV32.id;
+/** The Cuso version a new hire starts on; cmo-v46 waits for its rollout. */
+export const CMO_SOKO_BOT_VERSION_ID = cmoV45.id;
 /**
  * Every Cuso version. A Cuso stays on the version he was hired on until he is
  * moved, so finding one means any of these, never only the newest.
@@ -274,13 +319,24 @@ export function getSokoBotSkillForVersion(
   id: string,
   version: Pick<
     SokoBotVersion,
-    "autoResultCards" | "messaging" | "profile" | "launchVideoStorytelling"
+    | "autoResultCards"
+    | "messaging"
+    | "profile"
+    | "launchVideoStorytelling"
+    | "referenceShortVideos"
   > &
-    Partial<Pick<SokoBotVersion, "leanCloseoutAndGrounding">>,
+    Partial<
+      Pick<SokoBotVersion, "leanCloseoutAndGrounding" | "outcomeMeasurement">
+    >,
 ): SokoBotSkill {
+  if (version.referenceShortVideos && id === CMO_VIDEO_SHAPES_SKILL)
+    return CMO_VERTICAL_VIDEO_SKILL;
+  const skill = getSokoBotSkill(id);
+  if (id === "cmo-measurement" && version.outcomeMeasurement)
+    return outcomeMeasurement(skill);
   return applyLeanCloseoutSkill(
     applyLaunchVideoStorytellingSkill(
-      applyAutoResultCardsSkill(getSokoBotSkill(id), version),
+      applyAutoResultCardsSkill(skill, version),
       version,
     ),
     version,
@@ -357,6 +413,7 @@ export function sokoBotToolDescription(
     Partial<
       Pick<
         SokoBotVersion,
+        | "capabilities"
         | "skills"
         | "cmoChatGuidance"
         | "profile"
@@ -382,6 +439,17 @@ export function sokoBotToolDescription(
         return text.replaceAll(from, to);
       }, base)
     : base;
+  if (version.capabilities?.includes("generate_edited_video")) {
+    if (capability === "generate_video") {
+      rewritten = `Generate one clip. For a commercial or a narrated TikTok, use generate_edited_video. ${rewritten}`;
+    }
+    if (capability === "get_video") {
+      rewritten = rewritten.replace(
+        "generate_video or generate_talking_video",
+        "generate_video, generate_edited_video or generate_talking_video",
+      );
+    }
+  }
   if (
     capability === "write_strategy" &&
     version.texts === "cmo" &&
@@ -529,6 +597,9 @@ export function composeSystemPrompt(
   return [
     ...perBot.slice(0, 1),
     basePrompt,
+    ...(version.profile === "cmo"
+      ? [CMO_NATURAL_WRITING, CMO_REPLY_GUIDANCE]
+      : []),
     ...(version.parallelReads ? [PARALLEL_READS_GUIDANCE] : []),
     ...(version.profile === "cmo" && version.cmoChatGuidance
       ? [CMO_CHAT_GUIDANCE]
@@ -540,6 +611,7 @@ export function composeSystemPrompt(
     ...(version.declineOptionsV2 ? [DECLINE_OPTIONS_V2_RULE] : []),
     ...(version.buildOnResult ? [BUILD_ON_RESULT_RULE] : []),
     ...(version.ownerCloseoutHygiene ? [OWNER_CLOSEOUT_HYGIENE_RULE] : []),
+    ...(version.dreamChecks ? [MEMORY_WRITE_RULE] : []),
     ...(version.leanCloseoutAndGrounding
       ? [LEAN_CLOSEOUT_AND_GROUNDING_RULE]
       : []),
@@ -623,9 +695,13 @@ export function applyVersionCapabilities(
   const routed = capabilities.filter(
     (capability) =>
       capability !== "read_skill" &&
+      (capability !== "generate_edited_video" ||
+        version.capabilities?.includes(capability)) &&
       !isSokoBotCmoCapability(capability) &&
       !isSokoBotCmoTrendCapability(capability) &&
       !isSokoBotCmoTrendWatchlistCapability(capability) &&
+      !isSokoBotCmoBrandPictureCapability(capability) &&
+      !isSokoBotCmoProductionPauseCapability(capability) &&
       !(cmo && isSokoBotCompetitorCapability(capability)) &&
       !messagingTools.includes(capability) &&
       // Only a small packet (v38) has a map for read_context to read from.
@@ -659,6 +735,12 @@ export function applyVersionCapabilities(
         ...(cmoUsesTrendRadar(version) ? SOKO_BOT_CMO_TREND_CAPABILITIES : []),
         ...(cmoUsesTrendWatchlistChat(version)
           ? SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES
+          : []),
+        ...(cmoManagesBrandPictures(version)
+          ? SOKO_BOT_CMO_BRAND_PICTURE_CAPABILITIES
+          : []),
+        ...(cmoPausesProduction(version)
+          ? SOKO_BOT_CMO_PRODUCTION_PAUSE_CAPABILITIES
           : []),
         ...SOKO_BOT_COMPETITOR_CAPABILITIES,
       ]

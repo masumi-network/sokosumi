@@ -2,7 +2,7 @@ import CoreAPI
 import Foundation
 import SokosumiChat
 
-/// Room + control subscription over one Ably connection (SOK-976).
+/// Room + control subscription over one Ably connection.
 ///
 /// The app owns one connection while signed in; `WorkspaceState` drives it
 /// (connect after rooms load, observe the open room, refresh membership,
@@ -43,8 +43,8 @@ public protocol RealtimeConnection: AnyObject, Sendable {
   func publishPresence(_ data: ChatPresenceMemberData)
   /// Whether the app is in front of the reader. Enters presence on the
   /// notifications channel while it is and leaves when it goes behind, so
-  /// Core can hold a notification email back for a reader who is looking
-  /// (SOK-1090). Kept until the channel exists, which is after connect.
+  /// Core can hold a notification email back for a reader who is looking.
+  /// Kept until the channel exists, which is after connect.
   func setInFront(_ inFront: Bool)
   func disconnect()
 }

@@ -1,3 +1,4 @@
+import type { CusoRecoveryStage } from "@sokosumi/utils";
 export interface RenderedEmail {
   html: string;
   subject: string;
@@ -18,7 +19,7 @@ export interface ResetPasswordEmailProps extends LocalizedEmailProps {
 }
 
 /** A product that signs people in through Sokosumi and mails under its own name. */
-export type EmailBrand = "cmo";
+type EmailBrand = "cmo";
 
 export interface EmailCodeEmailProps extends LocalizedEmailProps {
   code: string;
@@ -74,7 +75,7 @@ export interface JobFailureNotificationEmailProps extends LocalizedEmailProps {
 }
 
 /** Same destination the in-app notification opens. Name optional. */
-export interface NotificationEmailProps extends LocalizedEmailProps {
+interface NotificationEmailProps extends LocalizedEmailProps {
   actionUrl: string;
   recipientName?: null | string;
   /** Notification settings page, linked from the footer note. */
@@ -114,7 +115,7 @@ interface TaskEmailProps extends NotificationEmailProps {
   taskName?: null | string;
 }
 
-/** A task that stopped for the reader, the moment it stopped (SOK-1090). */
+/** A task that stopped for the reader, the moment it stopped. */
 export interface TaskAttentionEmailProps extends TaskEmailProps {
   reason: TaskAttentionReason;
 }
@@ -127,7 +128,7 @@ export type TaskUpdateReason =
   | "seoMonitorClicksDrop"
   | "updated";
 
-/** A task changed without asking anything of the reader (SOK-1090, SOK-1142). */
+/** A task changed without asking anything of the reader. */
 export interface TaskUpdateEmailProps extends TaskEmailProps {
   reason: TaskUpdateReason;
   /** `seoMonitorWorse`: the host the monitor checks, and what got worse since the Run before. */
@@ -145,13 +146,19 @@ export interface ProjectUpdateEmailProps extends NotificationEmailProps {
   outcome: "closed" | "closeFailed";
 }
 
-/** A task that finished (SOK-1090). */
+/** A Mailbox thread a teammate assigned to the reader. Names nothing of the mail. */
+export interface MailboxAssignedEmailProps extends NotificationEmailProps {
+  assignedBy?: null | string;
+  mailboxName?: null | string;
+}
+
+/** A task that finished. */
 export interface TaskCompletedEmailProps extends TaskEmailProps {
   seoResult?: boolean;
 }
 
 /**
- * Unread messages wait in a room the reader is in (SOK-1142).
+ * Unread messages wait in a room the reader is in.
  *
  * One unread message is shown the way a mention is: who wrote, and what they
  * wrote. Several are counted instead, because no one of them speaks for the
@@ -165,9 +172,9 @@ export interface ChatRoomMessageEmailProps extends NotificationEmailProps {
   unreadCount?: null | number;
 }
 
-export type AccessRequestKind = "coworker" | "vendor";
+type AccessRequestKind = "coworker" | "vendor";
 
-/** Someone asked for access to a workspace the reader manages (SOK-1090). */
+/** Someone asked for access to a workspace the reader manages. */
 export interface AccessRequestEmailProps extends NotificationEmailProps {
   request: AccessRequestKind;
   requesterName?: null | string;
@@ -180,13 +187,13 @@ export interface AccessRequestEmailProps extends NotificationEmailProps {
  * The reminder is one per room per day, so it can stand for several unread
  * rows. One of them is shown the way the event email showed it: who wrote,
  * and what they wrote. Several are counted instead, because no one of them
- * speaks for the rest (SOK-1142).
+ * speaks for the rest.
  */
 interface ChatFollowUpCount {
   unreadCount?: null | number;
 }
 
-/** The reminders (SOK-916), a day after the emails above went unread. */
+/** The reminders, a day after the emails above went unread. */
 export interface ChatMentionFollowUpEmailProps
   extends ChatMentionEmailProps,
     ChatFollowUpCount {}
@@ -204,8 +211,12 @@ export interface BillingLowBalanceEmailProps extends NotificationEmailProps {
   credits: number;
 }
 
-/** A Cuso's Project credits ran low (SOKD-246); the action opens CMO. */
-export interface CusoLowCreditsEmailProps extends NotificationEmailProps {
+/**
+ * A Cuso's Project credits ran low (SOKD-246); the action opens CMO. No
+ * settings link: CMO has no switch for this email.
+ */
+export interface CusoLowCreditsEmailProps
+  extends Omit<NotificationEmailProps, "settingsUrl"> {
   businessName: string;
   credits: number;
   cusoName: string;
@@ -223,6 +234,38 @@ export interface CmoMonthReadyEmailProps {
   recipientName?: null | string;
 }
 
+/** An owner approved changes to their site's wording; the action opens the page that lists them for who builds the site. */
+export interface CmoSiteBuilderEmailProps {
+  actionUrl: string;
+  businessName: string;
+  changeCount: number;
+  locale: string;
+  ownerName?: null | string;
+  recipientName?: null | string;
+}
+
+/** The morning list for an owner who posts by hand; the action opens Today. */
+export interface CmoPostTodayEmailProps {
+  actionUrl: string;
+  businessName: string;
+  locale: string;
+  /** Today's posts in time order: network name, local time and title. */
+  posts: readonly { network: string; time: string; title: string }[];
+  recipientName?: null | string;
+  /** The page that turns these morning emails off. */
+  unsubscribeUrl: string;
+}
+
+/** The weekly audit found approved changes on the site; the action opens the owner's SEO page. */
+export interface CmoChangesLiveEmailProps {
+  actionUrl: string;
+  businessName: string;
+  builderName?: null | string;
+  changeCount: number;
+  locale: string;
+  recipientName?: null | string;
+}
+
 /** Payment failures stay in-app; Stripe already mailed those. */
 export type BillingFollowUpReason = "lowBalance";
 
@@ -230,4 +273,110 @@ export interface BillingFollowUpEmailProps extends NotificationEmailProps {
   /** What was left when the balance ran low; only that reason reads it. */
   credits?: null | number;
   reason?: null | BillingFollowUpReason;
+}
+
+/** A reply of Cuso's that did not finish; the CMO chat shows the same words. */
+export type CusoReplyFailure = "cancelled" | "failed" | "usageLimit";
+
+/** Cuso's answer to a member's email, sent back in the same thread (SOKD-703). */
+export type CusoReplyEmailProps = LocalizedEmailProps & {
+  /** Where "Open in CMO.XYZ" leads: the Cuso's chat in the CMO app. */
+  appUrl: string;
+} & (
+    | {
+        /** Cuso's answer as Markdown, already without links into Sokosumi. */
+        answer: string;
+        failure?: undefined;
+      }
+    | { answer?: undefined; failure: CusoReplyFailure }
+  );
+
+/**
+ * A reply Core sends without Cuso's turn (SOKD-704): which business an email
+ * is about, or why Cuso did not act on it (ADR 0093 decisions 4, 5 and 7).
+ */
+export type CusoFixedReplyKind =
+  | "chooseBusiness"
+  | "inviteOnly"
+  | "noCuso"
+  | "unknownSender"
+  | "unverifiedMail";
+
+export type CusoFixedReplyEmailProps = LocalizedEmailProps & {
+  /** The CMO app, the reply's one link. */
+  appUrl: string;
+} & (
+    | {
+        kind: "chooseBusiness";
+        /** The member's businesses as the answer may name them, in order. */
+        businesses: string[];
+      }
+    | { kind: Exclude<CusoFixedReplyKind, "chooseBusiness"> }
+  );
+
+/**
+ * A "Needs you" ask Cuso emails a member who opted in (SOKD-706): his
+ * strategy waits for approval, or posts he made wait for their OK.
+ */
+export type CusoAskEmailProps = LocalizedEmailProps & {
+  /** The CMO page where the ask is done, the email's one link. */
+  appUrl: string;
+  /** The business's name, so a member with several Cusos knows which. */
+  business: string;
+} & ({ kind: "strategy" } | { kind: "drafts"; count: number });
+
+/** Recovery email A: signed up for CMO, never hired (fixed text). */
+export interface CmoSignupRecoveryEmailProps extends LocalizedEmailProps {
+  /** The 1st (2 hours after sign-up) or the 2nd (3 days). */
+  number: 1 | 2;
+  /** The hire form in CMO, with its UTM tags. */
+  buttonUrl: string;
+  /** The page that turns the reminders off. */
+  unsubscribeUrl: string;
+}
+
+/** A recovery email Cuso wrote (docs/features/cmo-recovery-emails.md). */
+export interface CusoRecoveryEmailProps extends LocalizedEmailProps {
+  /** Cuso's subject and body, checked by Core. */
+  subject: string;
+  body: string;
+  /** The step that waits: Brand Brain (b), strategy (c), checkout (d), accounts (e) or CMO unopened (f). */
+  stage: CusoRecoveryStage;
+  /** The one button: that Cuso's step in CMO, with its UTM tags. */
+  buttonUrl: string;
+  /** The page that turns the reminders off. */
+  unsubscribeUrl: string;
+}
+
+/**
+ * A chat notification from a Cuso's shared room, as CMO sends it: one
+ * message, or several unread with the latest shown.
+ */
+export interface CusoChatEmailProps extends LocalizedEmailProps {
+  /** The Cuso's chat in the CMO app. */
+  appUrl: string;
+  /** The business's name, so a member with several Cusos knows which. */
+  business: string;
+  /** The newest message, or null when it was deleted and the room is counted. */
+  latest: {
+    authorName: null | string;
+    byCuso: boolean;
+    preview: null | string;
+  } | null;
+  recipientName?: null | string;
+  /** A reply reaches Cuso: from his address, with the email channel on. */
+  replies: boolean;
+  /** Unread messages the email stands for; absent or one is one message. */
+  unreadCount?: null | number;
+}
+
+/** An email has a text part beside its HTML. */
+export interface RenderedEmailWithText extends RenderedEmail {
+  text: string;
+}
+
+/** A reply's body: Resend writes its subject from the thread (ADR 0094). */
+export interface RenderedReplyBody {
+  html: string;
+  text: string;
 }

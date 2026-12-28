@@ -42,19 +42,26 @@ function tierName(tier: string): string {
  */
 export function SubscriptionCard({
   billing,
-  plans,
+  plans: initialPlans,
+  loadPlans,
   changePlan,
   openPortal,
   subscribe,
 }: {
   billing: CmoOverview["billing"];
   /** The CMO plans as Core lists them: by interval, each by credits. */
-  plans: CmoSubscriptionPlan[];
+  plans: CmoSubscriptionPlan[] | null;
+  loadPlans?: () => Promise<CmoSubscriptionPlan[] | null>;
   changePlan: ChangePlan;
   openPortal: OpenPortal;
   /** Starts the CMO plan checkout; any member may pay. */
   subscribe: StartTopUp;
 }) {
+  const [retriedPlans, setRetriedPlans] = useState<
+    CmoSubscriptionPlan[] | null
+  >(null);
+  const [retrying, retry] = useTransition();
+  const plans = initialPlans ?? retriedPlans;
   const { tier, interval, periodEnd } = billing;
   if (!tier) {
     return (
@@ -93,7 +100,7 @@ export function SubscriptionCard({
     manage &&
     (billing.status === "active" || billing.status === "trialing") &&
     !billing.cancelAtPeriodEnd;
-  const current = plans.find(
+  const current = plans?.find(
     (plan) => plan.interval === interval && plan.tier === tier,
   );
   return (
@@ -130,7 +137,28 @@ export function SubscriptionCard({
           changePlan={changePlan}
         />
       ) : null}
-      {changeable ? (
+      {manage && plans === null ? (
+        <div className="cf">
+          <span className="note" role="alert">
+            We couldn’t load plan prices.
+          </span>
+          {loadPlans ? (
+            <button
+              type="button"
+              className="button button-small"
+              disabled={retrying}
+              onClick={() =>
+                retry(async () => {
+                  setRetriedPlans(await loadPlans().catch(() => null));
+                })
+              }
+            >
+              {retrying ? "Loading prices…" : "Retry prices"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {changeable && plans ? (
         <PlanChange
           current={tier}
           plans={plans.filter(

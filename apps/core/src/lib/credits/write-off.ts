@@ -1,9 +1,15 @@
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { creditBucketSpendOrderSql } from "@sokosumi/database/helpers";
 import { netTable } from "@sokosumi/database/sql-tables";
 import { v7 as uuidv7 } from "uuid";
 
-import { type MainnetScope, sharedTxAsNetworkDb } from "@/lib/db/network-scope";
+import {
+  assertMainnetScope,
+  type MainnetScope,
+  type NetworkDb,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import { requireChargingNetwork } from "./policy";
 
 /**
@@ -26,7 +32,7 @@ export async function writeOff(input: {
    * caller's legacy transaction, as a refund's are.
    */
   scope: MainnetScope;
-  tx: Prisma.TransactionClient;
+  tx: Prisma.TransactionClient | NetworkDb;
   /** A Project's credits, or the given buckets. */
   of: { projectId: string } | { bucketIds: string[] };
 }): Promise<void> {
@@ -53,7 +59,7 @@ export async function writeOff(input: {
 async function writeOffCreditBuckets(
   scope: MainnetScope,
   where: PrismaRaw.Sql,
-  tx: Prisma.TransactionClient,
+  tx: Prisma.TransactionClient | NetworkDb,
 ): Promise<void> {
   const now = new Date();
   const buckets = await tx.$queryRaw<
@@ -68,16 +74,16 @@ async function writeOffCreditBuckets(
       cb.id,
       cb."organizationId",
       cb."userId",
-      (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining
+      (cb.amount - cb."consumedCents")::bigint AS remaining
     FROM ${netTable("mainnet", "credit_bucket")} cb
-    LEFT JOIN ${netTable("mainnet", "credit_consumption")} cc ON cc."bucketId" = cb.id
     WHERE ${where}
       AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
-    GROUP BY cb.id, cb."organizationId", cb."userId", cb.amount
-    HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0
-    ORDER BY cb."expiresAt" ASC NULLS LAST, cb."createdAt" ASC, cb.id ASC
+      AND cb.amount - cb."consumedCents" > 0
+    ${creditBucketSpendOrderSql(null)}
   `);
-  const txNetworkDb = sharedTxAsNetworkDb(scope, tx);
+  const txNetworkDb = networkUsesSharedSchema()
+    ? (assertMainnetScope(scope), tx)
+    : null;
   // No note/type column on Transaction: a write-off reads as a plain spend.
   for (const bucket of buckets) {
     if (txNetworkDb) {

@@ -57,6 +57,7 @@ describe("HistoryToolbar", () => {
   it("focuses the page filter with Ctrl+F in the mobile toolbar", () => {
     render(
       <HistoryToolbar
+        title="History"
         activeOrganizationId={null}
         filters={{
           q: null,
@@ -86,9 +87,10 @@ describe("HistoryToolbar", () => {
     expect(screen.getByTestId("history-view-filters")).toBeInTheDocument();
   });
 
-  it("shows the results count on the left and filter on the right on mobile", () => {
+  it("puts export and search beside the title, and the count and filter below", () => {
     const { container } = render(
       <HistoryToolbar
+        title="History"
         activeOrganizationId={null}
         filters={{
           q: null,
@@ -109,22 +111,54 @@ describe("HistoryToolbar", () => {
       />,
     );
 
-    // First row of the toolbar; active filter chips sit on their own row below.
-    const toolbar = container.firstElementChild?.firstElementChild;
-    expect(toolbar).not.toBeNull();
+    const title = screen.getByRole("heading", { level: 1, name: "History" });
+    const [top, below] = container.querySelector("header")?.children ?? [];
+    expect(top).toContainElement(title);
+    expect(top).toContainElement(screen.getByRole("searchbox"));
+    expect(top).toContainElement(
+      screen.getByRole("button", { name: "Export" }),
+    );
 
     const resultsLabel = screen.getByText("3 results found");
     expect(resultsLabel.className).toMatch(/md:hidden/);
-
-    const filterWrapper = screen.getByTestId(
-      "history-view-filters",
-    ).parentElement;
-    const actionGroup = filterWrapper?.parentElement;
-    expect(actionGroup).toBe(toolbar?.lastElementChild);
-    expect(actionGroup?.firstElementChild).toContainElement(
-      screen.getByRole("searchbox"),
+    expect(below?.firstElementChild).toContainElement(resultsLabel);
+    expect(below?.lastElementChild).toContainElement(
+      screen.getByTestId("history-view-filters"),
     );
-    expect(actionGroup?.lastElementChild).toBe(filterWrapper);
-    expect(toolbar?.firstElementChild).toBe(resultsLabel);
   });
+
+  it.each([
+    ["a personal account", null, false],
+    // Your own list can be empty while the workspace's is not.
+    ["an organization", "org-1", true],
+  ])(
+    "offers no search or export before the first record of %s",
+    (_, activeOrganizationId, filters) => {
+      render(
+        <HistoryToolbar
+          title="History"
+          firstUse
+          activeOrganizationId={activeOrganizationId}
+          filters={{
+            q: null,
+            scope: "owned",
+            type: null,
+            projectId: null,
+            taskId: null,
+          }}
+          projectOptions={[]}
+          resultsCountLabel="No results found"
+          labels={{
+            search: { placeholder: "Search transactions", clear: "Clear" },
+            filters: filterLabels,
+          }}
+        />,
+      );
+      expect(screen.queryByRole("searchbox")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+      expect(screen.queryAllByTestId("history-view-filters")).toHaveLength(
+        filters ? 1 : 0,
+      );
+    },
+  );
 });

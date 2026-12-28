@@ -379,13 +379,13 @@
   gap: 24px 48px;
 }
 
-/* Each pose on its stage, as the sidebar's foot shows it: Cuso leans out to the right. */
-.ds-stage {
+/* Each pose on its stage, as the sidebar's foot shows it. */
+.ds-statuses .ds-stage {
   display: flex;
   flex-direction: column;
-  width: 300px;
-  height: 380px;
-  margin-right: 100px;
+  width: var(--side-width);
+  height: 216px;
+  margin-right: 0;
 }
 
 .ds-avatars {

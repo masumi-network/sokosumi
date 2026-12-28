@@ -1,8 +1,6 @@
-import { createHash } from "node:crypto";
 import { ssrfSafeFetch } from "@sokosumi/net";
 import { SEO_FULL_AUDIT_CREDITS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
-import { Parser } from "htmlparser2";
 import {
   type PublicSeoPayload,
   publicSeoPayloadSchema,
@@ -33,7 +31,13 @@ import {
   changeTaskScheduleState,
   runTaskScheduleNow,
 } from "@/services/task-schedule.service";
+import {
+  isCmoMonitorOperation,
+  MONITORS_READ,
+  operationIdFor,
+} from "./cmo-monitor-id";
 import { cmoSeoMarket } from "./cmo-seo-market";
+import { flat, pageText } from "./cmo-seo-page-text";
 
 /** Monday 06:00 UTC: the audit is done before the owner's week starts in Europe. */
 const WEEKLY_AUDIT_RULE = {
@@ -47,8 +51,14 @@ const WEEKLY_AUDIT_RULE = {
 };
 /** A Run this close that the credits cannot cover is skipped, so it never starts late. */
 const SKIP_WINDOW_MS = 60 * 60 * 1000;
-/** A new Cuso gets his first audit at once unless the weekly Run is this close. */
+/** A new Cuso gets a first audit of his own unless the weekly Run is this close. */
 const FIRST_AUDIT_GAP_MS = 2 * 24 * 60 * 60 * 1000;
+/**
+ * The first audit waits this long after the subscription starts: its card and
+ * Cuso's report reach the chat once the owner has seen their first posts, not
+ * in the minutes after hiring (Patrick, 2026-12-18).
+ */
+const FIRST_AUDIT_WAIT_MS = 3 * 60 * 60 * 1000;
 /**
  * A failed first audit runs again this long after each failed try started:
  * after an hour, then after six; then the weekly Run takes over (Patrick,
@@ -57,12 +67,12 @@ const FIRST_AUDIT_GAP_MS = 2 * 24 * 60 * 60 * 1000;
 const FIRST_AUDIT_RETRY_WAITS_MS = [60 * 60 * 1000, 6 * 60 * 60 * 1000];
 /** A test copy starts no audit while its family had one this recently (ADR 0073). */
 const TEST_COPY_AUDIT_GAP_MS = 7 * 24 * 60 * 60 * 1000;
-/** Monitors `cmoSeoMonitors` reads per Project, so the generations a Project can have. */
-const MONITORS_READ = 20;
 const ISSUE_SEVERITIES = ["critical", "major", "minor"] as const;
 const TOP_ISSUES = 6;
 const TOP_READINGS = 12;
 const TOP_FIXES = 5;
+/** How many of them the chat's card names. */
+const TOP_IN_CHAT = 3;
 const PAGE_BYTES = 2 * 1024 * 1024;
 
 /** The weekly full audits CMO keeps for a Project: SEO monitors on the configured audit service, newest first. */
@@ -177,7 +187,7 @@ export async function keepCmoSeoAudit(
     const page = await cmoSeoHomePage(cuso, actor);
     const market = await cmoSeoMarket(cuso);
     // Short of 750 credits: no monitor yet; a later sync starts it once they cover a week.
-    const monitor = await createProjectSeoMonitor(
+    await createProjectSeoMonitor(
       vars,
       actor,
       {
@@ -201,30 +211,15 @@ export async function keepCmoSeoAudit(
       if (!isRefusal(error)) throw error;
       return null;
     });
-    // The first audit runs now, so the tab is not empty for up to a week;
-    // not when the weekly Run is about to come anyway.
-    const next = monitor?.nextRunAt ? new Date(monitor.nextRunAt) : null;
-    if (
-      monitor &&
-      monitors.length === 0 &&
-      next &&
-      next.getTime() - now.getTime() > FIRST_AUDIT_GAP_MS
-    )
-      await runTaskScheduleNow(
-        vars,
-        monitor.id,
-        {
-          expectedRevision: monitor.revision,
-        },
-        "cmo-subscription",
-      ).catch((error: unknown) => {
-        if (!isRefusal(error)) throw error;
-      });
+    // Its first audit follows a few hours later, from a later sync.
     return;
   }
   if (live.state === "ACTIVE") {
     const { retryAt } = await firstAuditRetry(cuso.projectId, live, now);
-    if (retryAt && retryAt <= now) {
+    if (
+      (retryAt && retryAt <= now) ||
+      (await firstAuditIsDue(live, monitors.length, now))
+    ) {
       await runTaskScheduleNow(
         vars,
         live.id,
@@ -237,6 +232,29 @@ export async function keepCmoSeoAudit(
     }
   }
   await skipUnaffordableWeek(live, actor, vars, now);
+}
+
+/**
+ * Whether the Project's first monitor is old enough for its first audit and
+ * has not run yet; not when the weekly Run is about to come anyway.
+ */
+async function firstAuditIsDue(
+  monitor: { id: string; createdAt: Date; nextRunAt: Date | null },
+  monitorsEver: number,
+  now: Date,
+): Promise<boolean> {
+  if (
+    monitorsEver !== 1 ||
+    now.getTime() - monitor.createdAt.getTime() < FIRST_AUDIT_WAIT_MS ||
+    !monitor.nextRunAt ||
+    monitor.nextRunAt.getTime() - now.getTime() <= FIRST_AUDIT_GAP_MS
+  )
+    return false;
+  const ran = await prisma.taskScheduleRun.findFirst({
+    where: { scheduleId: monitor.id, manual: true },
+    select: { id: true },
+  });
+  return ran === null;
 }
 
 /**
@@ -289,14 +307,6 @@ async function testCopyAuditedSince(
   return audit !== null;
 }
 
-/** A stable UUID per Project and monitor generation, so a retried sync makes one monitor. */
-function operationIdFor(projectId: string, generation: number): string {
-  const hex = createHash("sha256")
-    .update(`cmo-seo-weekly:${projectId}:${generation}`)
-    .digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-}
-
 /**
  * A Cuso that was let go (archived or deleted) leaves the production sync, so
  * `keepCmoSeoAudit` never pauses his weekly audit and it would go on charging
@@ -330,9 +340,10 @@ export async function pauseCmoSeoAuditsWithoutCuso(): Promise<number> {
   for (const schedule of orphans) {
     const { projectId, ownerId, organizationId, createOperation } = schedule;
     if (!projectId || !ownerId || !organizationId || !createOperation) continue;
-    const madeByCmo = Array.from({ length: MONITORS_READ }, (_, generation) =>
-      operationIdFor(projectId, generation),
-    ).includes(createOperation.operationId);
+    const madeByCmo = isCmoMonitorOperation(
+      projectId,
+      createOperation.operationId,
+    );
     if (!madeByCmo) continue;
     await changeTaskScheduleState(
       runnerVars(schedule.workspaceId, ownerId, organizationId),
@@ -573,7 +584,7 @@ export async function cmoSeoAuditRoutine(cuso: Cuso, timeZone: string) {
   return {
     key: "cmo-weekly-seo-audit",
     name: "Weekly search check",
-    when: "Every Monday morning",
+    when: "Every week",
     description:
       "Checks your site the way Google reads it and tells you in the chat what to fix.",
     nextRunAt: live?.state === "ACTIVE" ? live.nextRunAt : null,
@@ -590,8 +601,15 @@ export interface CmoSeoAuditRun {
   id: string;
   startedAt: Date;
   state: "running" | "done" | "failed";
-  /** What it found, once done: checks passed of those run, and things to fix. */
-  found: { checked: number; passed: number; fixes: number } | null;
+  /** Its saved report's id, once done: Cuso's SEO report turn is named after it. */
+  reportId: string | null;
+  /** What it found, once done: checks passed of those run, and things to fix (the first few by name). */
+  found: {
+    checked: number;
+    passed: number;
+    fixes: number;
+    top: string[];
+  } | null;
 }
 
 /** The Project's weekly audits since `since`, newest first. */
@@ -622,7 +640,12 @@ export async function listCmoSeoAuditRuns(
             ownerId: null,
             sourceTaskId: { in: taskIds },
           },
-          select: { sourceTaskId: true, observedAt: true, payload: true },
+          select: {
+            id: true,
+            sourceTaskId: true,
+            observedAt: true,
+            payload: true,
+          },
         })
       : [],
   ]);
@@ -650,47 +673,18 @@ export async function listCmoSeoAuditRuns(
         : analysis.status === "completed"
           ? "done"
           : "running",
+      reportId: !failed && summary && report ? report.id : null,
       found:
         !failed && summary
           ? {
               checked: summary.checked,
               passed: summary.passed,
               fixes: summary.fixes.length,
+              top: summary.fixes.slice(0, TOP_IN_CHAT).map((fix) => fix.title),
             }
           : null,
     };
   });
-}
-
-const UNSEEN_TAGS = new Set(["script", "style", "noscript", "template"]);
-const flat = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
-
-/** What a visitor and Google read on the page: its text, plus its meta descriptions. */
-export function pageText(html: string): string {
-  const parts: string[] = [];
-  let unseen = 0;
-  const parser = new Parser(
-    {
-      onopentag(name, attributes) {
-        if (UNSEEN_TAGS.has(name)) unseen += 1;
-        parts.push(" ");
-        if (name === "meta" && attributes.content)
-          parts.push(attributes.content, " ");
-      },
-      ontext(text) {
-        if (unseen === 0) parts.push(text);
-      },
-      onclosetag(name) {
-        parts.push(" ");
-        if (UNSEEN_TAGS.has(name) && unseen > 0) unseen -= 1;
-      },
-    },
-    { decodeEntities: true },
-  );
-  parser.write(html);
-  parser.end();
-  // Text arrives in pieces around each entity: joined as is, with a space only at a tag.
-  return flat(parts.join(""));
 }
 
 /**
@@ -700,6 +694,8 @@ export function pageText(html: string): string {
 export async function pageCarriesText(
   pageUrl: string,
   text: string,
+  /** One part of the page, each occurrence on its own; the text is then looked for whole. */
+  parts?: (html: string) => string[],
 ): Promise<boolean | null> {
   const response = await ssrfSafeFetch(pageUrl, {
     maxResponseBytes: PAGE_BYTES,
@@ -707,8 +703,14 @@ export async function pageCarriesText(
     signal: AbortSignal.timeout(15_000),
   }).catch(() => null);
   if (!response?.ok) return null;
-  const wanted = flat(text).slice(0, 160);
-  return !!wanted && pageText(await response.text()).includes(wanted);
+  const wanted = parts ? flat(text) : flat(text).slice(0, 160);
+  const html = await response.text();
+  return (
+    !!wanted &&
+    (parts ?? ((page: string) => [pageText(page)]))(html).some((part) =>
+      flat(part).includes(wanted),
+    )
+  );
 }
 
 /** An audit suggestion's key is `audit:<page>:<rowId,rowId>`. */

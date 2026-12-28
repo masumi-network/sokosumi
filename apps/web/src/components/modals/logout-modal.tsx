@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -39,21 +39,46 @@ export default function LogoutModal({
 }: LogoutModalProps) {
   const t = useTranslations("Components.Modals.LogoutModal");
   const [loading, setLoading] = useState(false);
+  const isSubmittingRef = useRef(false);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if ((loading || isSubmittingRef.current) && !nextOpen) {
+      return;
+    }
+    onOpenChange(nextOpen);
+  };
 
   const handleLogout = async () => {
+    if (loading || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setLoading(true);
-    await signOutWithPushRelease(user?.id, {
-      fetchOptions: {
-        onError: () => {
-          toast.error(t("error"));
+    let errored = false;
+    try {
+      const result = await signOutWithPushRelease(user?.id, {
+        fetchOptions: {
+          onError: () => {
+            errored = true;
+            toast.error(t("error"));
+          },
         },
-      },
-    });
-    setLoading(false);
+      });
+      if (!errored && !result?.error) {
+        onOpenChange(false);
+      } else if (!errored && result?.error) {
+        toast.error(t("error"));
+      }
+    } catch {
+      if (!errored) {
+        toast.error(t("error"));
+      }
+    } finally {
+      isSubmittingRef.current = false;
+      setLoading(false);
+    }
   };
 
   return (
-    <Dialog open={loading || open} onOpenChange={onOpenChange}>
+    <Dialog open={loading || open} onOpenChange={handleOpenChange}>
       <DialogContent className="w-sm">
         <DialogHeader>
           <DialogTitle className="text-center text-lg font-medium">
@@ -64,18 +89,22 @@ export default function LogoutModal({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="block space-y-1.5">
+          <Button
+            type="button"
+            variant="primary"
+            className="w-full"
+            onClick={handleLogout}
+            loading={loading}
+          >
+            {t("logout")}
+          </Button>
           <DialogClose asChild>
             <Button
-              variant="primary"
+              type="button"
+              variant="secondary"
               className="w-full"
-              onClick={handleLogout}
-              loading={loading}
+              disabled={loading}
             >
-              {t("logout")}
-            </Button>
-          </DialogClose>
-          <DialogClose asChild>
-            <Button variant="secondary" className="w-full" disabled={loading}>
               {t("cancel")}
             </Button>
           </DialogClose>

@@ -135,6 +135,17 @@ describe("parked channels and active month counts", () => {
     ).toBe(true);
   });
 
+  it("ignores a stored dismissal of a channel that is not social", () => {
+    const stored = cmoOverview({
+      ...base,
+      approvedStrategy: {
+        ...base.approvedStrategy!,
+        dismissedChannels: ["newsletter", "Facebook"],
+      },
+    });
+    expect([...dismissedChannelSet(stored)]).toEqual(["facebook"]);
+  });
+
   it("formats a plain parked-posts note listing unconnected channels", () => {
     expect(parkedPostsNote(base)).toBe("+ 2 more when you connect Instagram");
     const multi = cmoOverview({
@@ -229,9 +240,28 @@ describe("parked channels and active month counts", () => {
     expect(
       isDailyReactiveEntry({
         ...calendar[0]!,
-        angle: "trend_adapted",
+        angle: "news_share",
       }),
     ).toBe(true);
+    expect(
+      isDailyReactiveEntry({
+        ...calendar[0]!,
+        angle: "breaking_news",
+      }),
+    ).toBe(true);
+    expect(
+      isDailyReactiveEntry({
+        ...calendar[0]!,
+        why: "Reacting to today's news release",
+      }),
+    ).toBe(true);
+    // Evergreen monthly slots using a trend format are not daily news adds.
+    expect(
+      isDailyReactiveEntry({
+        ...calendar[0]!,
+        angle: "trend_adapted",
+      }),
+    ).toBe(false);
     expect(isDailyReactiveEntry(calendar[0]!)).toBe(false);
   });
 });

@@ -3,7 +3,7 @@ import Foundation
 import SokosumiChat
 import Testing
 
-/// Row 24d: web's thread overview divides the loaded threads under "Unread" and "Earlier"
+/// Web's thread overview divides the loaded threads under "Unread" and "Earlier"
 /// (`thread-list-panel.tsx`, `threadNeedsOverviewUnread`).
 @MainActor
 struct RoomThreadOverviewGroupsTests {

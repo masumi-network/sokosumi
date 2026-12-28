@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SUGGESTION_VOCABULARY_MAX } from "@/services/file-suggestions.service";
+import { SUGGESTION_VOCABULARY_MAX } from "@/services/file-vocabulary-allocation";
 import {
   buildJevLabelRequest,
   buildJevRelatedPairRequest,

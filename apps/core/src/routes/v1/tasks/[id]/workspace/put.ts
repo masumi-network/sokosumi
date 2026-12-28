@@ -8,6 +8,10 @@ import {
 } from "@/helpers/access-control";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
+import {
+  assertWorkspaceThirdPartyTaskAddAllowed,
+  lockTaskSpendPolicy,
+} from "@/helpers/coworker-grants";
 import { badRequest, conflict } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -32,13 +36,7 @@ import { networksThatAreOn } from "@/lib/network";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { taskSchema } from "@/schemas/task.schema";
 import { buildTaskIncludeForViewer } from "@/types/task";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 export const putTaskWorkspaceRequestSchema = z.object({
   organizationId: z.string().min(1).nullable().openapi({ example: "org_123" }),
@@ -51,7 +49,7 @@ const route = createRoute({
     "Change task workspace. Only the task's owner may move it. A task without an owner needs an organization owner or admin and cannot move to a personal workspace.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
     body: {
       content: {
         "application/json": {
@@ -168,6 +166,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         tx,
       );
 
+      // Acquire task spend-policy advisory lock BEFORE calendar and task row
+      // locks to match patch.ts and Spend Guard global lock order (no AB-BA).
+      await lockTaskSpendPolicy(id, tx);
       const calendarScopes = [
         {
           workspaceId: movedTask.workspaceId,
@@ -235,6 +236,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           targetWorkspace.id,
           tx,
         );
+        await assertWorkspaceThirdPartyTaskAddAllowed(
+          {
+            workspaceId: targetWorkspace.id,
+            coworkerId: movedTask.assigneeId,
+            actorKind: "user",
+            network: jobScope?.network ?? "preprod",
+          },
+          tx,
+        );
       }
       if (movedTask.assigneeSokoBotId) {
         await requireTaskAssignableSokoBot(
@@ -251,6 +261,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         data: {
           workspaceId: targetWorkspace.id,
           projectId: null,
+          // Never carry over old workspace credit caps or auto-approve flags across workspaces.
+          maxCents: null,
+          autoApproveSpendWithinCap: false,
         },
       });
 

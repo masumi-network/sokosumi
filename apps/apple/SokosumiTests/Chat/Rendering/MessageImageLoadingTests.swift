@@ -101,7 +101,7 @@
       }
 
       /// Used to assert that an image-only card disappears after a failed download; web keeps the
-      /// labelled card and shows a replacement thumbnail after a later scrape (row 22a).
+      /// labelled card and shows a replacement thumbnail after a later scrape.
       @Test func unfurlImageFailureKeepsTheTextAndCanRecoverAfterURLChanges() async throws {
         URLProtocol.registerClass(ScrollMediaProtocol.self)
         defer { URLProtocol.unregisterClass(ScrollMediaProtocol.self) }

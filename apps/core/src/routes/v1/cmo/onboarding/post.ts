@@ -6,7 +6,7 @@ import {
 } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireUserAuthContext } from "@/middleware/auth";
+import { hasAdminRole, requireUserAuthContext } from "@/middleware/auth";
 import {
   cmoOnboardingConflictSchema,
   cmoOnboardingRequestSchema,
@@ -45,13 +45,19 @@ const route = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    const { userId } = requireUserAuthContext(c.var.authContext);
+    const auth = requireUserAuthContext(c.var.authContext);
     const body = c.req.valid("json");
-    const cuso = await startCmoOnboarding({ userId, ...body }).catch(rethrow);
+    const cuso = await startCmoOnboarding({
+      userId: auth.userId,
+      ...body,
+    }).catch(rethrow);
     // The hired Cuso, by his Project, which CMO names from here on.
     return created(
       c,
-      await requireOverview({ userId, projectId: cuso.projectId }),
+      await requireOverview(
+        { userId: auth.userId, projectId: cuso.projectId },
+        { canAdminRestart: hasAdminRole(auth.role) },
+      ),
     );
   });
 }

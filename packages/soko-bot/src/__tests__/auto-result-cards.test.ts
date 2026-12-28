@@ -20,7 +20,7 @@ import {
   sokoBotToolDescription,
   versionShowsResultCards,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const VALID_CARD_KINDS = new Set(
   chatResultReferenceSchema.options.map((option) => option.shape.kind.value),
@@ -68,6 +68,9 @@ describe("autoResultCards (E14)", () => {
       "v41",
       "v42",
       "v43",
+      "v44",
+      "v45",
+      "v46",
     ]);
     for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
       expect(versionShowsResultCards(version)).toBe(false);

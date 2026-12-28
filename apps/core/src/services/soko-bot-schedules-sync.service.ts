@@ -10,6 +10,7 @@ import { HTTPException } from "hono/http-exception";
 import { v7 as uuidv7 } from "uuid";
 import { getEnv } from "@/config/env";
 import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
+import { isPrismaRetryableScheduleError } from "@/helpers/prisma";
 import {
   type NetworkDb,
   type NetworkScope,
@@ -181,11 +182,6 @@ interface ClaimedOccurrence {
 
 type PickupResult = ClaimedOccurrence | "skipped" | null;
 
-function prismaErrorCode(error: unknown): string | null {
-  if (!error || typeof error !== "object" || !("code" in error)) return null;
-  return typeof error.code === "string" ? error.code : null;
-}
-
 function isRetryableScheduleFailure(error: unknown): boolean {
   if (
     error instanceof HTTPException &&
@@ -216,9 +212,7 @@ function isRetryableScheduleFailure(error: unknown): boolean {
     return true;
   }
   // P2028: no pool connection for a transaction in time, as under load.
-  return ["P1001", "P1002", "P2024", "P2028", "P2034"].includes(
-    prismaErrorCode(error) ?? "",
-  );
+  return isPrismaRetryableScheduleError(error);
 }
 
 function retryDelayMs(attempt: number): number {
@@ -1456,7 +1450,13 @@ export class SokoBotSchedulesSyncService {
           : "deferred";
       }
       const noDestination = error instanceof SokoBotNoDestinationError;
+      // A Cuso without a paid plan is paused, not failing: his schedules stay
+      // on, so they run again once a subscription starts.
+      const cusoPaused =
+        error instanceof SokoBotBillingAccessError &&
+        error.reason === "cmo_paused";
       const transient = isRetryableScheduleFailure(error);
+      const counts = !transient && !noDestination && !cusoPaused;
       const maxAttempts = noDestination
         ? MAX_NO_DESTINATION_ATTEMPTS
         : error instanceof SokoBotBusyError
@@ -1489,7 +1489,9 @@ export class SokoBotSchedulesSyncService {
                 ? "bot_busy"
                 : transient
                   ? "runtime_transient"
-                  : "schedule_failed",
+                  : cusoPaused
+                    ? "cmo_paused"
+                    : "schedule_failed",
             errorDetail: scheduleErrorDetail(error),
           },
         });
@@ -1497,7 +1499,7 @@ export class SokoBotSchedulesSyncService {
         // A missing room is configuration, and a transient failure (the
         // daily limit, a runtime or database hiccup) is the platform's: they
         // bound this occurrence but keep the schedule's later ones eligible.
-        if (!transient && !noDestination) {
+        if (counts) {
           await tx.sokoBotSchedule.update({
             where: { id: claimed.schedule.id },
             data: this.scheduleFailureUpdate(
@@ -1514,8 +1516,7 @@ export class SokoBotSchedulesSyncService {
             settle(sharedTxAsNetworkDb(scope, tx) as NetworkDb),
           )
         : await scope.netTransactionOnce(settle, { timeout: 5_000 });
-      if (settled && !transient && !noDestination)
-        reportIfDisabled(claimed.schedule);
+      if (settled && counts) reportIfDisabled(claimed.schedule);
       if (!settled) return "deferred";
       return retrying ? "deferred" : "failed";
     }

@@ -1,5 +1,10 @@
 import * as Sentry from "@sentry/node";
-import { PricingType, TaskX402PaymentStatus } from "@sokosumi/database";
+import {
+  PricingType,
+  TaskSpendApprovalRail,
+  TaskX402PaymentStatus,
+  VendorTrustTier,
+} from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { isX402PaymentIdentifierAdvertised } from "@sokosumi/masumi/schemas";
 import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
@@ -8,6 +13,17 @@ import { waitUntil } from "@vercel/functions";
 import { masumiClients } from "@/clients/masumi";
 import { requireTaskCollaboration } from "@/helpers/access-control";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
+import {
+  getCoworkerTrustTier,
+  isRestrictedThirdPartyCoworker,
+  requireTaskStatusChargeable,
+} from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
+import {
+  assertCoworkerGrantActiveForSpend,
+  assertCoworkerGrantNotBlocked,
+} from "@/helpers/coworker-spend-guard";
+import { emitThirdPartySpendNotice } from "@/helpers/coworker-spend-notices";
 import {
   badGateway,
   badRequest,
@@ -23,6 +39,7 @@ import { isIdempotencyKeyUniqueConstraintError } from "@/helpers/prisma";
 import {
   applyGuardedTaskStatusUpdate,
   chargeTaskCreditsOrMarkOutOfCredits,
+  explainDailyLimitPause,
   linkTaskEventCharge,
 } from "@/helpers/task-event-charge";
 import { buildX402AgentPricingListing } from "@/helpers/x402-agent-listing";
@@ -102,6 +119,8 @@ export interface PayTaskX402Input {
   paymentRequired: unknown;
   /** Caller's pre-charge ceiling in credits — see the request schema. */
   maxCredits?: number;
+  /** Optional single-use TaskSpendApproval voucher id. */
+  approvalId?: string | null;
   /**
    * The scope whose credits the payment spends (`paymentScope`), asked once
    * the 402's chain is known, before the charge.
@@ -115,7 +134,11 @@ export interface PayTaskX402Input {
 
 export type PayTaskX402Result =
   | { outcome: "signed"; payment: TaskX402PaymentSigned }
-  | { outcome: "out_of_credits"; attemptedCredits: number };
+  | {
+      outcome: "out_of_credits";
+      attemptedCredits: number;
+      overDailyLimit?: true;
+    };
 
 interface TaskEventAgentAttribution {
   coworkerId?: string;
@@ -248,6 +271,21 @@ async function runX402ChargePhase(
     // inside a real transaction, so wrap VERIFIED here. FAILED/REFUNDED are
     // immutable and stay on the unlocked client.
     if (preflightPayment.status === TaskX402PaymentStatus.VERIFIED) {
+      // Kill-switch check: a paused, revoked, or expired third-party coworker
+      // must not re-extract a live settleable EIP-3009 bearer header.
+      if (isRestrictedThirdPartyCoworker(authContext, paymentRows.network)) {
+        const billingWorkspaceId = await resolveBillingWorkspaceId({
+          ownerId: task.ownerId,
+          organizationId: task.organizationId,
+          fallbackWorkspaceId: task.workspaceId,
+        });
+        await assertCoworkerGrantNotBlocked({
+          authContext,
+          workspaceId: task.workspaceId,
+          billingWorkspaceId,
+          network: paymentRows.network,
+        });
+      }
       return await prisma.$transaction(async (tx) =>
         resolveExistingPayment(preflightPayment, replayArgs, task.ownerId, tx),
       );
@@ -265,6 +303,9 @@ async function runX402ChargePhase(
   // serializable transaction below repeats the row read and remains the
   // authority for every state transition and lease.
   const needsPricing = preflightPayment === null;
+  if (needsPricing) {
+    requireTaskStatusChargeable(task.status);
+  }
   const [readySources, creditCosts] = await Promise.all([
     x402ReadySources(catalogScope),
     needsPricing ? requireRates(catalogScope) : Promise.resolve(undefined),
@@ -305,6 +346,37 @@ async function runX402ChargePhase(
             PrismaRaw.sql`"taskId" = ${taskId} AND "idempotencyKey" = ${idempotencyKey}`,
           );
       if (existing) {
+        if (
+          isRestrictedThirdPartyCoworker(authContext, paymentRows.network) &&
+          (existing.status === TaskX402PaymentStatus.PENDING ||
+            existing.status === TaskX402PaymentStatus.VERIFIED)
+        ) {
+          const billingWorkspaceId = await resolveBillingWorkspaceId(
+            {
+              ownerId: task.ownerId,
+              organizationId: task.organizationId,
+              fallbackWorkspaceId: task.workspaceId,
+            },
+            tx,
+          );
+          if (existing.status === TaskX402PaymentStatus.PENDING) {
+            await assertCoworkerGrantActiveForSpend({
+              authContext,
+              workspaceId: task.workspaceId,
+              billingWorkspaceId,
+              network: paymentRows.network,
+              tx,
+            });
+          } else {
+            await assertCoworkerGrantNotBlocked({
+              authContext,
+              workspaceId: task.workspaceId,
+              billingWorkspaceId,
+              network: paymentRows.network,
+              tx,
+            });
+          }
+        }
         return await resolveExistingPayment(
           existing,
           {
@@ -319,6 +391,7 @@ async function runX402ChargePhase(
         );
       }
 
+      requireTaskStatusChargeable(task.status);
       await requireSeparateAuditPurchaseAllowed(tx, taskId);
 
       if (!readySources || !creditCosts) {
@@ -455,6 +528,32 @@ async function runX402ChargePhase(
         currentStatus: task.status,
         scope,
         tx,
+        ...(isSokoBotAuthContext(authContext)
+          ? { sokoBotId: authContext.sokoBotId }
+          : {}),
+        ...(authContext.actor === "coworker"
+          ? {
+              attribution: {
+                coworkerId: authContext.coworkerId,
+                workspaceId: task.workspaceId,
+                taskId,
+              },
+              ...(getCoworkerTrustTier(authContext) ===
+              VendorTrustTier.THIRD_PARTY
+                ? {
+                    coworkerSpendGuard: {
+                      authContext,
+                      workspaceId: task.workspaceId,
+                      taskId,
+                      rail: TaskSpendApprovalRail.X402_PAYMENT,
+                      agentId: input.agentId,
+                      approvalId: input.approvalId ?? null,
+                      idempotencyKey: input.idempotencyKey,
+                    },
+                  }
+                : {}),
+            }
+          : {}),
       });
 
       if (charge.eventStatus != null) {
@@ -477,9 +576,11 @@ async function runX402ChargePhase(
           expectedStatus: task.status,
           eventStatus: charge.eventStatus,
         });
+        if (charge.overDailyLimit) await explainDailyLimitPause(tx, pauseEvent);
         return {
           kind: "out_of_credits",
           attemptedCredits: convertCentsToCredits(cents),
+          overDailyLimit: charge.overDailyLimit,
           taskOwnerId: task.ownerId,
           taskEventId: pauseEvent.id,
         };
@@ -541,11 +642,27 @@ async function runX402ChargePhase(
       // comes from the demand that was JUST verified, priced, and persisted —
       // the row created above stores the same tuple, so stored and verified
       // sources are identical here by construction.
+      const isRestrictedThirdParty = isRestrictedThirdPartyCoworker(
+        authContext,
+        scope.network,
+      );
       return {
         kind: "sign",
         paymentId: record.id,
         taskOwnerId: task.ownerId,
         chargedScope: scope,
+        ...(isRestrictedThirdParty
+          ? {
+              thirdPartySpendNotice: {
+                coworkerId: authContext.coworkerId,
+                workspaceId: task.workspaceId,
+                taskName: task.name,
+                agentName: agent.name ?? null,
+                credits: convertCentsToCredits(cents),
+                transactionId: charge.transactionId,
+              },
+            }
+          : {}),
         signStartedAt,
         // Only the verified entry is forwarded — the node must not be handed
         // a menu it gets to choose from. See narrowOrThrow.
@@ -589,6 +706,32 @@ async function runX402ChargePhase(
         outcome.chargedScope,
       ),
     );
+    if (outcome.thirdPartySpendNotice) {
+      const notice = outcome.thirdPartySpendNotice;
+      waitUntil(
+        (async () => {
+          const coworker = await prisma.coworker
+            .findUnique({
+              where: { id: notice.coworkerId },
+              select: { name: true },
+            })
+            .catch(() => null);
+          await emitThirdPartySpendNotice({
+            recipientUserId: task.ownerId,
+            workspaceId: notice.workspaceId,
+            taskId,
+            taskName: notice.taskName,
+            coworkerName: coworker?.name ?? "Coworker",
+            agentName: notice.agentName,
+            credits: notice.credits,
+            remainingBudgetCredits: null,
+            unlockTime: null,
+            rail: "x402",
+            transactionId: notice.transactionId,
+          });
+        })(),
+      );
+    }
   }
 
   return outcome;
@@ -653,6 +796,7 @@ export async function payTaskX402(
     return {
       outcome: "out_of_credits",
       attemptedCredits: outcome.attemptedCredits,
+      overDailyLimit: outcome.overDailyLimit,
     };
   }
 

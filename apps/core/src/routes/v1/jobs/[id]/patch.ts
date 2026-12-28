@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { jobInclude } from "@sokosumi/database";
 import { mapJobWithStatus } from "@sokosumi/database/helpers";
 
@@ -13,13 +13,7 @@ import {
 } from "@/lib/hono";
 import { jobSchema, patchJobRequestSchema } from "@/schemas/job.schema.js";
 import { serializeJobDetails } from "@/types/job";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "job_123",
-  }),
-});
+import { jobMutationParamsSchema } from "../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -29,7 +23,7 @@ const route = withCoworkerContextHeaderParameters(
       "Partially update a job. Only client-editable fields are accepted; omit read-only attributes.",
     tags: ["Jobs"],
     request: {
-      params: paramsSchema,
+      params: jobMutationParamsSchema,
       body: {
         content: {
           "application/json": {

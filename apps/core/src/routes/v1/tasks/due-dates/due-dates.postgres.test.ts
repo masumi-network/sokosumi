@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { TaskStatus, TaskVisibility } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { storedColumn } from "@/test/stored-column";
 import mountMoveOverdue from "./move-overdue/post";
 import mountUndo from "./undo/post";
 
@@ -268,6 +270,47 @@ describe.skipIf(!enabled)("moving overdue Tasks", () => {
         tasks: result.moved,
       }),
     ).toEqual({ restored: [], skipped: 2 });
+  });
+
+  it("moves a date-only day unshifted when the process is far from UTC", async () => {
+    const id = randomUUID();
+    process.env.TZ = "Pacific/Kiritimati";
+    try {
+      expect(new Date(0).getTimezoneOffset()).not.toBe(0);
+      await prisma.task.create({
+        data: {
+          id,
+          name: "Year end",
+          workspaceId,
+          ownerId: adaId,
+          organizationId,
+          dueOn: new Date("2026-10-31T23:59:59.999Z"),
+        },
+      });
+      const result = await call<Moved>("/due-dates/move-overdue", {
+        today: TODAY,
+        to: TO,
+      });
+      expect(result.moved).toContainEqual(
+        expect.objectContaining({ id, from: "2026-10-31" }),
+      );
+      expect(await storedColumn(sharedTable("task"), "dueOn", id)).toBe(TO);
+      expect(
+        await storedColumn(
+          sharedTable("task_due_date_change"),
+          "fromDueOn",
+          id,
+          "taskId",
+        ),
+      ).toBe("2026-10-31");
+      expect(
+        (await prisma.task.findUniqueOrThrow({ where: { id } })).dueOn,
+      ).toStrictEqual(day(TO));
+      await call("/due-dates/undo", { to: TO, tasks: result.moved });
+    } finally {
+      await prisma.task.deleteMany({ where: { id } });
+      process.env.TZ = "UTC";
+    }
   });
 
   it("re-checks each selected Task under lock, so one finished or reassigned since keeps its day", async () => {

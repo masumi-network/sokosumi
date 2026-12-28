@@ -265,7 +265,7 @@ function UnifiedHarness({
 }) {
   const [category, setCategory] = useState(initialCategory);
   const [pageId, setPageId] = useState<string | null>(null);
-  const queue = patchQueue(useSeoFixesQueue(model, undefined, activeFocus));
+  const queue = patchQueue(useSeoFixesQueue(model, undefined));
   return (
     <SeoActionsUnified
       model={model}
@@ -293,10 +293,12 @@ function renderUnified(
     initialCategory = null,
     patchQueue = (queue) => queue,
     activeFocus = null,
+    modelOverrides = {},
   }: {
     initialCategory?: SeoUnifiedQueueCategory | null;
     patchQueue?: (queue: SeoFixesQueue) => SeoFixesQueue;
     activeFocus?: SeoPlanLeverKey | null;
+    modelOverrides?: Partial<SeoWorkspaceModel>;
   } = {},
 ) {
   const onOpenSiteHealth = vi.fn<(target: SeoSiteHealthJumpTarget) => void>();
@@ -310,6 +312,10 @@ function renderUnified(
     setDialog: vi.fn(),
     setActionDismissed: vi.fn(),
     setReviewDismissed: vi.fn(),
+    setShownAction: vi.fn(),
+    setHighlightedAction: vi.fn(),
+    setShownStrategy: vi.fn(),
+    ...modelOverrides,
   } as unknown as SeoWorkspaceModel;
 
   const utils = render(
@@ -343,7 +349,9 @@ async function choosePage(
   await user.click(
     within(screen.getByTestId("seo-actions-page-filter")).getByRole(
       "combobox",
-      { name: "Filter actions by page" },
+      {
+        name: "Filter actions by page",
+      },
     ),
   );
   await user.click(await screen.findByRole("option", { name }));
@@ -355,12 +363,12 @@ describe("SeoActionsUnified", () => {
     const workspace = buildWorkspace();
     renderUnified(workspace);
 
-    const pageFilter = screen.getByTestId("seo-actions-page-filter");
+    const pageFilter = () => screen.getByTestId("seo-actions-page-filter");
     const queueSection = screen
       .getByRole("heading", { name: "What to fix & improve" })
       .closest("section")!;
     // Page filter and category filter both live inside the What to fix & improve section.
-    expect(queueSection).toContainElement(pageFilter);
+    expect(queueSection).toContainElement(pageFilter());
     expect(queueSection).toContainElement(
       screen.getByTestId("seo-actions-category-filter"),
     );
@@ -373,7 +381,9 @@ describe("SeoActionsUnified", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      within(worklist).getByText("Still open", { selector: "summary span" }),
+      within(worklist).getByText("Earlier audit", {
+        selector: "summary span",
+      }),
     ).toBeInTheDocument();
 
     // The page Select sits at the end of the Category row.
@@ -383,10 +393,10 @@ describe("SeoActionsUnified", () => {
       ),
     ).toBeNull();
     // The closed filter names the page only: a bare count there reads as a number of pages.
-    expect(within(pageFilter).getByRole("combobox")).toHaveTextContent(
+    expect(within(pageFilter()).getByRole("combobox")).toHaveTextContent(
       /^All pages$/,
     );
-    await user.click(within(pageFilter).getByRole("combobox"));
+    await user.click(within(pageFilter()).getByRole("combobox"));
     // All pages + /pricing (2: content plan + seasonal) + Home page (2: action + earlier) + /features (1: action)
     expect(
       screen.getAllByRole("option").map((option) => option.textContent),
@@ -395,7 +405,7 @@ describe("SeoActionsUnified", () => {
 
     // Filter to /features -> shows only the /features action, hides Home page earlier finding & /pricing content.
     await choosePage(user, /\/features/);
-    expect(within(pageFilter).getByRole("combobox")).toHaveTextContent(
+    expect(within(pageFilter()).getByRole("combobox")).toHaveTextContent(
       /^\/features$/,
     );
     expect(
@@ -419,14 +429,25 @@ describe("SeoActionsUnified", () => {
     await choosePage(user, /All pages/);
     const categoryFilter = screen.getByTestId("seo-actions-category-filter");
     await user.click(
-      within(categoryFilter).getByRole("button", { name: /Still open/ }),
+      within(categoryFilter).getByRole("button", {
+        name: /From earlier audits/,
+      }),
     );
     await choosePage(user, /\/pricing/);
     expect(
       screen.getByText("No actions match this page and filter."),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear filters" }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Show all pages" }));
     expect(screen.getByText(/Slow hero image preload/)).toBeInTheDocument();
+    // Choosing /pricing again and clicking Clear filters resets both page and category.
+    await choosePage(user, /\/pricing/);
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(
+      screen.getByText("Add canonical tag on features"),
+    ).toBeInTheDocument();
   });
 
   it("shows Site speed as one line, passing or failing, and leaves the speed table to Advanced", async () => {
@@ -436,7 +457,7 @@ describe("SeoActionsUnified", () => {
 
     const passingBar = screen.getByTestId("seo-speed-passing-bar");
     expect(passingBar).toHaveTextContent(
-      "Site speed: all 2 pages Google measured pass",
+      "Site speed: 2 of 2 pages meet Google's limits.",
     );
     expect(screen.queryByRole("table")).toBeNull();
 
@@ -475,14 +496,16 @@ describe("SeoActionsUnified", () => {
 
     expect(screen.getByText(/Slow hero image preload/)).toBeInTheDocument();
     expect(
-      screen.getAllByText("Still open", { selector: "summary span" }).length,
+      screen.getAllByText("Earlier audit", { selector: "summary span" }).length,
     ).toBeGreaterThanOrEqual(1);
     // Should not render a separate "Still open from earlier checks" section heading.
     expect(screen.queryByText(/Still open from earlier checks/i)).toBeNull();
 
     const categoryFilter = screen.getByTestId("seo-actions-category-filter");
     await user.click(
-      within(categoryFilter).getByRole("button", { name: /Still open/ }),
+      within(categoryFilter).getByRole("button", {
+        name: /From earlier audits/,
+      }),
     );
 
     expect(screen.getByText(/Slow hero image preload/)).toBeInTheDocument();
@@ -490,7 +513,11 @@ describe("SeoActionsUnified", () => {
     expect(
       screen.queryByText("Publish a workflow automation comparison guide"),
     ).toBeNull();
-    expect(screen.queryByText("Noindex pages in the sitemap")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Pages hidden from Google (noindex) but listed in the sitemap",
+      ),
+    ).toBeNull();
   });
 
   it("renders content & seasonal moves with clickable page links and honors the content category", async () => {
@@ -524,7 +551,11 @@ describe("SeoActionsUnified", () => {
 
     // Other categories are hidden while the content category is active.
     expect(screen.queryByText("Add canonical tag on features")).toBeNull();
-    expect(screen.queryByText("Noindex pages in the sitemap")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Pages hidden from Google (noindex) but listed in the sitemap",
+      ),
+    ).toBeNull();
 
     // Switching back to All reveals other rows too.
     const categoryFilter = screen.getByTestId("seo-actions-category-filter");
@@ -606,7 +637,7 @@ describe("SeoActionsUnified", () => {
     expect(screen.queryByText(/September 2025/)).toBeNull();
   });
 
-  it("keeps a seasonal page due now in view above the closed fold under First wave", () => {
+  it("keeps a seasonal page due now above the other rows under First wave, with every row in view", () => {
     const workspace = buildWorkspace();
     const [idea] = workspace.seasonalIdeas!;
     workspace.seasonalIdeas!.push({
@@ -625,14 +656,47 @@ describe("SeoActionsUnified", () => {
       }),
     });
 
-    const fold = screen.getByText(/^\d+ more actions?$/).closest("details")!;
-    expect(fold).not.toHaveAttribute("open");
-    const due = screen.getByRole("list", { name: "Prepare now" });
-    expect(fold.contains(due)).toBe(false);
-    expect(within(due).getByText("black friday software deals")).toBeVisible();
-    // A seasonal page that is not due yet stays in the fold.
-    expect(within(fold).getByText("q4 budget planning")).toBeInTheDocument();
-    expect(within(due).queryByText("q4 budget planning")).toBeNull();
+    // One flat list: the page due now leads it, and the rest follows in view, not in a closed fold.
+    const worklist = screen.getByRole("list", { name: "Actions" });
+    const due = within(worklist).getByText("black friday software deals");
+    const later = within(worklist).getByText("q4 budget planning");
+    expect(due).toBeVisible();
+    expect(later).toBeVisible();
+    expect(
+      due.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(worklist.querySelector("li")).toContainElement(due);
+  });
+
+  it("keeps the way back to All when another category has a dismissed plan step", () => {
+    const workspace = buildWorkspace();
+    workspace.availableActions.canEdit = true;
+    const action = makeAction({ id: "intro", title: "Shorten the intro" });
+    renderUnified(workspace, {
+      activeFocus: "authority",
+      patchQueue: (queue) => ({
+        ...queue,
+        planDismissed: [
+          {
+            kind: "content",
+            action: action.title,
+            why: action.why,
+            order: "First",
+            nextCheck: "Check the intro",
+            actionIds: [action.id],
+            index: 1,
+            actions: [action],
+            review: { kind: "action", action },
+            dismissed: true,
+            severity: null,
+            state: "open",
+          },
+        ],
+      }),
+    });
+    expect(
+      screen.getByRole("button", { name: "Show all actions" }),
+    ).toBeVisible();
   });
 
   it("links the Authority focus to Promotion, where its off-site work is, and no other focus", async () => {
@@ -647,7 +711,11 @@ describe("SeoActionsUnified", () => {
     unmount();
 
     renderUnified(buildWorkspace(), { activeFocus: "content" });
-    expect(screen.getByText("Filtered by Content")).toBeVisible();
+    // A strategic focus link and a category pick use the same control.
+    expect(screen.getByRole("button", { name: /^Content \d/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(screen.queryByRole("button", { name: /Open Promotion/ })).toBeNull();
   });
 
@@ -687,11 +755,15 @@ describe("SeoActionsUnified", () => {
 
     const siteList = screen.getByRole("list", { name: "Actions" });
     expect(
-      within(siteList).getByText("Noindex pages in the sitemap"),
+      within(siteList).getByText(
+        "Pages hidden from Google (noindex) but listed in the sitemap",
+      ),
     ).toBeInTheDocument();
-    // One short meta line in the order of every row: the sample pages, the page count, the source last.
+    // One short meta line in the order of every row: the sample pages, severity, the page count, the source last.
     expect(
-      within(siteList).getByText("/walkthrough · 1 page · Site crawl"),
+      within(siteList).getByText(
+        "/walkthrough · High severity · 1 page · Site crawl",
+      ),
     ).toBeInTheDocument();
 
     expect(

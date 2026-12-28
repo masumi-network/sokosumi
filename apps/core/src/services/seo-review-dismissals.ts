@@ -4,6 +4,10 @@ import { z } from "zod";
 import { notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import {
+  readsSeoGoogleDataOf,
+  seoGoogleDataOwnerId,
+} from "@/lib/seo/data-visibility";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
   type SeoReviewTarget,
@@ -233,7 +237,7 @@ async function requireReviewSource(
         ...owner,
         kind: "index_triage",
         source: "seo_worker",
-        ownerId: actor.userId,
+        ownerId: seoGoogleDataOwnerId(actor),
         visibility: "PRIVATE",
         sourceTaskId: source.taskId,
         payload: { path: ["receiptHash"], equals: source.receiptHash },
@@ -247,7 +251,7 @@ async function requireReviewSource(
     if (
       observation.kind !== "site_evidence" ||
       observation.source !== "seo_worker" ||
-      observation.ownerId !== actor.userId ||
+      !readsSeoGoogleDataOf(actor, observation.ownerId) ||
       observation.visibility !== "PRIVATE"
     )
       throw missing();

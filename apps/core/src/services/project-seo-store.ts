@@ -22,14 +22,19 @@ export const SEO_EVIDENCE_ORDER = [
 ] satisfies Prisma.ProjectSeoObservationOrderByWithRelationInput[];
 export const SEO_ARTIFACT_MAX_BYTES = 2 * 1024 * 1024;
 /**
- * Paid full audits and crawl continuations bundle evidence for multiple pages. A continuation can
- * include crawl examples and up to 15 page audits (about 2.4 MB at the worker's limits).
+ * Full audits and crawl continuations can include raw and rendered link evidence
+ * alongside the per-page reports. Only a matching multi-page analysis gets this limit.
  */
-export const SEO_MULTI_PAGE_REPORT_MAX_BYTES = 8 * 1024 * 1024;
+export const SEO_MULTI_PAGE_REPORT_MAX_BYTES = 32 * 1024 * 1024;
 export const SEO_ARTIFACT_TIMEOUT_MS = 20_000;
 export const sha256 = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
+/** A workspace read normalizes every finding's, check's and keyword's URL: the same few pages thousands of times. */
+const normalizedSeoUrls = new Map<string, string>();
+const NORMALIZED_SEO_URL_CACHE_SIZE = 10_000;
 export function normalizeSeoUrl(value: string): string {
+  const cached = normalizedSeoUrls.get(value);
+  if (cached !== undefined) return cached;
   const url = new URL(value);
   if (
     !["http:", "https:"].includes(url.protocol) ||
@@ -38,6 +43,9 @@ export function normalizeSeoUrl(value: string): string {
   )
     throw badRequest("Use a public page URL without credentials");
   url.hash = "";
+  if (normalizedSeoUrls.size >= NORMALIZED_SEO_URL_CACHE_SIZE)
+    normalizedSeoUrls.clear();
+  normalizedSeoUrls.set(value, url.href);
   return url.href;
 }
 export type SeoWorkspaceActor = Pick<

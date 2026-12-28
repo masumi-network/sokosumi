@@ -1,6 +1,9 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { CHAT_ROOM_FILE_MAX_SIZE_BYTES } from "@sokosumi/utils";
 
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
+import { assertCoworkerGrantNotBlocked } from "@/helpers/coworker-spend-guard";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import { createChatRoomFileUploadSession } from "@/lib/blob";
@@ -23,18 +26,9 @@ import {
   requireChatRoomCoworkerAccess,
   requireChatRoomSokoBotAccess,
 } from "../../helpers";
+import { roomParamsSchema } from "../../params";
 import { requireWritableChatRoom } from "../../writable-chat-room";
 import { requireChatRoomFileUpload } from "./upload-policy";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -59,7 +53,7 @@ const route = withOrganizationSlugHeaderParameter(
     ].join("\n"),
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         required: true,
         content: {
@@ -109,11 +103,36 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
 
     if (isCoworkerAuthContext(authContext)) {
-      await requireChatRoomCoworkerAccess(
+      const room = await requireChatRoomCoworkerAccess(
         roomId,
         authContext.coworkerId,
         prisma,
       );
+
+      let requestNetwork: "mainnet" | "preprod" | undefined;
+      try {
+        requestNetwork = c.var.networkScope?.network;
+      } catch {
+        requestNetwork = "preprod";
+      }
+
+      if (isRestrictedThirdPartyCoworker(authContext, requestNetwork)) {
+        const roomWorkspaceId = await resolveBillingWorkspaceId(
+          {
+            ownerId: room.createdByUserId,
+            organizationId: room.organizationId,
+            fallbackWorkspaceId: null,
+          },
+          prisma,
+        );
+        if (roomWorkspaceId) {
+          await assertCoworkerGrantNotBlocked({
+            authContext,
+            workspaceId: roomWorkspaceId,
+            network: requestNetwork,
+          });
+        }
+      }
 
       const session = await createChatRoomFileUploadSession(
         { kind: "coworker", coworkerId: authContext.coworkerId },

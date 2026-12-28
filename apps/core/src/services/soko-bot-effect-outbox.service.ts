@@ -12,6 +12,8 @@ import { recordCoreError } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 
+import { isPreCutoverGuestTurn } from "@/lib/soko-bot/context-packet";
+
 const chatPayload = z.object({
   messageId: z.string(),
   roomId: z.string(),
@@ -64,7 +66,12 @@ export async function deliverSokoBotEffect(id: string): Promise<boolean> {
     include: {
       receipt: {
         include: {
-          turn: { include: { sokoBot: { select: { userId: true } } } },
+          turn: {
+            include: {
+              contextSnapshot: { select: { packet: true } },
+              sokoBot: { select: { userId: true } },
+            },
+          },
         },
       },
     },
@@ -119,6 +126,8 @@ export async function deliverSokoBotEffect(id: string): Promise<boolean> {
   let step = "authority";
   try {
     const turn = effect.receipt.turn;
+    if (effect.purpose === "CHAT_MESSAGE" && isPreCutoverGuestTurn(turn))
+      return suppress("GUEST_TURN_CUTOVER");
     const actingUserId = sokoBotActingUserId(turn);
     const workspace = await prisma.workspace.findFirst({
       where: sokoBotWorkspaceAccessWhere(actingUserId, turn.workspaceId),

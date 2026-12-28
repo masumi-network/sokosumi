@@ -82,7 +82,8 @@ function AvatarImage({
       image.referrerPolicy = referrerPolicy;
     }
     if (crossOrigin !== undefined) {
-      image.crossOrigin = crossOrigin;
+      // TS 7.1 DOM lib dropped "" from the setter type; "" means anonymous.
+      image.crossOrigin = crossOrigin === "" ? "anonymous" : crossOrigin;
     }
     image.src = src;
     update(
@@ -136,7 +137,9 @@ function AvatarFallback({
     return () => window.clearTimeout(timerId);
   }, [delayMs]);
 
-  if (!canRender) {
+  const visible = delayMs === undefined || canRender;
+
+  if (!visible) {
     return null;
   }
 

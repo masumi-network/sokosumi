@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowRight, ArrowUpRight, ChevronDown, RotateCcw } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { ArrowUpRight, ChevronDown, RotateCcw } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +10,7 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+  SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import {
   Table,
@@ -19,12 +20,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoKeywordIdeasExport } from "./seo-export-model";
+import {
+  SEO_FILTER_COUNT_CLASS,
+  SEO_FILTER_ROW_CLASS,
+  SEO_FILTER_SLOT_CLASS,
+  SeoFilterField,
+} from "./seo-filter-field";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoIdeaMovesStrip } from "./seo-idea-moves-strip";
 import {
   SEO_DIFFICULTY_COLUMN_CLASS,
   SeoDifficultyCell,
@@ -48,7 +54,6 @@ import {
   MIN_GAIN_AT_3,
   type SeoIdeaFilter,
   type ShortlistCause,
-  scrollToSeoContentMoves,
   seoIdeaExportName,
   seoIdeaMovesSummary,
   seoIdeaRowMovePills,
@@ -56,7 +61,6 @@ import {
   seoIdeaTableView,
 } from "./seo-keyword-shortlist";
 import { SeoQueryFilter } from "./seo-query-filter";
-import { normalizeQuery } from "./seo-search-model";
 import { useSeasonalClock } from "./seo-seasonal-ideas-model";
 import {
   SEO_COMPACT_ROWS_CLASS,
@@ -109,7 +113,7 @@ const SEO_IDEA_BAR_CELL_CLASS =
   "text-right tabular-nums [&>span]:relative [&>span>span]:absolute [&>span>span]:end-0 [&>span>span]:top-full [&>span>span]:mt-1";
 const SEO_IDEA_ACTIONS_CLASS = "sm:w-20";
 const SEO_IDEA_MOVE_PILL_CLASS =
-  "hover:bg-accent focus-visible:ring-ring inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
+  "hover:bg-accent focus-visible:ring-ring inline-flex min-h-6 items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
 
 /**
  * Keywords a check found but read no position for: one row each, recommended ideas first, then the most extra
@@ -135,7 +139,6 @@ export function SeoKeywordIdeas({
   showSearch?: boolean;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const [expanded, setExpanded] = useState(false);
   const [localFilter, setLocalFilter] = useState<SeoIdeaFilter | null>(null);
   const now = useSeasonalClock(Boolean(model.data.seasonalIdeas?.length));
@@ -159,8 +162,8 @@ export function SeoKeywordIdeas({
   const keywordHeader = useRef<HTMLButtonElement>(null);
   const moves = seoIdeaMovesSummary(ideas, model.data.seasonalIdeas, now);
   function openContentMoves() {
+    model.setShownStrategy?.("list");
     void model.setFilters?.({ tab: "actions", actions: "content" });
-    scrollToSeoContentMoves();
   }
   if (!ideas.length) {
     if (Boolean(model.keywordSearch) && showSearch) {
@@ -171,7 +174,6 @@ export function SeoKeywordIdeas({
               model={model}
               rows={comparisonIdeas.length}
               mode="ideas"
-              inToolbar
             />
           </div>
           <SeoEmpty title={t("keywords.noMatch")} />
@@ -181,6 +183,7 @@ export function SeoKeywordIdeas({
     return moves.activeSeasonalCount > 0 ? (
       <SeoIdeaMovesStrip
         count={moves.activeSeasonalCount}
+        seasonalOnly={moves.seasonalOnly}
         onOpen={openContentMoves}
       />
     ) : null;
@@ -190,6 +193,7 @@ export function SeoKeywordIdeas({
     ideas,
     comparisonIdeas,
     seasonalKeywords: moves.seasonalKeywords,
+    actionLeadIds: moves.actionLeadIds,
     sort,
     requestedFilter: controlledFilter ?? localFilter ?? "all",
     expanded,
@@ -275,13 +279,17 @@ export function SeoKeywordIdeas({
                   variant="outline"
                   className="cursor-default align-text-bottom"
                 >
-                  {result("keywords.shortlist.badge")}
+                  {t(
+                    view.unmeasured
+                      ? "keywords.shortlist.missingEstimate"
+                      : "keywords.shortlist.badge",
+                  )}
                 </Badge>
               </SeoTooltip>{" "}
             </>
           ) : null}
           {seoShortlistSentence(
-            result,
+            t,
             view.priorityCount,
             view.cause,
             view.unmeasured,
@@ -309,42 +317,55 @@ export function SeoKeywordIdeas({
     >
       {view.filterable || hasSearchBox || showSeasonalCount ? (
         // The worklist's segmented control and attached search box. On a phone the parts wrap cleanly.
-        <div className="flex flex-wrap items-center justify-between gap-2 px-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className={cn(SEO_FILTER_ROW_CLASS, "sm:justify-between")}>
+          <div className="flex min-w-0 flex-wrap items-end gap-2">
             {view.filterable ? (
-              <fieldset
-                className={cn(
-                  SEGMENTED_CONTROL_CLASS_NAME,
-                  "min-w-0 overflow-x-auto",
-                )}
+              <SeoFilterField
+                label={t("filterLabels.show")}
+                className="max-w-full items-start"
               >
-                <legend className="sr-only">
-                  {t("keywords.ideas.filter.label")}
-                </legend>
-                {view.offered.map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={view.filter === key}
-                    data-state={view.filter === key ? "on" : "off"}
-                    className={cn(
-                      SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                      "flex-none max-sm:h-10",
-                    )}
-                    onClick={() => {
-                      if (key === view.filter) return;
-                      applyFilter(key);
-                      setExpanded(false);
-                    }}
-                  >
-                    {t(`keywords.ideas.filter.${key}`)}
-                    <span className="tabular-nums">{view.counts[key]}</span>
-                  </button>
-                ))}
-              </fieldset>
+                <fieldset
+                  className={cn(
+                    SEGMENTED_CONTROL_CLASS_NAME,
+                    SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
+                    "max-w-full min-w-0 flex-wrap max-sm:flex max-sm:w-full",
+                  )}
+                >
+                  <legend className="sr-only">
+                    {t("keywords.ideas.filter.label")}
+                  </legend>
+                  {view.offered.map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={view.filter === key}
+                      data-state={view.filter === key ? "on" : "off"}
+                      className={cn(
+                        SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+                        "h-auto min-h-8 max-w-full flex-none whitespace-normal wrap-anywhere max-sm:min-h-10",
+                      )}
+                      onClick={() => {
+                        if (key === view.filter) return;
+                        applyFilter(key);
+                        setExpanded(false);
+                      }}
+                    >
+                      {t(`keywords.ideas.filter.${key}`)}
+                      <span className={SEO_FILTER_COUNT_CLASS}>
+                        {view.counts[key]}
+                      </span>
+                    </button>
+                  ))}
+                </fieldset>
+              </SeoFilterField>
             ) : null}
             {showSeasonalCount ? (
-              <span className="text-muted-foreground text-xs tabular-nums">
+              <span
+                className={cn(
+                  SEO_FILTER_SLOT_CLASS,
+                  "text-muted-foreground text-xs tabular-nums",
+                )}
+              >
                 {t("keywords.ideas.includesSeasonal", {
                   count: moves.activeSeasonalIdeaCount,
                 })}
@@ -352,12 +373,13 @@ export function SeoKeywordIdeas({
             ) : null}
           </div>
           {hasSearchBox ? (
-            <SeoQueryFilter
-              model={model}
-              rows={comparisonIdeas.length}
-              mode="ideas"
-              inToolbar
-            />
+            <div className={SEO_FILTER_SLOT_CLASS}>
+              <SeoQueryFilter
+                model={model}
+                rows={comparisonIdeas.length}
+                mode="ideas"
+              />
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -457,15 +479,11 @@ export function SeoKeywordIdeas({
                 manyMarkets={view.manyMarkets}
                 manyPages={manyPages}
                 mostSearched={view.mostSearched}
-                hasContentMove={group.rows.some((row) =>
-                  moves.contentMoveIds.has(row.id),
-                )}
-                seasonalStatus={
-                  moves.seasonalByKeyword.get(
-                    normalizeQuery(group.lead.keyword),
-                  ) ?? null
-                }
-                onOpenContentMoves={openContentMoves}
+                {...moves.row(group)}
+                onOpenContentMoves={(kind) => {
+                  model.setShownMove?.(moves.target(group, kind));
+                  openContentMoves();
+                }}
               />
             ))}
           </TableBody>
@@ -474,13 +492,14 @@ export function SeoKeywordIdeas({
       {moves.totalMovesCount > 0 ? (
         <SeoIdeaMovesStrip
           count={moves.totalMovesCount}
+          seasonalOnly={moves.seasonalOnly}
           onOpen={openContentMoves}
         />
       ) : null}
       {model.data.availableActions.canEdit &&
         model.data.availableActions.canUsePaidSearchData && (
           <p className="text-muted-foreground px-2 text-xs">
-            {result("keywords.help")}
+            {t("keywords.help")}
           </p>
         )}
       {view.listed.length > view.visible && !model.keywordSearch ? (
@@ -521,10 +540,10 @@ function SeoIdeaRow({
   mostSearched: number;
   hasContentMove: boolean;
   seasonalStatus: ActiveSeasonalStatus | null;
-  onOpenContentMoves: () => void;
+  onOpenContentMoves: (kind: "seasonal" | "content") => void;
 }) {
+  const locale = useLocale();
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -534,9 +553,14 @@ function SeoIdeaRow({
       <TableRow
         data-state={open ? "selected" : undefined}
         data-seasonal={seasonalStatus ?? undefined}
+        data-content-move={hasContentMove || undefined}
         className={cn(
           "cursor-pointer",
-          seasonalStatus && "bg-card-background border-s-chart-2 border-s-2",
+          // A move in Actions marks its row, in the colour of its dot on the map.
+          seasonalStatus
+            ? "bg-card-background border-s-chart-2 border-s-2"
+            : hasContentMove &&
+                "bg-card-background border-s-chart-3 border-s-2",
         )}
         onClick={(event) => {
           if (
@@ -572,12 +596,17 @@ function SeoIdeaRow({
                 <bdi lang={lead.languageCode ?? ""}>{lead.keyword}</bdi>
               </button>
               {assessment.reason === "priority" && <SeoRecommendedBadge />}
+              {group.guidance && (
+                <span className="text-muted-foreground text-xs">
+                  {t(`keywords.guidance.${group.guidance}`)}
+                </span>
+              )}
               {seoIdeaRowMovePills(hasContentMove, seasonalStatus).map(
                 (pill) => (
                   <SeoTooltip key={pill.key} content={t(pill.tooltipKey)}>
                     <button
                       type="button"
-                      onClick={onOpenContentMoves}
+                      onClick={() => onOpenContentMoves(pill.key)}
                       className={cn(SEO_IDEA_MOVE_PILL_CLASS, pill.className)}
                     >
                       {pill.dot ? (
@@ -595,11 +624,7 @@ function SeoIdeaRow({
             </div>
             {manyMarkets ? (
               <p className="text-muted-foreground text-xs">
-                {seoMarketName(
-                  SEO_RESULT_LOCALE,
-                  lead.countryCode,
-                  lead.languageCode,
-                )}
+                {seoMarketName(locale, lead.countryCode, lead.languageCode)}
               </p>
             ) : null}
             {manyPages && lead.pageUrl ? (
@@ -618,7 +643,7 @@ function SeoIdeaRow({
             data-label={t("keywords.volume")}
           >
             {volume === null ? (
-              <span className="text-muted-foreground">{result("none")}</span>
+              <span className="text-muted-foreground">{t("none")}</span>
             ) : (
               <SeoBarNumber value={volume} max={mostSearched} />
             )}
@@ -638,13 +663,13 @@ function SeoIdeaRow({
             {assessment.extra !== null ? (
               <SeoTooltip content={t("tooltips.estimatedGain")}>
                 <span className="cursor-default">
-                  {result("keywords.shortlist.clicks", {
+                  {t("keywords.shortlist.clicks", {
                     count: assessment.extra,
                   })}
                 </span>
               </SeoTooltip>
             ) : (
-              result("none")
+              t("none")
             )}
           </TableCell>
         ) : null}
@@ -698,41 +723,8 @@ function SeoIdeaRow({
   );
 }
 
-function SeoIdeaMovesStrip({
-  count,
-  onOpen,
-}: {
-  count: number;
-  onOpen: () => void;
-}) {
-  const t = useTranslations("App.Seo.keywords.ideas");
-  return (
-    <div
-      data-testid="seo-ideas-moves-strip"
-      className={cn(
-        HOLDER_ITEM_CLASS,
-        "flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm",
-      )}
-    >
-      <span className="text-muted-foreground text-xs font-medium">
-        {t("movesStrip", { count })}
-      </span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="h-auto px-2 py-1 text-xs"
-        onClick={onOpen}
-      >
-        {t("viewInActions")}
-        <ArrowRight aria-hidden className="size-3.5" />
-      </Button>
-    </div>
-  );
-}
-
 function seoShortlistSentence(
-  result: ReturnType<typeof useSeoResultTranslations>,
+  result: ReturnType<typeof useTranslations<"App.Seo">>,
   count: number,
   cause: ShortlistCause | null,
   unmeasured: boolean,

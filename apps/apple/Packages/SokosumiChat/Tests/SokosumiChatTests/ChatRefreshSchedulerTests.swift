@@ -233,7 +233,7 @@ struct ChatRefreshSchedulerTests {
     clock.fireAll()
   }
 
-  /// Row 07d: `chat_rooms_changed` naming Archived and the invitations reads both while no chat window is active.
+  /// `chat_rooms_changed` naming Archived and the invitations reads both while no chat window is active.
   @Test func sidebarInvalidationReadsNamedCollectionsWhileHidden() async {
     let clock = RefreshClock()
     let recovery = SidebarCollectionsRecovery(sleep: clock.sleep)

@@ -2,7 +2,12 @@
 
 import * as React from "react";
 
-import { AnimatePresence, motion, type Transition } from "motion/react";
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  type Transition,
+} from "motion/react";
 
 import { cn } from "@/lib/utils";
 
@@ -57,6 +62,12 @@ function MotionHighlight<T extends string>({
   disabled = false,
   exitDelay = 0.2,
 }: MotionHighlightProps<T>) {
+  const prefersReducedMotion = useReducedMotion();
+  const resolvedTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : transition;
+  const resolvedExitDelay = prefersReducedMotion ? 0 : exitDelay;
+
   const [activeValue, setActiveValue] = React.useState<string | null>(
     value ?? defaultValue ?? null,
   );
@@ -83,10 +94,10 @@ function MotionHighlight<T extends string>({
         setActiveValue: safeSetActiveValue,
         id,
         className,
-        transition,
+        transition: resolvedTransition,
         disabled,
         enabled,
-        exitDelay,
+        exitDelay: resolvedExitDelay,
       }}
     >
       {children}
@@ -138,9 +149,10 @@ function MotionHighlightItem({
   value,
   className,
   transition,
-  disabled = false,
+  disabled,
   activeClassName,
   exitDelay,
+  onClick,
   ...props
 }: MotionHighlightItemProps) {
   const itemId = React.useId();
@@ -160,7 +172,7 @@ function MotionHighlightItem({
   const childValue =
     id ?? value ?? element.props?.["data-value"] ?? element.props?.id ?? itemId;
   const isActive = activeValue === childValue;
-  const isDisabled = disabled === undefined ? contextDisabled : disabled;
+  const isDisabled = disabled ?? contextDisabled ?? false;
   const itemTransition = transition ?? contextTransition;
 
   const localRef = React.useRef<HTMLDivElement>(null);
@@ -171,7 +183,6 @@ function MotionHighlightItem({
 
   const dataAttributes = {
     "data-active": isActive ? "true" : "false",
-    "aria-selected": isActive,
     "data-disabled": isDisabled,
     "data-value": childValue,
     "data-highlight": true,
@@ -186,8 +197,10 @@ function MotionHighlightItem({
       ? {}
       : {
           onClick: (e: React.MouseEvent<HTMLDivElement>) => {
-            setActiveValue(childValue);
-            element.props.onClick?.(e);
+            onClick?.(e);
+            if (!e.defaultPrevented) {
+              setActiveValue(childValue);
+            }
           },
         };
 

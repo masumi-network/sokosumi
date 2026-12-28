@@ -4,7 +4,7 @@ Tables are live workspace resources at `/tables/:id`, accessible from the Tables
 
 ## Storage and migration
 
-Core owns PostgreSQL access. The additive migrations `20260926210000_native_tables` and `20260926210100_table_history_order_and_task_scope` introduce fixed Prisma models for tables, columns, JSONB rows, views, history, idempotent operations and selected-task scope. The additional `20260926210200_table_change_sequence_index` migration indexes history by table and sequence for bounded ordered reads. `20261020134512_table_row_position` adds a manual row order (`table_row.position`, defaulting to insert time in epoch seconds so new rows append) and orders the Tables list by most recent change. They never create physical tables per user resource. Run `pnpm prisma:migrate:deploy`, `pnpm prisma:generate`, and build the workspace packages. An application rollback can leave these tables intact; do not drop them to roll back application code.
+Core owns PostgreSQL access. The additive migrations `20260926210000_native_tables` and `20260926210100_table_history_order_and_task_scope` introduce fixed Prisma models for tables, columns, JSONB rows, views, history, idempotent operations and selected-task scope. The additional `20260926210200_table_change_sequence_index` migration indexes history by table and sequence for bounded ordered reads. `20261020134512_table_row_position` adds a manual row order (`table_row.position`, defaulting to insert time in epoch seconds so new rows append) and orders the Tables list by most recent change. They never create physical tables per user resource. The Network baselines hold these tables; run `pnpm prisma:generate` and build the workspace packages. An application rollback can leave these tables intact; do not drop them to roll back application code.
 
 ## API and agent access
 
@@ -48,7 +48,7 @@ Current bounds: 100 columns, 10,000 rows including archived rows, 100 rows per m
 Use a disposable local database named `native_tables` with all migrations applied. Do not point the integration suite at a shared or production database.
 
 ```sh
-RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://USER@127.0.0.1:PORT/native_tables pnpm --filter core test src/helpers/data-table.integration.test.ts src/helpers/data-table-values.test.ts src/helpers/data-table-bounds.integration.test.ts src/helpers/data-table-review.integration.test.ts --maxWorkers=1
+RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://USER@127.0.0.1:PORT/native_tables pnpm --filter core test src/helpers/data-table.integration.test.ts src/helpers/data-table-bounds.integration.test.ts src/helpers/data-table-review.integration.test.ts --maxWorkers=1
 pnpm --filter core test src/services/__tests__/soko-bot-tables.test.ts src/services/soko-bot-runtime.service.test.ts --maxWorkers=1
 pnpm --filter web test 'src/app/(app)/drive/' --maxWorkers=1
 pnpm --filter @sokosumi/utils test --maxWorkers=1

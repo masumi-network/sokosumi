@@ -1,5 +1,8 @@
 import { Prisma, type ProjectSeoObservation } from "@sokosumi/database";
-import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
+import {
+  type PublicSeoPayload,
+  publicSeoPayloadSchema,
+} from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
 
 /** Older checks of each kind loaded past a full evidence list: enough to find the check of the same Market. */
@@ -14,8 +17,10 @@ export async function loadSeoRunDiffBaselines(
   evidence: ProjectSeoObservation[],
   limit: number,
 ) {
+  /** Every loaded row's parse, null where unreadable: the rank history reads the same rows. */
+  const reports = new Map<string, PublicSeoPayload | null>();
   const oldest = evidence.at(-1);
-  if (evidence.length < limit || !oldest) return [];
+  if (evidence.length < limit || !oldest) return { baselines: [], reports };
   const loaded = new Set(evidence.map((row) => row.id));
   const kinds = [...new Set(evidence.map((row) => row.kind))].filter(
     (kind) => kind !== "page_change",
@@ -50,9 +55,11 @@ export async function loadSeoRunDiffBaselines(
       }),
     ),
   );
-  return rows.flat().flatMap((row) => {
+  const baselines = rows.flat().flatMap((row) => {
     // A base is optional: an unreadable older check leaves the comparison without it.
-    const payload = publicSeoPayloadSchema.safeParse(row.payload);
-    return payload.success ? [{ ...row, payload: payload.data }] : [];
+    const payload = publicSeoPayloadSchema.safeParse(row.payload).data ?? null;
+    reports.set(row.id, payload);
+    return payload ? [{ ...row, payload }] : [];
   });
+  return { baselines, reports };
 }

@@ -207,9 +207,16 @@ describe("SEO competitor baselines", () => {
     cleanup();
     workspace.strategy = seoTestStrategy();
     renderWorkspace(workspace);
-    expect(step()).toHaveTextContent(
-      "Next step: 3 actions from the keyword strategy",
-    );
+    expect(
+      screen.getByRole("button", {
+        name: "Next step: 2 places to show the product",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: "Next step: 1 action from the keyword strategy",
+      }),
+    ).toBeVisible();
     cleanup();
     // Without a site the list is its empty state: a step over it would lead away from nothing.
     workspace.competitors = [];
@@ -283,7 +290,7 @@ describe("SEO competitor baselines", () => {
     renderWorkspace(workspace);
     expect(
       screen.getByText(
-        "Rank and backlink numbers need paid search data, which is off in this workspace.",
+        "Rankings and backlinks require search data that costs credits, which is off in this workspace.",
       ),
     ).toBeVisible();
   });
@@ -322,9 +329,12 @@ describe("SEO competitor baselines", () => {
     expect(screen.getByText("rival-10.example")).toBeVisible();
     expect(screen.getByRole("button", { name: "Show less" })).toHaveFocus();
     // A search with no match does not say that there are no competitors.
-    await user.type(screen.getByRole("searchbox", { name: "Search" }), "zzz");
+    await user.type(
+      screen.getByRole("searchbox", { name: "Filter sites" }),
+      "zzz",
+    );
     // No site matches now: the box stays, with the text in it.
-    expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue(
+    expect(screen.getByRole("searchbox", { name: "Filter sites" })).toHaveValue(
       "zzz",
     );
     expect(screen.getByText("No competitor matches this search")).toBeVisible();
@@ -352,7 +362,10 @@ describe("SEO competitor baselines", () => {
     renderWorkspace(workspace);
     expect(screen.getByText(/^Last position check$/)).toBeVisible();
     // The line stands over the search field: if it left with the rows, the field would move under the reader's text.
-    await user.type(screen.getByRole("searchbox", { name: "Search" }), "zzz");
+    await user.type(
+      screen.getByRole("searchbox", { name: "Filter sites" }),
+      "zzz",
+    );
     expect(screen.getByText("No competitor matches this search")).toBeVisible();
     expect(screen.getByText(/^Last position check$/)).toBeVisible();
   });
@@ -554,6 +567,55 @@ describe("SEO competitor baselines", () => {
     renderWorkspace(workspace);
     expect(screen.getAllByRole("row").slice(1)).toHaveLength(2);
     expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("labels the matching page without calling the whole site a weak competitor", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const result = {
+      id: "lead",
+      url: "https://rival.example/a",
+      role: "competitor" as const,
+      confirmed: false,
+      source: "search",
+      rank: 2,
+      backlinks: null,
+      referringDomains: null,
+      observedAt: null,
+      observationId: "check",
+      version: 0,
+      canConfirm: true,
+      exclusionReason: null,
+    };
+    workspace.competitors = [
+      result,
+      {
+        ...result,
+        id: "weak",
+        url: "https://rival.example/b",
+        rank: 5,
+        relevance: "weak_match",
+      },
+      {
+        ...result,
+        id: "own",
+        url: "https://example.test/other",
+        rank: 4,
+        relevance: "same_site",
+      },
+      {
+        ...result,
+        id: "chosen",
+        url: "https://chosen.example/",
+        confirmed: true,
+        relevance: "weak_match",
+      },
+    ];
+    renderWorkspace(workspace);
+    expect(screen.getByText("Your own site")).toBeVisible();
+    expect(screen.queryByText(/Weak topic match/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "2 pages" }));
+    expect(screen.getByText("Position 5 · Weak topic match")).toBeVisible();
   });
 
   it("marks a found site only in a list that also holds a chosen one", () => {
@@ -887,7 +949,7 @@ describe("SEO product competitors", () => {
       </QueryClientProvider>,
     );
     expect(
-      screen.getByRole("link", { name: /Manage competitors/ }),
+      screen.getByRole("link", { name: /Add competitors/ }),
     ).toHaveAttribute("href", "/competitors?projectId=project-123");
     const list = screen.getByTestId("seo-product-competitors-list");
     expect(within(list).getByText("AlDente")).toBeVisible();

@@ -50,6 +50,7 @@ export const SETUP_ASSISTANT_MESSAGE_PATHS = [
  * so a feature's own copy belongs in `ROUTE_MESSAGE_PATHS`, not here.
  */
 export const APP_SHELL_MESSAGE_PATHS = [
+  "App.Activity",
   "App.Agents",
   "App.Billing",
   "App.Channels.Actions",
@@ -233,6 +234,29 @@ export const ROUTE_MESSAGE_PATHS = {
   drive: ["App.Documents", "App.Drive", "App.Tables"],
   fundraising: ["App.Fundraising"],
   history: ["App.TransactionHistory"],
+  mailboxes: [
+    "App.Mailboxes.Addresses",
+    "App.Mailboxes.Compose",
+    "App.Mailboxes.Draft",
+    "App.Mailboxes.Files",
+    "App.Mailboxes.Forward",
+    "App.Mailboxes.NewMailAlerts",
+    "App.Mailboxes.Note",
+    "App.Mailboxes.Reply",
+    "App.Mailboxes.Teammate",
+    "App.Mailboxes.Thread",
+    "App.Mailboxes.noSubject",
+    "App.Mailboxes.quotedText",
+    "App.Mailboxes.quotedUnchecked",
+    "App.Mailboxes.showQuoted",
+    "App.Mailboxes.sentByUs",
+    "App.Mailboxes.Error",
+    "App.Mailboxes.backToMailboxes",
+    "App.Mailboxes.Formatted",
+    "App.Mailboxes.access",
+    "App.Mailboxes.Roster",
+    "App.Mailboxes.Sharing",
+  ],
   newsletter: [
     "App.Projects.Newsletter",
     "App.Projects.SocialPosts.composer.schedulePicker",
@@ -253,7 +277,10 @@ export const ROUTE_MESSAGE_PATHS = {
     "App.Projects.Detail",
     "App.Projects.createProjectFab",
     "App.Projects.list",
+    "App.Projects.title",
     "App.SokoBots",
+    "App.Tasks.Detail.noAssignee",
+    "App.Tasks.Detail.privateBadge",
   ],
   schedules: [
     "App.Seo.analysis.coverage",

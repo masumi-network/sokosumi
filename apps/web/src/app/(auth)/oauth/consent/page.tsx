@@ -1,13 +1,16 @@
 import { hasCoreApiOAuthScope, isCmoMcpOnlyOAuthScope } from "@sokosumi/utils";
 import Image from "next/image";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import { CoreAuthReadRetry } from "@/components/auth/core-auth-read-retry";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -29,6 +32,7 @@ interface ConsentPageProps {
 
 export default async function ConsentPage({ searchParams }: ConsentPageProps) {
   const t = await getTranslations("App.Account.OAuthConsent");
+  const tError = await getTranslations("App.Error");
   const oauthSearchParams = await readSearchParams(searchParams);
 
   const client_id = oauthSearchParams.get("client_id");
@@ -47,9 +51,16 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
       <div className="container mx-auto max-w-md py-8">
         <Card>
           <CardHeader>
-            <CardTitle>{t("invalidRequest.title")}</CardTitle>
+            <CardTitle>
+              <h1>{t("invalidRequest.title")}</h1>
+            </CardTitle>
             <CardDescription>{t("invalidRequest.description")}</CardDescription>
           </CardHeader>
+          <CardFooter>
+            <Button asChild variant="outline" className="w-full">
+              <Link href="/">{tError("goApp")}</Link>
+            </Button>
+          </CardFooter>
         </Card>
       </div>
     );
@@ -82,11 +93,18 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
       <div className="container mx-auto max-w-md py-8">
         <Card>
           <CardHeader>
-            <CardTitle>{t("clientNotFound.title")}</CardTitle>
+            <CardTitle>
+              <h1>{t("clientNotFound.title")}</h1>
+            </CardTitle>
             <CardDescription>
               {t("clientNotFound.descriptionWithId", { clientId: client_id })}
             </CardDescription>
           </CardHeader>
+          <CardFooter>
+            <Button asChild variant="outline" className="w-full">
+              <Link href="/">{tError("goApp")}</Link>
+            </Button>
+          </CardFooter>
         </Card>
       </div>
     );
@@ -110,7 +128,7 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
               </div>
               <div className="min-w-0 space-y-1">
                 <CardTitle className="text-xl font-semibold tracking-tight">
-                  {t("cmoTitle")}
+                  <h1>{t("cmoTitle")}</h1>
                 </CardTitle>
                 <CardDescription className="text-sm leading-snug">
                   {t("descriptionWithCmoMcp")}
@@ -137,7 +155,9 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
     <div className="container mx-auto max-w-md py-8">
       <Card>
         <CardHeader>
-          <CardTitle>{t("title")}</CardTitle>
+          <CardTitle>
+            <h1>{t("title")}</h1>
+          </CardTitle>
           <CardDescription>
             {requestsCoreApi ? t("descriptionWithApi") : t("description")}
           </CardDescription>

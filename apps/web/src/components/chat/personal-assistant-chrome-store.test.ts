@@ -2,7 +2,6 @@ import { SokoBotStatus } from "@sokosumi/core-client";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  clearPersonalAssistantChromeVisible,
   getLiveSokoBot,
   getPersonalAssistantChromeVisible,
   publishLiveSokoBot,
@@ -12,7 +11,7 @@ import {
 
 describe("personal-assistant-chrome-store", () => {
   afterEach(() => {
-    clearPersonalAssistantChromeVisible();
+    publishPersonalAssistantChromeVisible(false);
   });
 
   it("defaults to hidden until published", () => {
@@ -32,7 +31,7 @@ describe("personal-assistant-chrome-store", () => {
     publishPersonalAssistantChromeVisible(true);
     expect(calls).toBe(1);
 
-    clearPersonalAssistantChromeVisible();
+    publishPersonalAssistantChromeVisible(false);
     expect(getPersonalAssistantChromeVisible()).toBe(false);
     expect(calls).toBe(2);
 

@@ -10,11 +10,11 @@ import {
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { RatingListItem } from "@/components/agents/rating-list-item";
+import { Button } from "@/components/ui/button";
 import {
   Pagination,
   PaginationContent,
   PaginationItem,
-  PaginationLink,
 } from "@/components/ui/pagination";
 
 const PAGE_SIZE = 5;
@@ -27,9 +27,10 @@ export function ReviewsList({ ratingsWithComments }: ReviewsListProps) {
   const t = useTranslations("Components.Agents.Reviews");
   const [currentPage, setCurrentPage] = useState(1);
   const totalPages = Math.ceil(ratingsWithComments.length / PAGE_SIZE);
+  const safePage = Math.min(currentPage, Math.max(1, totalPages));
   const currentPageRatings = ratingsWithComments.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
   );
 
   return (
@@ -39,43 +40,59 @@ export function ReviewsList({ ratingsWithComments }: ReviewsListProps) {
           <Pagination>
             <PaginationContent className="p-2">
               <PaginationItem>
-                <PaginationLink
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
                   onClick={() => setCurrentPage(1)}
-                  isActive={currentPage > 1}
+                  disabled={safePage <= 1}
+                  aria-label={t("Pagination.firstPage")}
                 >
-                  <ChevronsLeft />
-                </PaginationLink>
+                  <ChevronsLeft aria-hidden="true" />
+                </Button>
               </PaginationItem>
               <PaginationItem>
-                <PaginationLink
-                  onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-                  isActive={currentPage > 1}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
+                  disabled={safePage <= 1}
+                  aria-label={t("Pagination.previousPage")}
                 >
-                  <ChevronLeft />
-                </PaginationLink>
+                  <ChevronLeft aria-hidden="true" />
+                </Button>
               </PaginationItem>
               <div className="mx-1">
                 <p className="text-sm">
-                  {t("Pagination.page", { page: currentPage, totalPages })}
+                  {t("Pagination.page", { page: safePage, totalPages })}
                 </p>
               </div>
               <PaginationItem>
-                <PaginationLink
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
                   onClick={() =>
-                    setCurrentPage(Math.min(totalPages, currentPage + 1))
+                    setCurrentPage(Math.min(totalPages, safePage + 1))
                   }
-                  isActive={currentPage < totalPages}
+                  disabled={safePage >= totalPages}
+                  aria-label={t("Pagination.nextPage")}
                 >
-                  <ChevronRight />
-                </PaginationLink>
+                  <ChevronRight aria-hidden="true" />
+                </Button>
               </PaginationItem>
               <PaginationItem>
-                <PaginationLink
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
                   onClick={() => setCurrentPage(totalPages)}
-                  isActive={currentPage < totalPages}
+                  disabled={safePage >= totalPages}
+                  aria-label={t("Pagination.lastPage")}
                 >
-                  <ChevronsRight />
-                </PaginationLink>
+                  <ChevronsRight aria-hidden="true" />
+                </Button>
               </PaginationItem>
             </PaginationContent>
           </Pagination>

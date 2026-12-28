@@ -6,6 +6,20 @@ export const SEO_UNKNOWN_COUNTRY = "ZZZ";
 /** The alpha-2 region of a stored country key: Kosovo stays Google's XKX, as it has no ISO alpha-2 code (XK is user-assigned). */
 export const seoCountryRegion = (key: string) => (key === "XKX" ? "XK" : key);
 
+export const countryName = (code: string, locale = "en") => {
+  const regions = new Intl.DisplayNames([locale], { type: "region" });
+  const region = seoCountryRegion(code);
+  return /^[A-Z]{2}$/.test(region) ? (regions.of(region) ?? code) : code;
+};
+export const marketName = (country: string, language: string, locale = "en") =>
+  [
+    countryName(country, locale),
+    /^[a-z]{2,3}$/i.test(language)
+      ? (new Intl.DisplayNames([locale], { type: "language" }).of(language) ??
+        language)
+      : language,
+  ].join(" · ");
+
 export function seoMarketEvidence(
   data: ProjectSeoWorkspace,
   pageId?: string | null,
@@ -41,6 +55,12 @@ export function seoMarketEvidence(
       )
       .map((e) => [e.taskId, e]),
   );
+  // The comparison may belong to an older full audit. Never borrow a more recent
+  // report's Google metrics, even if the country and selected URLs match.
+  const strategyTask = observations.find(
+    (o) => o.kind === "audit_full" && o.id === site?.observationId,
+  )?.sourceTaskId;
+  const rankingSearch = strategyTask ? captured.get(strategyTask) : undefined;
   const observation = observations.find(
     (o) =>
       o.kind === "audit_full" &&
@@ -94,7 +114,22 @@ export function seoMarketEvidence(
     share: totalImpressions > 0 ? row.impressions / totalImpressions : null,
   }));
   const candidates = site?.markets?.rows.filter((row) => row.candidate) ?? [];
-  const others = site?.markets?.rows.filter((row) => !row.candidate) ?? [];
+  const rows = site?.markets?.rows ?? [];
+  const primaryLanguage = rows.find((row) => row.start)?.language;
+  const compareLanguages = rows.some(
+    (row) =>
+      row.language !== primaryLanguage &&
+      (row.candidate || row.hasLanguage || row.regionVersion),
+  );
+  const languages = compareLanguages
+    ? rows.filter(
+        (row) =>
+          !row.candidate && (row.regionVersion || row.hasLanguage || row.start),
+      )
+    : [];
+  const others = rows.filter(
+    (row) => !row.candidate && !languages.includes(row),
+  );
   const versions = page?.pageMarketEvidence?.regionalVersions ?? [];
   const pageUrl =
     page && data.pages.find(({ id }) => id === page.pageIds[0])?.url;
@@ -103,6 +138,7 @@ export function seoMarketEvidence(
     page,
     pageUrl,
     evidence,
+    rankingSearch,
     foreign: foreignWithShare,
     primaryCountryCode,
     primaryRow,
@@ -113,6 +149,7 @@ export function seoMarketEvidence(
     primaryShare,
     internationalShare,
     candidates,
+    languages,
     others,
     versions,
   };

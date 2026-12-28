@@ -14,7 +14,7 @@ export interface RoomContextMessage {
   content: string;
 }
 
-function formatContextLine(message: RoomContextMessage): string {
+export function formatContextLine(message: RoomContextMessage): string {
   const flattened = message.content.replace(/\s+/g, " ").trim();
   const truncated =
     flattened.length > ROOM_CONTEXT_MESSAGE_MAX_CHARS
@@ -43,6 +43,9 @@ export function roomMessagePromptText(
   return content.trim().length === 0 ? quoted : `${quoted}\n\n${content}`;
 }
 
+const ATTACHMENT_NOTE =
+  "Attached to this message (save one to Files with upload_file and its link as attachmentUrl):";
+
 /**
  * Names the files attached to a message, so a Soko Bot knows it can save
  * them to Files (upload_file with attachmentUrl) instead of asking the owner
@@ -52,7 +55,23 @@ export function withAttachmentNote(prompt: string, content: string): string {
   const files = chatRoomFileLinks(content);
   if (files.length === 0) return prompt;
   const lines = files.map((file) => `- ${file.name}: ${file.url}`);
-  return `${prompt}\n\nAttached to this message (save one to Files with upload_file and its link as attachmentUrl):\n${lines.join("\n")}`;
+  return `${prompt}\n\n${ATTACHMENT_NOTE}\n${lines.join("\n")}`;
+}
+
+/** The files `withAttachmentNote` named in a prompt, in order. */
+export function attachmentsNotedIn(
+  prompt: string,
+): { name: string; url: string }[] {
+  const at = prompt.lastIndexOf(`\n\n${ATTACHMENT_NOTE}\n`);
+  if (at === -1) return [];
+  const files: { name: string; url: string }[] = [];
+  const lines = prompt.slice(at + ATTACHMENT_NOTE.length + 3).split("\n");
+  for (const line of lines) {
+    const match = /^- (.*): (https:\/\/\S+)$/.exec(line);
+    if (!match?.[2]) break;
+    files.push({ name: match[1] ?? "", url: match[2] });
+  }
+  return files;
 }
 
 /**
@@ -107,6 +126,9 @@ export async function loadRoomContextMessages(params: {
       id: { not: params.messageId },
       deletedAt: null,
       createdAt: { lte: params.createdAt },
+      // An empty message from anyone but a person is a reply still thinking
+      // or a failed card. Listed, it read as the bot sending a blank reply.
+      NOT: { content: "", senderUserId: null },
       ...(params.threadRootId
         ? {
             OR: [

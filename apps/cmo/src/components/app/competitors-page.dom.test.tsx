@@ -382,4 +382,29 @@ describe("CompetitorsPage", () => {
     await press("Try again");
     expect(text()).toContain("This week");
   });
+
+  it("omits ads from the weekly check summary when ad tracking is not enabled", async () => {
+    await render(
+      actions({
+        loadCompetitors: async () => ({
+          ...competitors,
+          check: {
+            ...competitors.check,
+            sources: {
+              ...competitors.check.sources,
+              ads: {
+                status: "not_configured",
+                needs: "Competitor ad tracking isn't enabled yet.",
+              },
+            },
+          },
+        }),
+      }),
+    );
+    expect(text()).toContain(
+      "I check each one every week: its website and prices, the news and its Instagram.",
+    );
+    expect(text()).not.toContain("its ads");
+    expect(text()).toContain("Competitor ad tracking isn't enabled yet.");
+  });
 });

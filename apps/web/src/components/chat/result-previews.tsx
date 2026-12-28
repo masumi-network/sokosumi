@@ -570,7 +570,7 @@ function FileGroupCard({ results }: { results: AvailableResult[] }) {
                 href={output.downloadHref}
                 aria-label={t("downloadLabel", { name: output.name })}
                 download
-                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-sm outline-none focus-visible:ring-2"
+                className="hit-area text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center justify-center rounded-sm outline-none focus-visible:ring-2"
               >
                 <Download aria-hidden className="size-4" />
               </a>
@@ -726,8 +726,10 @@ function AuthorizedResultPreviews({
         >
           {t("loadError")}
           <Button
+            type="button"
             size="sm"
             variant="ghost"
+            loading={query.isFetching}
             onClick={() => void query.refetch()}
           >
             {t("retry")}

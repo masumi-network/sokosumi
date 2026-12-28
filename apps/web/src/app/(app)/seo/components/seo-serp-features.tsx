@@ -1,12 +1,9 @@
 "use client";
 
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import type { SeoSerpMarker } from "./seo-serp-features-model";
-import { SeoDate } from "./seo-shared";
 
 /** A mark that names the reader's own page: the one that matters in a row of marks. */
 const OWN = "text-foreground font-medium";
@@ -18,17 +15,22 @@ const SHOWN_SOURCES = 3;
  * People also ask and other features. A read that was not asked for an AI Overview says so.
  */
 export function SeoSerpFeatures({ marks }: { marks: SeoSerpMarker[] }) {
-  const t = useSeoResultTranslations("App.Seo.keywords.serp");
-  const tDevice = useSeoResultTranslations("App.Seo.analysis");
-  const format = useSeoResultFormatter();
+  const t = useTranslations("App.Seo.keywords.serp");
+  const tDevice = useTranslations("App.Seo.analysis");
+  const format = useFormatter();
   const devices = new Set(marks.map((mark) => mark.device)).size > 1;
   return (
-    <section lang="en" className="min-w-0 space-y-1">
+    <section className="min-w-0 space-y-1">
       <h4 className="text-sm font-semibold">{t("title")}</h4>
       <p className="text-muted-foreground text-xs">
         {t("note")} {t("aiNote")}
       </p>
-      <div className="max-h-64 overflow-auto">
+      <div
+        role="region"
+        aria-label={t("title")}
+        tabIndex={0}
+        className="scroll-edge-x scroll-edge-y focus-visible:ring-ring max-h-64 overflow-auto rounded-sm outline-none focus-visible:ring-2"
+      >
         <table className="w-full text-xs">
           <thead className="text-muted-foreground text-left">
             <tr>
@@ -57,7 +59,7 @@ export function SeoSerpFeatures({ marks }: { marks: SeoSerpMarker[] }) {
                 className="border-t align-top"
               >
                 <th scope="row" className="py-1 pe-3 text-left font-normal">
-                  <SeoDate report day value={mark.date} />
+                  <SeoDate day value={mark.date} />
                   {devices ? ` · ${tDevice(mark.device)}` : null}
                 </th>
                 {mark.suspect ? (

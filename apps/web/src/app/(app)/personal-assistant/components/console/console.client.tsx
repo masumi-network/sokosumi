@@ -54,6 +54,7 @@ import type { ChatSchedule, SokoBotChatState } from "@/lib/soko-bot/chat-state";
 import { sokoBotConsoleRoute } from "@/lib/soko-bot/constants";
 import { describeSchedule } from "@/lib/soko-bot/describe-cron";
 import type { BotAdAccount } from "@/lib/soko-bot/load-bot-ad-accounts";
+import { memoryForOwner } from "@/lib/soko-bot/memory-evidence";
 import { cn } from "@/lib/utils";
 import { ArchiveSokoBotButton } from "../archive-soko-bot-button.client";
 import {
@@ -184,8 +185,8 @@ function ScheduleRow({
       aria-current={focused || undefined}
       className={cn(
         "space-y-1.5 px-3 py-3 outline-none",
-        // The list sits on the gray holder, so the row turns white and
-        // takes the outline a focused connector card has.
+        // The list sits in a white box, so the row takes the outline a
+        // focused connector card has.
         focused && "bg-background ring-foreground rounded-md ring-2 ring-inset",
       )}
     >
@@ -589,7 +590,9 @@ export function SokoBotConsole({
                           className="app-scrollbar focus-visible:ring-ring max-h-96 overflow-y-auto rounded-sm outline-none focus-visible:ring-2"
                         >
                           <Markdown className="prose prose-sm dark:prose-invert max-w-none text-sm">
-                            {bot.memory.markdown}
+                            {memoryForOwner(bot.memory.markdown, (count) =>
+                              t("Memory.confirmed", { count }),
+                            )}
                           </Markdown>
                         </div>
                       </div>

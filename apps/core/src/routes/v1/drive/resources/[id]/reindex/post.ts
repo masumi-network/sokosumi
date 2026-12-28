@@ -17,13 +17,7 @@ import {
   assertFileEditAllowed,
   loadEditableResource,
 } from "@/services/file-metadata.service";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({ param: { name: "id", in: "path" } }),
-});
+import { driveIdParamsSchema } from "../../../params";
 
 const querySchema = z.object({
   scope: driveFileScopeSchema,
@@ -50,7 +44,7 @@ const route = withCoworkerContextHeaderParameters(
       "and dismissals survive: a reindex recomputes text, never decisions.",
     ].join("\n"),
     tags: ["Drive"],
-    request: { params: paramsSchema, query: querySchema },
+    request: { params: driveIdParamsSchema, query: querySchema },
     responses: {
       200: jsonSuccessResponse(responseSchema, "Reindex queued"),
       401: jsonErrorResponse("Unauthorized"),

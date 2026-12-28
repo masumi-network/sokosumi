@@ -89,37 +89,43 @@ export default function OrganizationRemoveForm({
 
   const onSubmit = async (_: RemoveOrganizationSchemaType) => {
     setIsLoading(true);
-    const result = await authClient.organization.delete({
-      organizationId: organization.id,
-    });
-    if (result.error) {
-      const errorMessage = organizationDeletionBlockerMessage(
-        result.error.code ?? "",
-        t,
-      );
-      const resolvedErrorMessage =
-        errorMessage === t("error")
-          ? (result.error.message ?? t("error"))
-          : errorMessage;
-      if (result.error.status === 401) {
-        toast.error(resolvedErrorMessage, {
-          action: {
-            label: t("Errors.unauthorizedAction"),
-            onClick: async () => {
-              router.push("/signin");
+    try {
+      const result = await authClient.organization.delete({
+        organizationId: organization.id,
+      });
+      if (result.error) {
+        const errorMessage = organizationDeletionBlockerMessage(
+          result.error.code ?? "",
+          t,
+        );
+        const resolvedErrorMessage =
+          errorMessage === t("error")
+            ? (result.error.message ?? t("error"))
+            : errorMessage;
+        if (result.error.status === 401) {
+          toast.error(resolvedErrorMessage, {
+            action: {
+              label: t("Errors.unauthorizedAction"),
+              onClick: async () => {
+                router.push("/signin");
+              },
             },
-          },
-        });
+          });
+        } else {
+          toast.error(resolvedErrorMessage);
+        }
       } else {
-        toast.error(resolvedErrorMessage);
+        toast.success(t("success"));
+        router.push("/");
+        router.refresh();
+        onOpenChange(false);
       }
-    } else {
-      toast.success(t("success"));
-      router.push("/");
-      router.refresh();
-      onOpenChange(false);
+    } catch (error) {
+      console.error("Failed to remove organization:", error);
+      toast.error(t("error"));
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const { isSubmitting, isValid } = form.formState;

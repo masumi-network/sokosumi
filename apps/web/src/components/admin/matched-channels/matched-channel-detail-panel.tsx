@@ -4,7 +4,7 @@ import type { AdminMatchedChannelDetail } from "@sokosumi/core-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AsyncSearchCombobox,
@@ -68,13 +68,21 @@ export function MatchedChannelDetailPanel({
     useState<AdminOrganizationOption | null>(null);
   const [isAddingUser, setIsAddingUser] = useState(false);
   const [isAddingOrg, setIsAddingOrg] = useState(false);
-  const [removingUserId, setRemovingUserId] = useState<string | null>(null);
+  const [removingUserIds, setRemovingUserIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const addingUserRef = useRef(false);
+  const addingOrgRef = useRef(false);
+  const removingUserIdsRef = useRef<Set<string>>(new Set());
+  const archivingRef = useRef(false);
+  const restoringRef = useRef(false);
+  const deletingRef = useRef(false);
   const isArchived = channel.archivedAt != null;
 
   const userLabels = buildComboboxLabels(tUser);
@@ -93,11 +101,15 @@ export function MatchedChannelDetailPanel({
 
   async function handleAddUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (addingUserRef.current || isAddingUser) {
+      return;
+    }
     if (!selectedUser) {
       toast.error(t("userRequired"));
       return;
     }
 
+    addingUserRef.current = true;
     setIsAddingUser(true);
     try {
       const result = await addAdminMatchedChannelParticipantAction({
@@ -117,18 +129,25 @@ export function MatchedChannelDetailPanel({
       );
       setSelectedUser(null);
       router.refresh();
+    } catch {
+      toast.error(t("addUserError"));
     } finally {
+      addingUserRef.current = false;
       setIsAddingUser(false);
     }
   }
 
   async function handleAddOrganization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (addingOrgRef.current || isAddingOrg) {
+      return;
+    }
     if (!selectedOrg) {
       toast.error(t("organizationRequired"));
       return;
     }
 
+    addingOrgRef.current = true;
     setIsAddingOrg(true);
     try {
       const result =
@@ -151,13 +170,20 @@ export function MatchedChannelDetailPanel({
       );
       setSelectedOrg(null);
       router.refresh();
+    } catch {
+      toast.error(t("addOrganizationError"));
     } finally {
+      addingOrgRef.current = false;
       setIsAddingOrg(false);
     }
   }
 
   async function handleRemoveUser(userId: string, name: string) {
-    setRemovingUserId(userId);
+    if (removingUserIdsRef.current.has(userId)) {
+      return;
+    }
+    removingUserIdsRef.current.add(userId);
+    setRemovingUserIds((current) => new Set(current).add(userId));
     try {
       const result = await removeAdminMatchedChannelParticipantAction({
         input: {
@@ -171,12 +197,23 @@ export function MatchedChannelDetailPanel({
       }
       toast.success(t("Roster.removeSuccess", { name }));
       router.refresh();
+    } catch {
+      toast.error(t("Roster.removeError"));
     } finally {
-      setRemovingUserId(null);
+      removingUserIdsRef.current.delete(userId);
+      setRemovingUserIds((current) => {
+        const next = new Set(current);
+        next.delete(userId);
+        return next;
+      });
     }
   }
 
   async function handleArchive() {
+    if (archivingRef.current || isArchiving) {
+      return;
+    }
+    archivingRef.current = true;
     setIsArchiving(true);
     try {
       const result = await archiveAdminMatchedChannelAction({
@@ -190,12 +227,19 @@ export function MatchedChannelDetailPanel({
       setArchiveOpen(false);
       router.push("/admin/matched-channels");
       router.refresh();
+    } catch {
+      toast.error(t("Archive.error"));
     } finally {
+      archivingRef.current = false;
       setIsArchiving(false);
     }
   }
 
   async function handleRestore() {
+    if (restoringRef.current || isRestoring) {
+      return;
+    }
+    restoringRef.current = true;
     setIsRestoring(true);
     try {
       const result = await restoreAdminMatchedChannelAction({
@@ -208,12 +252,19 @@ export function MatchedChannelDetailPanel({
       toast.success(t("Restore.success"));
       setRestoreOpen(false);
       router.refresh();
+    } catch {
+      toast.error(t("Restore.error"));
     } finally {
+      restoringRef.current = false;
       setIsRestoring(false);
     }
   }
 
   async function handleDelete() {
+    if (deletingRef.current || isDeleting) {
+      return;
+    }
+    deletingRef.current = true;
     setIsDeleting(true);
     try {
       const result = await deleteAdminMatchedChannelAction({
@@ -227,7 +278,10 @@ export function MatchedChannelDetailPanel({
       setDeleteOpen(false);
       router.push("/admin/matched-channels");
       router.refresh();
+    } catch {
+      toast.error(t("Delete.error"));
     } finally {
+      deletingRef.current = false;
       setIsDeleting(false);
     }
   }
@@ -254,7 +308,13 @@ export function MatchedChannelDetailPanel({
         <div className="flex flex-wrap items-center gap-2">
           {isArchived ? (
             <>
-              <AlertDialog open={restoreOpen} onOpenChange={setRestoreOpen}>
+              <AlertDialog
+                open={restoreOpen}
+                onOpenChange={(nextOpen) => {
+                  if (restoringRef.current || isRestoring) return;
+                  setRestoreOpen(nextOpen);
+                }}
+              >
                 <AlertDialogTrigger asChild>
                   <Button type="button" variant="outline">
                     {t("Restore.button")}
@@ -285,7 +345,13 @@ export function MatchedChannelDetailPanel({
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
-              <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+              <AlertDialog
+                open={deleteOpen}
+                onOpenChange={(nextOpen) => {
+                  if (deletingRef.current || isDeleting) return;
+                  setDeleteOpen(nextOpen);
+                }}
+              >
                 <AlertDialogTrigger asChild>
                   <Button
                     type="button"
@@ -323,7 +389,13 @@ export function MatchedChannelDetailPanel({
               </AlertDialog>
             </>
           ) : (
-            <AlertDialog open={archiveOpen} onOpenChange={setArchiveOpen}>
+            <AlertDialog
+              open={archiveOpen}
+              onOpenChange={(nextOpen) => {
+                if (archivingRef.current || isArchiving) return;
+                setArchiveOpen(nextOpen);
+              }}
+            >
               <AlertDialogTrigger asChild>
                 <Button
                   type="button"
@@ -399,7 +471,7 @@ export function MatchedChannelDetailPanel({
                         type="button"
                         variant="outline"
                         size="sm"
-                        disabled={removingUserId === participant.userId}
+                        loading={removingUserIds.has(participant.userId)}
                         onClick={() =>
                           void handleRemoveUser(
                             participant.userId,
@@ -407,9 +479,7 @@ export function MatchedChannelDetailPanel({
                           )
                         }
                       >
-                        {removingUserId === participant.userId
-                          ? t("Roster.removing")
-                          : t("Roster.remove")}
+                        {t("Roster.remove")}
                       </Button>
                     )}
                   </TableCell>
@@ -447,6 +517,7 @@ export function MatchedChannelDetailPanel({
                   </span>
                 )}
                 labels={userLabels}
+                disabled={isAddingUser}
               />
             </div>
             <Button
@@ -487,6 +558,7 @@ export function MatchedChannelDetailPanel({
                   </span>
                 )}
                 labels={orgLabels}
+                disabled={isAddingOrg}
               />
               <p className="text-muted-foreground text-xs">
                 {t("AddOrganization.helper")}

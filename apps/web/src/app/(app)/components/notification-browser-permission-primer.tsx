@@ -79,6 +79,18 @@ export function NotificationBrowserPermissionPrimer({
   );
   const capability: PrimerCapability = isClient ? readCapability() : "none";
   const [isRequesting, setIsRequesting] = useState(false);
+  // `period` counts the stays in each permission, so a press that settles
+  // after the permission moved on cannot write into the new stay.
+  const [restore, setRestore] = useState({ period: 0, failed: false });
+  const { period } = restore;
+  // Adjusted during render, not in an effect: a failure belongs to one stay in
+  // the granted state, so blocking and re-allowing notifications starts clean.
+  const [seenPermission, setSeenPermission] = useState(permission);
+  if (seenPermission !== permission) {
+    setSeenPermission(permission);
+    setRestore({ period: period + 1, failed: false });
+  }
+
   const { data: session } = useSession();
   /**
    * What the app-open repair left this browser in. An external store rather
@@ -118,6 +130,7 @@ export function NotificationBrowserPermissionPrimer({
 
     const teardownVersion = getPushTeardownVersion();
     setIsRequesting(true);
+    setRestore({ period, failed: false });
     // Loaded on the press that needs it. The Ably SDK stays off the app shell
     // for every reader whose browser is not quiet, the same boundary the
     // account page and the app-open repair keep.
@@ -130,6 +143,9 @@ export function NotificationBrowserPermissionPrimer({
       })
       .catch((error: unknown) => {
         console.error("Failed to restore the push subscription", error);
+        setRestore((current) =>
+          current.period === period ? { period, failed: true } : current,
+        );
       })
       .finally(() =>
         // This card is only drawn for a browser Ably held a registration for,
@@ -231,28 +247,38 @@ export function NotificationBrowserPermissionPrimer({
       return null;
     }
 
-    return card({
-      title: t("pushQuietTitle"),
-      description: t("pushQuietDescription"),
-      action: (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className={notificationRequestActionClassName}
-          onPointerDown={(event) => {
-            // Keep the panel open while the subscription is being restored.
-            if (variant === "panel") {
-              event.preventDefault();
-            }
-          }}
-          onClick={handleRestorePush}
-          loading={isRequesting}
-        >
-          {t("pushQuietRestore")}
-        </Button>
-      ),
-    });
+    const failureMessage = restore.failed ? t("pushQuietRetryFailed") : null;
+
+    return (
+      <>
+        {/* Mounted before the retry, so the later text is announced. */}
+        <p role="status" className="sr-only">
+          {failureMessage}
+        </p>
+        {card({
+          title: t("pushQuietTitle"),
+          description: failureMessage ?? t("pushQuietDescription"),
+          action: (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className={notificationRequestActionClassName}
+              onPointerDown={(event) => {
+                // Keep the panel open while the subscription is being restored.
+                if (variant === "panel") {
+                  event.preventDefault();
+                }
+              }}
+              onClick={handleRestorePush}
+              loading={isRequesting}
+            >
+              {t("pushQuietRestore")}
+            </Button>
+          ),
+        })}
+      </>
+    );
   }
 
   // The account page cannot lift a block either, so this state gets no link

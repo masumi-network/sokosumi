@@ -1,5 +1,10 @@
 import * as Sentry from "@sentry/node";
-import { Prisma, TaskStatus } from "@sokosumi/database";
+import {
+  Prisma,
+  TaskSpendApprovalRail,
+  TaskStatus,
+  VendorTrustTier,
+} from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import {
@@ -7,8 +12,18 @@ import {
   requireTaskCommentAccess,
   requireTaskStatusWriteAccess,
 } from "@/helpers/access-control";
+import { afterResponse } from "@/helpers/after-response";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
+import {
+  getCoworkerTrustTier,
+  isRestrictedThirdPartyCoworker,
+  requireDirectCoworkerBillingAllowed,
+  requireTaskStatusChargeable,
+} from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
+import { assertCoworkerGrantNotBlocked } from "@/helpers/coworker-spend-guard";
+import { emitThirdPartySpendNotice } from "@/helpers/coworker-spend-notices";
 import {
   conflict,
   internalServerError,
@@ -24,6 +39,7 @@ import { created, unprocessableWithData } from "@/helpers/response";
 import { resolveTaskEventActorFields } from "@/helpers/task-event-actor";
 import {
   applyGuardedTaskStatusUpdate,
+  explainDailyLimitPause,
   linkTaskEventCharge,
 } from "@/helpers/task-event-charge";
 import { recordTaskCommentMentions } from "@/helpers/task-event-mentions";
@@ -40,7 +56,9 @@ import {
   requireTaskWorkerContext,
 } from "@/helpers/task-worker-context";
 import { publishTaskEventData } from "@/lib/ably/publish";
+import { verifyMasumiTaskPaymentCatalog } from "@/lib/agent-catalog/masumi-task-payment";
 import type { NetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
   createCoreLogger,
@@ -58,9 +76,19 @@ import {
   crawlStepAlreadyCharged,
   prepareAuditSettlement,
 } from "@/lib/seo/audit-settlement";
+import {
+  DAILY_LIMIT_PAUSE_COMMENT,
+  isPausedByDailyLimit,
+} from "@/lib/soko-bot/daily-credit-cap";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
-import { isAgentAuthContext, requireUserContext } from "@/middleware/auth";
-import { paymentScope } from "@/middleware/network-scope";
+import {
+  isAgentAuthContext,
+  isCoworkerAuthContext,
+  isSokoBotAuthContext,
+  requireUserContext,
+} from "@/middleware/auth";
+import { paymentScope, requestNetwork } from "@/middleware/network-scope";
+import { extractMasumiUnlockTime } from "@/routes/v1/tasks/[id]/payments/dispute-routes";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
 import { projectMemoryService } from "@/services/project-memory.service";
@@ -71,6 +99,10 @@ import {
 } from "@/services/seo-audit-worker-start";
 import { sourceImportService } from "@/services/source-import.service";
 import {
+  findRepeatedTaskEvent,
+  readTaskEventIdempotency,
+} from "@/services/task-event-idempotency.service";
+import {
   createTaskPaymentClaim,
   preprodClaimFence,
   processTaskPaymentClaim,
@@ -79,7 +111,11 @@ import { createTaskEventRoute, type TaskEventRouteMode } from "./event-route";
 import { mapCreatedTaskEventForResponse } from "./map-created-event";
 import { requireSeoAdmission } from "./seo-admission";
 import { settleTaskEventCharge } from "./settle-charge";
-import { requireAllowedStatusChange } from "./validate-status-change";
+import {
+  lockExpectedTaskRow,
+  requireAllowedStatusChange,
+  requireExpectedTaskStatus,
+} from "./validate-status-change";
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   mountTaskEventRoute(app, "standard");
@@ -97,6 +133,7 @@ function mountTaskEventRoute(
 
   app.openapi(route, async (c) => {
     const { authContext } = c.var;
+    const agentName = c.req.valid("header")["x-sokosumi-agent-name"];
     const { id: taskId } = c.req.valid("param");
     const payload = c.req.valid("json");
     const admission =
@@ -118,10 +155,29 @@ function mountTaskEventRoute(
             "expectedContext" in payload ? payload.expectedContext : undefined,
           );
 
+    const idempotency = readTaskEventIdempotency(
+      authContext,
+      requestNetwork(c),
+      body,
+    );
+    // Before the payment preflight below, which refuses an ended Task.
+    const repeated =
+      idempotency && (await findRepeatedTaskEvent(prisma, taskId, idempotency));
+    if (repeated) return created(c, taskEventSchema.parse(repeated));
+
+    /** The Task's status at the first attempt: a conflict runs `writeEvent` again. */
+    let firstStatus: TaskStatus | undefined;
+    /** Stays true once an attempt read a limit pause, even if a newer pause replaced it. */
+    let resumesCharge = false;
     const writeEvent = async (
       tx: Prisma.TransactionClient,
       checkedStart?: string,
     ) => {
+      // Again in the transaction: of two first uses at once one commits, and
+      // the other's retry finds its event here, before any charge or pause.
+      const repeated =
+        idempotency && (await findRepeatedTaskEvent(tx, taskId, idempotency));
+      if (repeated) return { repeated };
       if (admission)
         await requireSeoAdmission(authContext, taskId, admission, tx);
       else if (expectedContext)
@@ -155,6 +211,31 @@ function mountTaskEventRoute(
         task =
           (await requireNativeSeoWorkerAccess(authContext, taskId, tx)) ?? task;
       const isAgent = isAgentAuthContext(authContext);
+      if (isCoworkerAuthContext(authContext)) {
+        let requestNetwork: "mainnet" | "preprod" | undefined;
+        try {
+          requestNetwork = c.var.networkScope?.network;
+        } catch {
+          requestNetwork = "preprod";
+        }
+        if (isRestrictedThirdPartyCoworker(authContext, requestNetwork)) {
+          const billingWorkspaceId = await resolveBillingWorkspaceId(
+            {
+              ownerId: task.ownerId,
+              organizationId: task.organizationId,
+              fallbackWorkspaceId: task.workspaceId,
+            },
+            tx,
+          );
+          await assertCoworkerGrantNotBlocked({
+            authContext,
+            workspaceId: task.workspaceId,
+            billingWorkspaceId,
+            network: requestNetwork,
+            tx,
+          });
+        }
+      }
       const requestsCharge =
         isAgent && (masumiPayment != null || (credits != null && credits > 0));
 
@@ -196,6 +277,16 @@ function mountTaskEventRoute(
         );
       }
 
+      requireExpectedTaskStatus(task.status, body.expectedStatus);
+      firstStatus ??= task.status;
+      // Someone else, or a credit grant, resumed the paused Task meanwhile: a
+      // READY on top would start its work over.
+      if (
+        !isAgent &&
+        status === TaskStatus.READY &&
+        firstStatus === TaskStatus.OUT_OF_CREDITS
+      )
+        requireExpectedTaskStatus(task.status, firstStatus);
       if (status !== undefined)
         comment = requireAllowedStatusChange({
           task,
@@ -236,19 +327,42 @@ function mountTaskEventRoute(
       let eventStatus: TaskStatus | null = crawlStepCharged
         ? TaskStatus.FAILED
         : (status ?? null);
+      // A person sends a Task on that a bot's daily limit paused. Its work may
+      // be done, so the Coworker retries the charge, as after a top-up: READY
+      // would start the work, and an SEO audit's costs, a second time.
+      if (
+        !isAgent &&
+        status === TaskStatus.READY &&
+        task.status === TaskStatus.OUT_OF_CREDITS &&
+        task.assigneeId !== null
+      ) {
+        resumesCharge ||= await isPausedByDailyLimit(tx, taskId);
+        if (resumesCharge) eventStatus = TaskStatus.CREDITS_TOPPED_UP;
+      }
       let chargedMasumiPayment = false;
       let pausedForInsufficientBalance = false;
+      let overDailyLimit: true | undefined;
       let chargedScope: NetworkScope | undefined;
       /** Preprod's generation at admission: the claim's fence. */
       let preprodGeneration: number | undefined;
 
       if (requestsCharge && !crawlStepCharged) {
+        if (credits != null && credits > 0) {
+          requireDirectCoworkerBillingAllowed(authContext);
+        }
         const namedNetwork = masumiPayment?.PaymentSource?.network;
         const scope = await paymentScope(c, {
           payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
+        if (
+          isCoworkerAuthContext(authContext) &&
+          getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
+          isRestrictedThirdPartyCoworker(authContext, scope.network)
+        ) {
+          requireTaskStatusChargeable(task.status);
+        }
         // SEO audits are Mainnet's: their billing reads Mainnet's ledger
         // only. `prepareAuditSettlement`'s read above tells (a settlement
         // without an analysis never gets here), so this reads nothing; never
@@ -269,6 +383,33 @@ function mountTaskEventRoute(
           masumiPayment,
           scope,
           tx,
+          ...(isSokoBotAuthContext(authContext)
+            ? { sokoBotId: authContext.sokoBotId }
+            : {}),
+          ...(isCoworkerAuthContext(authContext)
+            ? {
+                attribution: {
+                  coworkerId: authContext.coworkerId,
+                  workspaceId: task.workspaceId,
+                  taskId,
+                },
+                ...(getCoworkerTrustTier(authContext) ===
+                  VendorTrustTier.THIRD_PARTY && masumiPayment
+                  ? {
+                      coworkerSpendGuard: {
+                        authContext,
+                        workspaceId: task.workspaceId,
+                        taskId,
+                        rail: TaskSpendApprovalRail.MASUMI_PAYMENT,
+                        agentId: verifiedMasumiAgentId,
+                        agentName: verifiedMasumiAgentName,
+                        approvalId: body.approvalId ?? null,
+                        idempotencyKey: masumiPayment.blockchainIdentifier,
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
         });
         cents = settled.cents;
         transactionId = settled.transactionId;
@@ -281,6 +422,7 @@ function mountTaskEventRoute(
           eventStatus = settled.eventStatus;
           pausedForInsufficientBalance =
             settled.eventStatus === TaskStatus.OUT_OF_CREDITS;
+          overDailyLimit = settled.overDailyLimit;
         }
       }
 
@@ -309,8 +451,14 @@ function mountTaskEventRoute(
           ...(cents !== undefined && { cents }),
           ...(chargedScope && { network: chargedScope.network }),
           ...actorData,
+          ...(agentName !== undefined && { agentName }),
+          // A refused charge leaves its key free for the retry after a top-up.
+          ...(!pausedForInsufficientBalance &&
+            !crawlStepCharged &&
+            idempotency),
         },
       });
+      if (overDailyLimit) await explainDailyLimitPause(tx, createdEvent);
       if (transactionId && chargedScope) {
         await linkTaskEventCharge({
           scope: chargedScope,
@@ -340,7 +488,7 @@ function mountTaskEventRoute(
           purchasePayload: {
             blockchainIdentifier: masumiPayment.blockchainIdentifier,
             agentIdentifier: masumiPayment.agentIdentifier,
-            sellerVkey: masumiPayment.sellerVkey,
+            sellerVkey: verifiedMasumiSellerVkey ?? masumiPayment.sellerVkey,
             submitResultTime: masumiPayment.submitResultTime,
             payByTime: masumiPayment.payByTime,
             unlockTime: masumiPayment.unlockTime,
@@ -362,6 +510,7 @@ function mountTaskEventRoute(
           },
           taskEventId: createdEvent.id,
           transactionId,
+          agentId: verifiedMasumiAgentId,
           tx,
         });
       }
@@ -376,6 +525,8 @@ function mountTaskEventRoute(
           expectedStatus: task.status,
           eventStatus,
         });
+      } else if (body.expectedStatus && !admission && !expectedContext) {
+        await lockExpectedTaskRow(tx, taskId);
       }
 
       const payment =
@@ -435,31 +586,87 @@ function mountTaskEventRoute(
         masumiPayment: payment,
         taskPaymentClaimId,
         pausedForInsufficientBalance,
+        overDailyLimit,
         chargedScope,
         preprodGeneration,
         approvedAuditCompletion,
         crawlStepCharged,
       };
     };
+    let verifiedMasumiAgentId: string | null = null;
+    let verifiedMasumiAgentName: string | null = null;
+    let verifiedMasumiSellerVkey: string | null = null;
+    // The first request with this key can commit while this one runs: a check
+    // outside the transaction then reads the ended Task, or the key's unique
+    // index refuses the event. So look once more before refusing.
+    const repeatedOrThrow = async (error: unknown) => {
+      const repeated =
+        idempotency &&
+        (await findRepeatedTaskEvent(prisma, taskId, idempotency));
+      if (!repeated) throw error;
+      return { repeated, auditStart: undefined };
+    };
+    try {
+      if (
+        isCoworkerAuthContext(authContext) &&
+        getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
+        body.masumiPayment !== undefined
+      ) {
+        const preflightTask = await requireTaskStatusWriteAccess(c.var, taskId);
+        requireTaskStatusChargeable(preflightTask.status);
+        const namedNetwork = body.masumiPayment.PaymentSource?.network;
+        const preflightScope = await paymentScope(c, {
+          payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
+          billed: {
+            userId: preflightTask.ownerId,
+            organizationId: preflightTask.organizationId,
+          },
+          db: prisma,
+        });
+        if (
+          isRestrictedThirdPartyCoworker(authContext, preflightScope.network)
+        ) {
+          const verified = await verifyMasumiTaskPaymentCatalog({
+            scope: preflightScope,
+            authContext,
+            masumiPayment: body.masumiPayment,
+          });
+          verifiedMasumiAgentId = verified.agentId;
+          verifiedMasumiAgentName = verified.agentName;
+          verifiedMasumiSellerVkey = verified.sellerVkey;
+        }
+      }
+    } catch (error) {
+      const { repeated } = await repeatedOrThrow(error);
+      return created(c, taskEventSchema.parse(repeated));
+    }
+
     const commitEvent = (checkedStart?: string) =>
       serializableTransaction(
         (tx) => writeEvent(tx, checkedStart),
         "Task changed by a concurrent request. Please retry.",
-      ).catch((error) => {
-        if (
-          body.masumiPayment &&
-          isBlockchainIdentifierUniqueConstraintError(error)
-        ) {
-          throw conflict(
-            "A task payment with this blockchainIdentifier already exists",
-          );
-        }
-        throw error;
-      });
+      )
+        .catch(repeatedOrThrow)
+        .catch((error) => {
+          if (
+            body.masumiPayment &&
+            isBlockchainIdentifierUniqueConstraintError(error)
+          ) {
+            throw conflict(
+              "A task payment with this blockchainIdentifier already exists",
+            );
+          }
+          throw error;
+        });
     const first = await commitEvent();
     const transactionResult = first.auditStart
-      ? await commitEvent(await verifySeoAuditStart(first.auditStart))
+      ? await verifySeoAuditStart(first.auditStart).then(
+          commitEvent,
+          repeatedOrThrow,
+        )
       : first;
+    if (transactionResult.repeated)
+      return created(c, taskEventSchema.parse(transactionResult.repeated));
     if (transactionResult.auditStart)
       throw conflict("The audit changed before start. Try again.");
     const {
@@ -685,32 +892,56 @@ function mountTaskEventRoute(
       });
 
       waitUntil(masumiPurchasePromise);
+
+      if (
+        isRestrictedThirdPartyCoworker(authContext, chargedScope.network) &&
+        event.transactionId &&
+        event.credits
+      ) {
+        waitUntil(
+          emitThirdPartySpendNotice({
+            recipientUserId: userId,
+            workspaceId,
+            taskId,
+            taskName: "Task",
+            coworkerName: event.coworker?.name ?? "Coworker",
+            agentName: null,
+            credits: event.credits,
+            remainingBudgetCredits: null,
+            unlockTime: extractMasumiUnlockTime(masumiPayment),
+            rail: "masumi",
+            transactionId: event.transactionId,
+          }),
+        );
+      }
     }
 
     // Live updates go to the Owner; work without one has nobody to tell.
     const taskIdsToPublish = userId ? [{ userId, taskId }] : [];
 
-    await Promise.all(
-      taskIdsToPublish.map(
-        async ({ userId: publishUserId, taskId: publishTaskId }) => {
-          try {
-            await publishTaskEventData({
-              userId: publishUserId,
-              taskId: publishTaskId,
-              eventType: "task_event",
-            });
-          } catch (error) {
-            Sentry.captureException(error, {
-              tags: {
-                error_type: "publish_task_event",
-              },
-              extra: {
-                taskId: publishTaskId,
+    afterResponse(() =>
+      Promise.all(
+        taskIdsToPublish.map(
+          async ({ userId: publishUserId, taskId: publishTaskId }) => {
+            try {
+              await publishTaskEventData({
                 userId: publishUserId,
-              },
-            });
-          }
-        },
+                taskId: publishTaskId,
+                eventType: "task_event",
+              });
+            } catch (error) {
+              Sentry.captureException(error, {
+                tags: {
+                  error_type: "publish_task_event",
+                },
+                extra: {
+                  taskId: publishTaskId,
+                  userId: publishUserId,
+                },
+              });
+            }
+          },
+        ),
       ),
     );
 
@@ -720,7 +951,9 @@ function mountTaskEventRoute(
     // requester asked to create, so 422 with the pause event in `data`.
     if (pausedForInsufficientBalance) {
       return unprocessableWithData(c, parsedEvent, {
-        message: "Insufficient balance",
+        message: transactionResult.overDailyLimit
+          ? DAILY_LIMIT_PAUSE_COMMENT
+          : "Insufficient balance",
         kind: CORE_API_ERROR_KINDS.INSUFFICIENT_BALANCE,
         attemptedCredits: parsedEvent.credits ?? undefined,
         requestedStatus: body.status ?? null,

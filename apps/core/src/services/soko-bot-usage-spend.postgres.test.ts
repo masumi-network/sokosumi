@@ -24,6 +24,7 @@
  * of the turn and the log of its route, does nothing here; the low-balance
  * notice, which the charge decides, runs.
  */
+
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -37,6 +38,7 @@ import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import { recordingBaseline } from "@/test/parity-baseline";
 import { onSplitLayout } from "@/test/split-layout";
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 
 const background = vi.hoisted(() => [] as Promise<unknown>[]);
 vi.mock("@vercel/functions", async (importOriginal) => {
@@ -383,6 +385,7 @@ async function turn(
       workspaceId: bot.workspaceId,
       source: "CHAT",
       status: "RUNNING",
+      contextSnapshot: ownerTurnSnapshot(),
       clientTurnId: `soko-bot-usage-spend-${name}`,
       userMessage: "Fixture turn",
       capabilityNames: [],
@@ -735,9 +738,12 @@ describe.skipIf(!enabled)(
     }, CASE_TIMEOUT);
 
     it.each(["real", "same millisecond", "tick at Date.now"] as const)(
-      "orders 1,000 settled usage IDs by creation and mints each by its row time (%s)",
+      "orders 100 settled usage IDs by creation and mints each by its row time (%s)",
       async (clock) => {
-        const count = 1_000;
+        // 100, not 1,000: the fake clocks make both failures certain on every
+        // turn (one millisecond for all rows; a millisecond boundary before
+        // each id), so more turns only cost time. This file runs alone.
+        const count = 100;
         const payer = await person("receipt clock", [
           { name: "personal", cents: PRICE * BigInt(count), expiresInDays: 30 },
         ]);

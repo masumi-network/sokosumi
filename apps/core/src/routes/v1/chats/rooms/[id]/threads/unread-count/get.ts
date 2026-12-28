@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -11,17 +11,8 @@ import { requireUserAuthContext } from "@/middleware/auth";
 import { chatRoomThreadsUnreadCountSchema } from "@/schemas/chat-room.schema";
 
 import { requireChatRoomUserAccess } from "../../../helpers";
+import { roomParamsSchema } from "../../../params";
 import { getChatRoomThreadAggregates } from "../../../room-unread";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -31,7 +22,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Unread threads in a room with each one's Participant-gated `unreadReplyCount`, and their count. No parent messages are hydrated. Same eligibility as `unread=true` and Mark all. Independent of room mark-read.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

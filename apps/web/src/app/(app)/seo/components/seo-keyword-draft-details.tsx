@@ -1,14 +1,12 @@
-import { Bot, PencilLine } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { PencilLine } from "lucide-react";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useOptionalNewTaskWizard } from "@/app/components/new-task-wizard-provider";
 import { Button } from "@/components/ui/button";
-import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { SeoAgentButton } from "./seo-agent-button";
+import { useSeoFeatureLabel } from "./seo-keyword-conversion";
 import { seoClickGain, seoKeywordBriefSite } from "./seo-keyword-map-model";
 import { SeoKeywordRecommendationHelp } from "./seo-keyword-recommendation-help";
+import { keywordPromptKeys } from "./seo-keyword-recommendations";
 import {
   SEO_IDEA_SOURCES,
   type SeoKeywordGroup,
@@ -35,7 +33,6 @@ export function SeoKeywordDraftDetails({
   track?: React.ReactNode;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const { pageUrl, targetPageId } = group.lead;
   const page = model.data.pages.find((item) =>
     pageUrl ? item.url === pageUrl : item.id === targetPageId,
@@ -44,56 +41,59 @@ export function SeoKeywordDraftDetails({
     (goal) => goal.pageId === page?.id,
   )?.action;
   const url = pageUrl ?? page?.url;
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
+  const locale = useLocale();
   const wizard = useOptionalNewTaskWizard();
-  const { lead } = group;
+  const { lead, guidance } = group;
+  const { brief, question } = keywordPromptKeys(lead.keyword, guidance);
   const editorial = group.rows.find((row) => row.editorial)?.editorial;
   const band = seoDifficultyBand(group.difficulty);
   const gain = seoClickGain(group.clicks);
   const sources = idea
     ? SEO_IDEA_SOURCES.filter((source) => group.sources.includes(source))
     : [];
+  const feature = useSeoFeatureLabel(group.feature);
   const facts = {
     measured: group.volume !== null && band ? "yes" : "no",
     keyword: lead.keyword,
     volume: group.volume ?? "",
-    market: seoMarketName(
-      SEO_RESULT_LOCALE,
-      lead.countryCode,
-      lead.languageCode,
-    ),
+    market: seoMarketName(locale, lead.countryCode, lead.languageCode),
     // Inside a sentence the band is a plain word.
     difficulty: band
-      ? result(`keywords.difficulty.${band}`).toLocaleLowerCase(
-          SEO_RESULT_LOCALE,
-        )
+      ? t(`keywords.difficulty.${band}`).toLocaleLowerCase(locale)
       : "",
     value: group.difficulty === null ? "" : Math.round(group.difficulty),
     site: seoKeywordBriefSite(lead.pageUrl, model.data),
-    feature: group.feature ?? "none",
+    feature: feature ?? "none",
   };
 
   return (
     <div className="grid min-w-0 gap-3 text-sm [overflow-wrap:anywhere]">
-      {editorial?.angle && (
-        <div lang="en" className="space-y-1">
+      {guidance && (
+        <div className="space-y-1">
+          <p className="font-medium">{t(`keywords.guidance.${guidance}`)}</p>
+          <p>{t(`keywords.shortlist.${guidance}`)}</p>
+        </div>
+      )}
+      {!guidance && editorial?.angle && (
+        <div className="space-y-1">
           <p className="font-medium">{editorial.angle.nextStep}</p>
           <blockquote dir="auto" lang="" className="border-s-2 ps-3">
             {editorial.angle.quote}
           </blockquote>
         </div>
       )}
-      {assessment && (
-        <div lang="en" className="space-y-1">
+      {!guidance && assessment && (
+        <div className="space-y-1">
           <p className="text-muted-foreground text-xs">
-            {result(
+            {t(
               assessment.reason === "priority"
                 ? "keywords.shortlist.why.recommended"
                 : "keywords.shortlist.why.notRecommended",
             )}
           </p>
           <p className="font-medium">
-            {result(`keywords.shortlist.${assessment.reason}`, {
+            {t(`keywords.shortlist.${assessment.reason}`, {
               min: MIN_GAIN_AT_3,
             })}
           </p>
@@ -101,16 +101,13 @@ export function SeoKeywordDraftDetails({
           <SeoKeywordRecommendationHelp />
         </div>
       )}
-      {idea && (
+      {!guidance && idea && (
         <SeoKeywordSeasonalReason keyword={lead.keyword} model={model} />
       )}
       {gain && (
-        <div
-          lang="en"
-          className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
-        >
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="text-muted-foreground text-xs">
-            {result("keywords.map.estimatedGain")}
+            {t("keywords.map.estimatedGain")}
           </span>
           <span className="inline-flex flex-wrap gap-x-3">
             {([10, 3] as const).map((rank) => {
@@ -121,13 +118,13 @@ export function SeoKeywordDraftDetails({
                   className="whitespace-nowrap text-xs font-medium tabular-nums"
                 >
                   {clicks === 0
-                    ? result(
+                    ? t(
                         rank === 10
                           ? "keywords.map.top10"
                           : "keywords.map.top3",
                         { clicks },
                       )
-                    : result("keywords.map.rankGain", {
+                    : t("keywords.map.rankGain", {
                         rank,
                         gain: format.number(clicks, { signDisplay: "always" }),
                       })}
@@ -136,59 +133,62 @@ export function SeoKeywordDraftDetails({
             })}
           </span>
           <span className="text-muted-foreground basis-full text-xs">
-            {result("keywords.shortlist.gainCondition")}
+            {t("keywords.shortlist.gainCondition")}
           </span>
         </div>
       )}
-      <div lang="en" className="grid gap-1 empty:hidden">
+      <div className="grid gap-1 empty:hidden">
         {url && (
           <div>
             <span className="text-xs font-medium">
-              {result("keywords.recommendation.page")}
+              {t("keywords.recommendation.page")}
             </span>
             <SeoPageText url={url} workspace={model.data} />
           </div>
         )}
         {action && (
           <p className="text-xs">
-            {result("keywords.recommendation.action", {
-              action: result(`brief.actions.${action.replaceAll(" ", "_")}`),
+            {t("keywords.recommendation.action", {
+              action: t(`brief.actions.${action.replaceAll(" ", "_")}`),
             })}
           </p>
         )}
         {group.feature && (
           <p className="text-muted-foreground text-xs">
-            {result.rich("keywords.conversion.feature", {
-              feature: () => <bdi>{group.feature}</bdi>,
+            {t.rich("keywords.conversion.feature", {
+              feature: () => <bdi>{feature}</bdi>,
             })}
           </p>
         )}
         {editorial && (
           <p className="text-muted-foreground text-xs">
-            {result("keywords.recommendation.editorial", {
-              models: editorial.models
-                .map((m) => (m === "gemini" ? "Gemini" : "Codex"))
-                .join(" and "),
+            {t("keywords.recommendation.editorial", {
+              models: format.list(
+                editorial.models.map((m) =>
+                  m === "gemini" ? "Gemini" : "Codex",
+                ),
+              ),
             })}
           </p>
         )}
         {sources.length > 0 && (
           <p className="text-muted-foreground text-xs">
             {sources
-              .map((source) => result(`keywords.ideas.source.${source}`))
+              .map((source) => t(`keywords.ideas.source.${source}`))
               .join(" · ")}
           </p>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-        {wizard ? (
+        {wizard && brief ? (
           <Button
             size="sm"
+            className="h-auto min-h-8 max-w-full py-1.5 whitespace-normal wrap-anywhere"
             onClick={() => {
               onLeave?.();
               // The Task gets the order to write; the agent gets a question, so it advises before it writes.
               wizard.openNewTaskWizard({
-                prompt: result("keywords.map.brief", facts),
+                prompt: t(brief, facts),
                 projectId: model.data.projectId ?? null,
               });
             }}
@@ -198,17 +198,15 @@ export function SeoKeywordDraftDetails({
           </Button>
         ) : null}
 
-        <Button
-          size="sm"
-          variant="outline"
+        <SeoAgentButton
+          className="h-auto min-h-8 max-w-full py-1.5 whitespace-normal wrap-anywhere"
           onClick={() => {
             onLeave?.();
-            model.openChat(result("keywords.map.question", facts));
+            model.openChat(t(question, facts));
           }}
         >
-          <Bot />
           {t("keywords.map.ask")}
-        </Button>
+        </SeoAgentButton>
 
         {track}
       </div>

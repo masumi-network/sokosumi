@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { waitUntil } from "@vercel/functions";
 
 import { markLookedThreadReplyRowsRead } from "@/helpers/chat-thread-reply-notifications";
@@ -17,24 +17,8 @@ import { requireUserAuthContext } from "@/middleware/auth";
 import { chatRoomThreadReadStateSchema } from "@/schemas/chat-room.schema";
 
 import { requireChatRoomUserAccess } from "../../../../helpers";
+import { roomThreadParamsSchema } from "../../../../params";
 import { markChatRoomThreadRead } from "../../../../room-unread";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-  parentMessageId: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "parentMessageId", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440001",
-    }),
-});
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -44,7 +28,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Mark a thread root as looked for the current user (ThreadPanel open). Upserts ChatRoomThreadReadState and clears the mention and direct-message notifications for replies in Threads the user Participates in that the look covers. Does not change room read state.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomThreadParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

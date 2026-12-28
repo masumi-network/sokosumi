@@ -454,6 +454,9 @@ describe.skipIf(!enabled)("chargeTaskCreditsOrMarkOutOfCredits", () => {
           amount: -4n * CREDIT,
           userId: "user",
           organizationId: "organization",
+          coworkerId: null,
+          workspaceId: null,
+          taskId: null,
         },
         consumptions: [
           {

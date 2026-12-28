@@ -4,8 +4,8 @@ import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import {
+  nullableOmiDailySummarySchema,
   omiDailySummaryRequestSchema,
-  omiDailySummarySchema,
 } from "@/schemas/omi.schema";
 import {
   generateOmiDailySummary,
@@ -30,7 +30,7 @@ const route = createRoute({
   },
   responses: {
     200: jsonSuccessResponse(
-      omiDailySummarySchema.nullable(),
+      nullableOmiDailySummarySchema,
       "Daily summary regenerated",
     ),
     400: jsonErrorResponse("Bad Request"),
@@ -45,6 +45,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     await requireOmiBetaUser(userId);
     const { date } = c.req.valid("json");
     const summary = await generateOmiDailySummary(userId, date);
-    return ok(c, omiDailySummarySchema.nullable().parse(summary));
+    return ok(c, nullableOmiDailySummarySchema.parse(summary));
   });
 }

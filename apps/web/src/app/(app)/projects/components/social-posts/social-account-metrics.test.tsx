@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 import en from "@/../messages/en.json";
 import { SocialMetricTiles } from "./social-account-metrics";
 
-function renderMetrics(metrics: SocialAccountMetric[], showLifetime = true) {
+function renderMetrics(metrics: SocialAccountMetric[]) {
   return render(
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-      <SocialMetricTiles metrics={metrics} showLifetime={showLifetime} />
+      <SocialMetricTiles metrics={metrics} />
     </NextIntlClientProvider>,
   );
 }
@@ -30,20 +30,17 @@ describe("SocialMetricTiles", () => {
     ["reposts", "Reposts"],
     ["url_clicks", "Link clicks"],
   ])("translates the imported post metric %s as %s", (key, label) => {
-    renderMetrics(
-      [{ key, value: 0, period: "lifetime", unit: "count" }],
-      false,
-    );
+    renderMetrics([{ key, value: 0, period: "lifetime", unit: "count" }]);
     expect(screen.getByText(label).closest("div")).toHaveTextContent("0");
     expect(screen.queryByText("Lifetime")).not.toBeInTheDocument();
   });
 
-  it("retains period captions for account-level metrics", () => {
+  it("captions every period except lifetime", () => {
     renderMetrics([
       { key: "followers_count", value: 10, period: "lifetime", unit: "count" },
       { key: "reach", value: 20, period: "days_28", unit: "count" },
     ]);
-    expect(screen.getByText("Lifetime")).toBeVisible();
+    expect(screen.queryByText("Lifetime")).not.toBeInTheDocument();
     expect(screen.getByText("Last 28 days")).toBeVisible();
   });
 
@@ -61,7 +58,6 @@ describe("SocialMetricTiles", () => {
               },
               { key: "reach", value: 20, period: "days_28", unit: "count" },
             ]}
-            showLifetime={false}
           />
         </dl>
       </NextIntlClientProvider>,
@@ -80,18 +76,15 @@ describe("SocialMetricTiles", () => {
   });
 
   it("converts milliseconds to readable seconds and percent to a symbol", () => {
-    renderMetrics(
-      [
-        {
-          key: "ig_reels_avg_watch_time",
-          value: 12500,
-          period: null,
-          unit: "milliseconds",
-        },
-        { key: "reels_skip_rate", value: 12.5, period: null, unit: "percent" },
-      ],
-      false,
-    );
+    renderMetrics([
+      {
+        key: "ig_reels_avg_watch_time",
+        value: 12500,
+        period: null,
+        unit: "milliseconds",
+      },
+      { key: "reels_skip_rate", value: 12.5, period: null, unit: "percent" },
+    ]);
     expect(
       screen.getByText("Average watch time").closest("div"),
     ).toHaveTextContent("12.5seconds");

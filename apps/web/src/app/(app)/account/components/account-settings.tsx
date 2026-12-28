@@ -4,6 +4,7 @@ import type {
 } from "@sokosumi/core-client";
 import type { Account } from "@sokosumi/utils";
 import type { ReactNode } from "react";
+import { WorkspaceCoworkerGrantsCard } from "@/components/coworker-grants/workspace-coworker-grants-card";
 import type { DesignMdProfileValue } from "@/components/design-md/types";
 import { MyWeekCard } from "@/components/team-standup/my-week-card";
 import type { TimeFormatPreference } from "@/i18n/time-format";
@@ -135,6 +136,10 @@ export function AccountSettings({
           logo={userLogo}
           metadata={userMetadata}
         />
+      </div>
+
+      <div className="border-t pt-8">
+        <WorkspaceCoworkerGrantsCard organizationId={null} />
       </div>
 
       <div className="border-t pt-8">

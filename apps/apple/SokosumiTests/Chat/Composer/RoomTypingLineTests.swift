@@ -136,7 +136,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 36a: the Typing line under the room composer (web `RoomTypingLine`) and what makes the
+    /// The Typing line under the room composer (web `RoomTypingLine`) and what makes the
     /// composer announce (web `RoomSessionComposer`'s `handleComposerValueChange`, blur and send).
     @MainActor struct RoomTypingLineTests {
       /// The line holds its height whether or not anyone is typing, so the composer never moves,

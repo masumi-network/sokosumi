@@ -461,8 +461,11 @@ describe("SEO Traffic search type", () => {
     ).toBeVisible();
     const failed = await screen.findByText("Could not check this connection.");
     expect(failed).toBeVisible();
-    // One owner for the one failed read: the Traffic banner's retry button, not a second one here.
-    expect(within(failed.closest("section")!).queryByRole("button")).toBeNull();
+    expect(
+      within(failed.closest("section")!).getByRole("button", {
+        name: messages.App.Seo.retry,
+      }),
+    ).toBeVisible();
     const connectionReads = () =>
       vi
         .mocked(fetch)
@@ -834,7 +837,9 @@ describe("SEO Traffic search type", () => {
     expect(
       screen.getByText("This search type has no query data"),
     ).toBeVisible();
-    expect(screen.getByText("Clicks by device: Mobile 100%")).toBeVisible();
+    expect(
+      screen.getByText("Clicks by device: Mobile 3/3 (100%)"),
+    ).toBeVisible();
     await userEvent.click(
       screen.getByRole("button", { name: "View all: Markets" }),
     );
@@ -1099,7 +1104,7 @@ describe("SEO Traffic key events", () => {
     // The home page was not in the read: 0 would claim a measurement nobody made.
     const home = table.getByRole("row", { name: /example\.com\/(?!shop)/ });
     expect(within(home).getAllByRole("cell").at(-2)).toHaveTextContent(
-      "Not in this read",
+      "Not included in this sync",
     );
   });
 
@@ -1113,7 +1118,7 @@ describe("SEO Traffic key events", () => {
     const table = within(topPagesTable());
     const home = table.getByRole("row", { name: /example\.com\/(?!shop)/ });
     expect(within(home).getAllByRole("cell").at(-2)).toHaveTextContent(
-      "Not read: shares a landing path with another selected page",
+      "Unavailable because two selected pages share the same path",
     );
     const shop = table.getByRole("row", { name: /example\.com\/shop/ });
     expect(within(shop).getAllByRole("cell").at(-2)).toHaveTextContent("3");
@@ -1167,7 +1172,7 @@ describe("SEO Traffic key events", () => {
     ]);
     renderTraffic(workspace, "&trafficView=pages");
     expect(topPagesTable()).toHaveTextContent(
-      "Google Analytics recorded no key events for these pages.",
+      "Google Analytics shows no key events for these pages.",
     );
     cleanup();
     renderTraffic(twoPageWorkspace(), "&trafficView=pages");
@@ -1303,10 +1308,10 @@ describe("SEO Traffic branded split", () => {
     expect(screen.getByTestId("seo-brand-totals")).toHaveTextContent(
       "Listed queries: 9 clicks branded (60%), 6 clicks non-branded (40%)",
     );
-    await user.click(screen.getByRole("button", { name: "Branded" }));
+    await user.click(screen.getByRole("radio", { name: "Branded" }));
     expect(queriesSection().getByText("Acmé shoes")).toBeVisible();
     expect(queriesSection().queryByText("example shop")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Non-branded" }));
+    await user.click(screen.getByRole("radio", { name: "Non-branded" }));
     expect(queriesSection().queryByText("Acmé shoes")).toBeNull();
     expect(queriesSection().getByText("example shop")).toBeVisible();
   });
@@ -1336,7 +1341,7 @@ describe("SEO Traffic branded split", () => {
     expect(card.getByRole("table")).toHaveTextContent("60");
     expect(
       card.getByText(
-        "Google lists no query for rare searches. That traffic is in the total and shows as No query listed.",
+        "Google hides some rare searches. We include their traffic in the total under “No query listed”.",
       ),
     ).toBeVisible();
     await user.click(filter.getByRole("button", { name: "All" }));
@@ -1392,7 +1397,7 @@ describe("SEO Traffic branded split", () => {
       const section = await trafficCard();
       expect(
         await section.findByText(
-          "Could not read the queries for this period, so there is no brand split.",
+          "Search terms are unavailable for this period, so we can’t separate branded searches from other searches.",
           { exact: false },
         ),
       ).toBeVisible();
@@ -1427,7 +1432,9 @@ describe("SEO Traffic branded split", () => {
     await user.click(section.getByRole("button", { name: "Edit brand terms" }));
     await user.type(section.getByLabelText("Brand terms"), "{enter}acme shop");
     await user.click(section.getByRole("button", { name: "Save brand terms" }));
-    expect(await section.findByText("Reading the brand split…")).toBeVisible();
+    expect(
+      await section.findByText("Comparing branded and non-branded searches…"),
+    ).toBeVisible();
     expect(trafficBodies).toHaveLength(1);
     expect(section.queryByRole("button", { name: /^Branded/ })).toBeNull();
     expect(section.getByText("90", { selector: "dd" })).toBeVisible();
@@ -1519,4 +1526,35 @@ describe("SEO Traffic branded split", () => {
       ),
     );
   });
+});
+
+it("does not call the first country the leader when search clicks are tied", () => {
+  const workspace = twoPageWorkspace();
+  const countries = (clicks: number[]) => ({
+    rowLimit: 250,
+    truncated: false,
+    rows: clicks.map((count, i) => ({
+      key: ["DE", "US"][i],
+      clicks: count,
+      impressions: 20,
+      ctr: count / 20,
+      averagePosition: 4,
+    })),
+  });
+  const breakdown = {
+    observationId: "c6b8a2c4-5b8e-4f0e-9a51-1f2f8a3f7c11",
+    propertyId: "sc-domain:example.com",
+    from: "2026-01-01",
+    to: "2026-01-02",
+    observedAt: new Date("2026-01-03T00:00:00Z"),
+  };
+  workspace.searchBreakdown = { ...breakdown, countries: countries([1, 1]) };
+  renderTraffic(workspace);
+  expect(screen.queryByText(/Most search clicks by country/)).toBeNull();
+  cleanup();
+  workspace.searchBreakdown = { ...breakdown, countries: countries([1, 2]) };
+  renderTraffic(workspace);
+  expect(
+    screen.getByText("Most search clicks by country: United States"),
+  ).toBeVisible();
 });

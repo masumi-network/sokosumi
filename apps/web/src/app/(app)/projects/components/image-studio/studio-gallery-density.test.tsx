@@ -528,7 +528,20 @@ describe("a gallery with work in it", () => {
     );
   });
 
-  it("searches the assistant in a narrow window and restores gallery search after closing it", async () => {
+  it("heads the page with one title, its tools and the gallery search", () => {
+    mount([ASSET]);
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(["title"]);
+    const header = headings[0]?.closest("header") as HTMLElement;
+    expect(
+      within(header).getByRole("searchbox", { name: "filter" }),
+    ).toBeInTheDocument();
+    expect(
+      within(header).getByRole("button", { name: "Assistant.title" }),
+    ).toBeInTheDocument();
+  });
+
+  it("puts gallery search away under a full-width assistant and restores it after closing", async () => {
     const nativeMatch = window.matchMedia.bind(window);
     vi.spyOn(window, "matchMedia").mockImplementation((query) => {
       const media = nativeMatch(query);
@@ -537,7 +550,7 @@ describe("a gallery with work in it", () => {
       return media;
     });
     render(
-      <SearchablePageContent>
+      <SearchablePageContent sidebar>
         <ImageStudio
           catalog={TEST_CATALOG}
           initialSelectedAssetId={null}
@@ -566,10 +579,11 @@ describe("a gallery with work in it", () => {
         within(panel).getByRole("textbox", { name: "placeholder" }),
       ).toBeEnabled(),
     );
-    expect(field).toHaveAccessibleName("find");
+    // The assistant covers the gallery here, so there is nothing to filter.
+    expect(field.closest(".contents")).toHaveClass("max-lg:hidden");
     expect(mocks.loadOlder).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: "close" }));
-    expect(field).toHaveAccessibleName("filter");
+    expect(field.closest(".contents")).not.toHaveClass("max-lg:hidden");
     expect(field).toHaveValue("sample");
     expect(mocks.loadOlder).toHaveBeenCalledOnce();
   });

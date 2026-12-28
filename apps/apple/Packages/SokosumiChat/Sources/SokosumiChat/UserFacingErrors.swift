@@ -10,7 +10,7 @@ public enum UserFacingErrorMode: Sendable {
   case coreMessage
 }
 
-/// Short user-facing message. Default is window-safe (SOK-973): never interpolate an
+/// Short user-facing message. Default is window-safe: never interpolate an
 /// unknown error, because bridging a wrapped `URLError` dumps the `NSError` chain.
 public func friendlyMessage(for error: Error, mode: UserFacingErrorMode = .window) -> String {
   if let serviceError = error as? ChatServiceError {

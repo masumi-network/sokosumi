@@ -5,6 +5,7 @@ import {
 } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
 import { parseBrandBrain } from "@/services/brand-brain.service";
+import { withCurrentMetaBudget } from "@/services/cmo-ad-budget.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { listCmoReports } from "@/services/cmo-reports.service";
 import {
@@ -108,7 +109,10 @@ async function workingPlan(
     }
     return {
       versionId: version.id,
-      plan: await readMarketingPlan(version),
+      plan: await withCurrentMetaBudget(
+        projectId,
+        await readMarketingPlan(version),
+      ),
       approved: version.approvedAt != null,
       approvedAtMs: version.approvedAt ? version.approvedAt.getTime() : null,
     };
@@ -123,7 +127,10 @@ async function workingPlan(
   );
   return {
     versionId: version?.id ?? null,
-    plan: await readMarketingPlan(version),
+    plan: await withCurrentMetaBudget(
+      projectId,
+      await readMarketingPlan(version),
+    ),
     approved: version?.approvedAt != null,
     approvedAtMs: version?.approvedAt ? version.approvedAt.getTime() : null,
   };

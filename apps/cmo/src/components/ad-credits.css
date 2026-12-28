@@ -1,0 +1,68 @@
+/* A field with its text button beside it: the button sits on the input's
+   line, not centred on the label and the input together. */
+.ads-actions.ads-field-row {
+  align-items: end;
+  gap: 8px 16px;
+}
+
+.ads-field-row > .button {
+  min-height: 44px;
+}
+
+/* A text button that wraps under the field starts on the field's edge. */
+.ads-field-row > .button-ghost {
+  padding-inline: 0;
+}
+
+/* No error colour: a doubled ink line carries the error, as on `.field`. */
+.ads-field-row input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* The plan, the ad credits and what is charged every month, as a short receipt. */
+.ad-total {
+  display: grid;
+  gap: 4px;
+  max-width: 480px;
+  margin: 0;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ad-total > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ad-total dt {
+  color: var(--muted);
+}
+
+.ad-total dd {
+  margin: 0;
+  text-align: end;
+}
+
+/* The total is the one line in ink. */
+.ad-total > div:last-child {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.ad-total > div:last-child dt {
+  color: inherit;
+}
+
+/* What the payment commits to: read before paying, so not muted. */
+.ad-terms {
+  max-width: 480px;
+  font-size: 0.875rem;
+}
+
+/* A change that still needs Save, on the button that saves it. */
+.ad-unsaved:not(:empty) {
+  margin-bottom: 8px;
+}

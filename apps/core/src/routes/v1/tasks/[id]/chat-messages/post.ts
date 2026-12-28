@@ -1,17 +1,16 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { TaskVisibility } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   formatTaskIdentifier,
   type TaskChatRoomRefusal,
   taskChatMessage,
   taskChatRoomRefusal,
 } from "@sokosumi/utils";
-
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { forbidden } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { created } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -175,6 +174,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         mentionedUserIds: [],
       });
     }
+    // awaited-publish: a create that lands after a later edit or delete of this
+    // message would overwrite it on the client (incoming wins), and a detached
+    // publish cannot be ordered behind that later request.
     await publishChatRoomMessageRealtime(message, "create");
 
     return created(

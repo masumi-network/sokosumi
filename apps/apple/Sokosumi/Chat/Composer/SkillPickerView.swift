@@ -3,7 +3,7 @@ import SokosumiChat
 import SwiftUI
 
 #if os(macOS)
-  /// Web `SkillPickerPanel` (row 42): a search field over skills.sh skills, the top skills before anything is typed.
+  /// Web `SkillPickerPanel`: a search field over skills.sh skills, the top skills before anything is typed.
   /// Each row names the skill, its compact install count and its description (or, without one, its source); an attached
   /// skill is dimmed with a check and cannot be picked again. Return picks the first skill not yet attached.
   struct SkillPickerView: View {

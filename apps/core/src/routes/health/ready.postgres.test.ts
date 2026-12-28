@@ -1,4 +1,3 @@
-import { AssertionError } from "node:assert";
 import pTimeout from "p-timeout";
 import { Client, type Pool } from "pg";
 import {
@@ -17,9 +16,23 @@ import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout } from "@/test/split-layout";
 
 const outside = vi.hoisted(() => ({ pools: [] as Pool[] }));
+// The route's deadline passes only when a test expires it, so how fast the runner
+// answers a healthy read decides no result.
+const deadlines = vi.hoisted(() => [] as (() => void)[]);
 vi.mock("p-timeout", async (load) => {
   const actual = await load<typeof import("p-timeout")>();
-  return { ...actual, default: vi.fn(actual.default) };
+  const customTimers = {
+    setTimeout: (expire: () => void) => deadlines.push(expire),
+    clearTimeout: () => {},
+  } as unknown as NonNullable<
+    Parameters<typeof actual.default>[1]["customTimers"]
+  >;
+  return {
+    ...actual,
+    default: vi.fn((...[promise, options]: Parameters<typeof actual.default>) =>
+      actual.default(promise, { ...options, customTimers }),
+    ),
+  };
 });
 vi.unmock("@/lib/db/prisma");
 vi.mock("@vercel/functions", async (load) => ({
@@ -272,29 +285,6 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
     15_000,
   );
 
-  async function withinBound<T>(pending: T | PromiseLike<T>): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        pending,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () =>
-              reject(
-                new AssertionError({
-                  message:
-                    "A readiness read that does not answer within 2000 ms counts as not ready",
-                }),
-              ),
-            6_000,
-          );
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   async function withReadLock(
     schema: string,
     table: string,
@@ -313,10 +303,35 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
     } finally {
       await holder.query("ROLLBACK").catch(() => {});
       await holder.end();
-      await withinBound(
-        Promise.all(vi.mocked(pTimeout).mock.calls.map(([probe]) => probe)),
-      );
+      await Promise.all(vi.mocked(pTimeout).mock.calls.map(([probe]) => probe));
     }
+  }
+
+  // Waits until PostgreSQL shows the reads stuck on the lock, then lets the
+  // route's deadline pass.
+  async function expireOnceBlocked(
+    schema: string,
+    table: string,
+    reads: number,
+  ) {
+    await vi.waitFor(
+      async () => {
+        const { rows } = await db.query<{ waiting: number }>(
+          `
+          SELECT count(*)::int AS waiting FROM pg_locks
+          WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            AND relation = $1::regclass AND NOT granted AND pid <> pg_backend_pid()
+        `,
+          [`"${schema}"."${table}"`],
+        );
+        expect(rows[0].waiting).toBe(reads);
+      },
+      { timeout: 10_000, interval: 20 },
+    );
+    expect(vi.mocked(pTimeout).mock.lastCall?.[1]).toMatchObject({
+      milliseconds: 2_000,
+    });
+    for (const expire of deadlines.splice(0)) expire();
   }
 
   async function notReady(response: Response) {
@@ -350,10 +365,12 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
     if (preprodOn) await loadCore(true);
     const logs = expectCoreLog("warn", "Service is not ready");
     await withReadLock(schema, table, async () => {
-      await notReady(await withinBound(request()));
+      const response = request();
+      await expireOnceBlocked(schema, table, 1);
+      await notReady(await response);
       expect(logs[0]?.event).toMatchObject({ probe, code: "ETIMEDOUT" });
     });
-    await withinBound(ready(preprodOn));
+    await ready(preprodOn);
   }
 
   it("counts a Mainnet readiness read that does not answer within 2000 ms as not ready", async () => {
@@ -376,7 +393,9 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
     await ready();
     const logs = expectCoreLog("warn", "Service is not ready", 3);
     await withReadLock(mainnet, "CreditCost", async () => {
-      const responses = await withinBound(Promise.all([request(), request()]));
+      const pending = Promise.all([request(), request()]);
+      await expireOnceBlocked(mainnet, "CreditCost", 2);
+      const responses = await pending;
       for (const response of responses) await notReady(response);
       for (const entry of logs) {
         expect(entry.event).toMatchObject({
@@ -384,7 +403,7 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
           code: "ETIMEDOUT",
         });
       }
-      await notReady(await withinBound(request()));
+      await notReady(await request());
       expect(logs.at(-1)?.event).toMatchObject({ probe: "in_flight" });
       const settled = vi
         .mocked(pTimeout)
@@ -408,12 +427,10 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
       const { rows } = await observed;
       expect(rows[0].waiting).toBeLessThanOrEqual(2);
       const { createNetworkScope } = await import("@/lib/db/network-scope");
-      await withinBound(
-        createNetworkScope("mainnet").sharedDb.syncMetadata.findFirst({
-          select: { key: true },
-        }),
-      );
+      await createNetworkScope("mainnet").sharedDb.syncMetadata.findFirst({
+        select: { key: true },
+      });
     });
-    await withinBound(ready());
+    await ready();
   }, 15_000);
 });

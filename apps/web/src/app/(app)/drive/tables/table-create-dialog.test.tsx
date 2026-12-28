@@ -309,7 +309,7 @@ describe("TableCreateDialog from a Files Excel workbook", () => {
 
     expect(await screen.findByText("007")).toBeTruthy();
     expect(screen.getByLabelText("title")).toHaveValue("Plan");
-    const sheet = screen.getByLabelText("sheet");
+    const sheet = screen.getByLabelText("sheetLabel");
     expect(
       Array.from((sheet as HTMLSelectElement).options).map((o) => o.text),
     ).toEqual(["Leads", "Notes"]);
@@ -343,7 +343,7 @@ describe("TableCreateDialog from a Files Excel workbook", () => {
     );
 
     expect(await screen.findByText("Ada")).toBeTruthy();
-    expect(screen.queryByLabelText("sheet")).toBeNull();
+    expect(screen.queryByLabelText("sheetLabel")).toBeNull();
     const names = screen.getAllByLabelText("columnName");
     expect(names.map((input) => (input as HTMLInputElement).value)).toEqual([
       "Name",
@@ -379,7 +379,7 @@ describe("TableCreateDialog from a Files Excel workbook", () => {
     );
 
     expect(await screen.findByText("Ada")).toBeTruthy();
-    expect(screen.getByLabelText("sheet")).toHaveValue("1");
+    expect(screen.getByLabelText("sheetLabel")).toHaveValue("1");
     expect(screen.queryByText("sheetEmpty")).toBeNull();
   });
 

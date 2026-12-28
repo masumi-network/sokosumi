@@ -104,6 +104,57 @@ const tools = {
 };
 
 describe("runTurnLoop", () => {
+  it("shows the pictures sent with the message on every step", async () => {
+    let calls = 0;
+    const prompts: unknown[] = [];
+    const model = new MockLanguageModelV3({
+      doStream: async (options) => {
+        prompts.push(options.prompt.find((m) => m.role === "user")?.content);
+        calls += 1;
+        return streamOf(
+          calls === 1
+            ? {
+                content: [
+                  {
+                    type: "tool-call",
+                    toolCallId: "call_1",
+                    toolName: "work",
+                    input: "{}",
+                  },
+                ],
+                finishReason: { unified: "tool-calls", raw: "tool_calls" },
+                warnings: [],
+                usage,
+              }
+            : {
+                content: [{ type: "text", text: "A blue desk." }],
+                finishReason: { unified: "stop", raw: "stop" },
+                warnings: [],
+                usage,
+              },
+        );
+      },
+    });
+    const result = await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "What is this?",
+      pictures: [{ mediaType: "image/jpeg", data: "QUJD" }],
+      tools,
+      maxSteps: 5,
+      background: false,
+      deadline: Date.now() + 5 * MINUTE,
+      stopped: new AbortController().signal,
+    });
+    expect(result.text).toBe("A blue desk.");
+    expect(prompts).toHaveLength(2);
+    for (const prompt of prompts)
+      expect(prompt).toMatchObject([
+        { type: "text", text: "What is this?" },
+        { type: "file", mediaType: "image/jpeg" },
+      ]);
+  });
+
   it("stops a background run before its deadline and posts its report", async () => {
     const clock = { now: 0 };
     const deadline = 20 * MINUTE;

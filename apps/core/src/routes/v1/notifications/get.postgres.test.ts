@@ -397,6 +397,34 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
     });
   });
 
+  it("keeps the caller's transaction usable after a duplicate", async () => {
+    const input = {
+      userId: user.id,
+      kind: NotificationKind.TASK,
+      referenceId: randomUUID(),
+      eventId: "dedupe-in-transaction",
+      messageKey: "Notifications.Task.completed",
+      messageParams: {},
+    };
+    const delivery = { inApp: false, osBanner: false, email: false };
+    const original = await createNotification(input, prisma, delivery);
+    const later = await prisma.$transaction(async (tx) => {
+      expect(await createNotification(input, tx, delivery)).toEqual({
+        notification: original.notification,
+        created: false,
+      });
+      return createNotification(
+        { ...input, eventId: "after-duplicate" },
+        tx,
+        delivery,
+      );
+    });
+    expect(later.created).toBe(true);
+    await prisma.notification.deleteMany({
+      where: { id: { in: [original.notification.id, later.notification.id] } },
+    });
+  });
+
   // Snapshot recorded on origin/main at 9a7b4787f. Both runs use the same
   // requests, fixture data and counter attached to Core's pg pool.
   it(

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProjectSeoSearchBreakdown } from "@sokosumi/core-client";
-import { useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
@@ -12,20 +12,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+
+import { SeoPeriod } from "./seo-date";
 import { SeoFold } from "./seo-fold";
+import { seoFoldCount } from "./seo-list-model";
 import { SEO_UNKNOWN_COUNTRY, seoCountryRegion } from "./seo-markets-model";
 import { hiddenImpressions } from "./seo-search-model";
-import {
-  SEO_STACKED_TABLE_CLASS,
-  SeoPeriod,
-  SeoShowMore,
-  seoFoldCount,
-} from "./seo-shared";
+import { SEO_STACKED_TABLE_CLASS, SeoShowMore } from "./seo-shared";
 import { seoQueryPeriod } from "./seo-statistics-model";
 import { seoBreakdownShown } from "./seo-traffic-overview-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -39,7 +32,6 @@ const SEO_BREAKDOWN_COUNTRY_FOLD = 5;
 /** Search Console totals for the selected pages by country and by device. Closed at first: a detail of the searches above. */
 export function SeoBreakdown({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const { country, device } = useSeoBreakdownNames();
   // Its own source: a Discover or Google News sync has a split but no query rows.
   const source = model.data.searchBreakdown;
@@ -68,7 +60,7 @@ export function SeoBreakdown({ model }: { model: SeoWorkspaceModel }) {
   const unlisted = (dimension: "country" | "device") => {
     const count = dimension === "country" ? byCountry : byDevice;
     return count && !shared
-      ? result(`breakdown.unlisted.${dimension}`, {
+      ? t(`breakdown.unlisted.${dimension}`, {
           listed: count.listed,
           total: count.total,
         })
@@ -80,8 +72,8 @@ export function SeoBreakdown({ model }: { model: SeoWorkspaceModel }) {
       title={t("breakdown.title")}
       description={
         <>
-          {result("breakdown.help")} ·{" "}
-          <SeoPeriod report {...seoQueryPeriod(source, model.data.metrics)} />
+          {t("breakdown.help")} ·{" "}
+          <SeoPeriod {...seoQueryPeriod(source, model.data.metrics)} />
         </>
       }
     >
@@ -111,7 +103,7 @@ export function SeoBreakdown({ model }: { model: SeoWorkspaceModel }) {
       </div>
       {shared ? (
         <p className="text-muted-foreground px-3 text-xs">
-          {result("breakdown.unlisted.both", {
+          {t("breakdown.unlisted.both", {
             listed: shared.listed,
             total: shared.total,
           })}
@@ -124,8 +116,7 @@ export function SeoBreakdown({ model }: { model: SeoWorkspaceModel }) {
 /** The names of a country and a device key, as the split tables and the Traffic overview write them. */
 export function useSeoBreakdownNames() {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
-  const regions = new Intl.DisplayNames([SEO_RESULT_LOCALE], {
+  const regions = new Intl.DisplayNames([useLocale()], {
     type: "region",
   });
   return {
@@ -133,15 +124,13 @@ export function useSeoBreakdownNames() {
     country: (key: string) => {
       const region = seoCountryRegion(key);
       return key === SEO_UNKNOWN_COUNTRY
-        ? result("breakdown.unknownCountry")
+        ? t("breakdown.unknownCountry")
         : region.length === 2
           ? (regions.of(region) ?? key)
           : key;
     },
     device: (key: string) =>
-      t.has(`breakdown.devices.${key}`)
-        ? result(`breakdown.devices.${key}`)
-        : key,
+      t.has(`breakdown.devices.${key}`) ? t(`breakdown.devices.${key}`) : key,
   };
 }
 
@@ -162,8 +151,7 @@ function BreakdownTable({
   foldAt?: number;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
   const [all, setAll] = useState(false);
   const listed = rows.slice(0, SEO_BREAKDOWN_SHOWN);
   const fold = seoFoldCount(listed.length, foldAt ?? listed.length);
@@ -226,7 +214,7 @@ function BreakdownTable({
                   data-label={t("queries.position")}
                 >
                   {row.averagePosition === null
-                    ? result("none")
+                    ? t("none")
                     : format.number(row.averagePosition, {
                         minimumFractionDigits: 1,
                         maximumFractionDigits: 1,
@@ -239,9 +227,9 @@ function BreakdownTable({
         {more > 0 || truncated || unlisted ? (
           <p className="text-muted-foreground px-3 py-2 text-xs">
             {[
-              more > 0 ? result("breakdown.more", { count: more }) : null,
+              more > 0 ? t("breakdown.more", { count: more }) : null,
               truncated
-                ? result("breakdown.truncated", { count: rows.length })
+                ? t("breakdown.truncated", { count: rows.length })
                 : null,
               unlisted,
             ]

@@ -222,7 +222,7 @@ export function DriveFilePreview({
 
   return (
     <section
-      className="bg-card-background flex flex-col gap-4 rounded-lg border p-4"
+      className="bg-card-background flex flex-col gap-4 rounded-lg p-4"
       data-testid="file-preview"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">

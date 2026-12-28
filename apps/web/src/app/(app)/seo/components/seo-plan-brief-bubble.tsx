@@ -14,34 +14,26 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { buildFaviconCandidates } from "@/lib/utils/url";
-import { SeoActionDialog } from "./seo-agent-steps";
-import { currentDiscoveryResult } from "./seo-audit-discovery";
+import type { SeoTab } from "../seo-query";
+import { seoActionsByLever, seoOtherDestinations } from "./seo-action-counts";
 import { seoAuditName } from "./seo-audit-name";
 import { SeoAgentOrb } from "./seo-chat-turn";
 import { seoOverviewModel } from "./seo-overview-model";
-import { SeoPlanInsights } from "./seo-plan-brief";
-import { SEO_PLAN_DEMAND_ROWS, SeoPlanDemandSignal } from "./seo-plan-demand";
 import { SeoPlanHandoff } from "./seo-plan-handoff";
 import {
   type SeoPlanLeverKey,
-  type SeoPlanLeverSummary,
   type SeoPlanMessageModel,
-  seoActionLever,
   seoComparePlanSteps,
-  seoEvidenceLever,
   seoPlanIsMechanicalFallback,
   seoPlanLead,
   seoPlanMessage,
-  seoStepLeverMap,
 } from "./seo-plan-message-model";
-import { SeoPlanPosture } from "./seo-plan-posture";
 import { SeoPlanStepDialog } from "./seo-plan-step-dialog";
+import { SeoPlanWhy } from "./seo-plan-why";
 import { seoPageLabel, seoPageName, seoSiteUrl } from "./seo-shared";
-import { seoKeywordDemand } from "./seo-summary-model";
 import { SeoTooltip } from "./seo-tooltip";
-import { seoWorklistEvidence } from "./seo-worklist-evidence";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
-import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
+import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
  * Audited site's favicon inside a quiet neutral frame (with Globe fallback),
@@ -127,8 +119,6 @@ export function SeoPlanBriefBubble({
   titleRef,
   compact = false,
   inSheet = false,
-  onAskQuestion,
-  onAskLever,
   onNavigateToActions,
   planControls,
   searchFigures,
@@ -143,10 +133,6 @@ export function SeoPlanBriefBubble({
   compact?: boolean;
   /** In the narrow chat sheet: a smaller face and no free gutter. On the page every brief has the width of the agent's replies. */
   inSheet?: boolean;
-  /** Prefills a context-relevant follow-up question in the active chat composer. */
-  onAskQuestion?: (question: string) => void;
-  /** Prefills a held/fallback lever question in the active chat composer. */
-  onAskLever?: (lever: SeoPlanLeverSummary) => void;
   /** Optional extra cleanup when navigating out to Actions or Rankings (e.g. closing the sheet). */
   onNavigateToActions?: () => void;
   /** Agent tab only: what the plan rests on, its report picker and its PDF, in the kicker row. Ignored when compact. */
@@ -155,22 +141,17 @@ export function SeoPlanBriefBubble({
     picker?: ReactNode;
     pdf?: ReactNode;
   };
-  /** Agent tab only: how the property does in search, as a section after the steps. Ignored when compact. */
+  /** Agent tab only: how the property does in search, as one row of figures under the lead. Ignored when compact. */
   searchFigures?: ReactNode;
 }) {
   const ui = useTranslations("App.Seo");
-  const format = useFormatter();
   const reportText = useSeoResultTranslations("App.Seo");
-  const [inspectedActionKey, setInspectedActionKey] = useState<string | null>(
-    null,
-  );
+  const format = useFormatter();
   const [inspectedStepRef, setInspectedStepRef] = useState<{
     index: number;
     lever: SeoPlanLeverKey | null;
   } | null>(null);
-  const [openLever, setOpenLever] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
-  const bubbleRef = useRef<HTMLDivElement | null>(null);
   const dialogTriggerRef = useRef<HTMLElement | null>(null);
   const jumpingToActionsRef = useRef(false);
   const overview = seoOverviewModel(model.data);
@@ -187,44 +168,6 @@ export function SeoPlanBriefBubble({
     comparing && previousPlan
       ? seoComparePlanSteps(message.steps, previousPlan.steps)
       : null;
-  const stepLeverByActionKey = seoStepLeverMap(message);
-  const searchResult = currentDiscoveryResult(
-    model.data,
-    Boolean(model.filters.pageId || model.filters.scopeId),
-  );
-  const worklistEvidence = seoWorklistEvidence(
-    model.data,
-    searchResult,
-    overview.actions,
-    reportText,
-    model.reviewDismissals,
-  );
-  const moreActionsByLever: Partial<Record<SeoPlanLeverKey, number>> = {};
-  for (const action of overview.actions) {
-    if (
-      action.status === "implemented" ||
-      action.status === "verified" ||
-      message.linkedActionKeys.has(seoActionKey(action))
-    ) {
-      continue;
-    }
-    const lever = seoActionLever(
-      action,
-      model.data.findings,
-      stepLeverByActionKey,
-    );
-    moreActionsByLever[lever] = (moreActionsByLever[lever] ?? 0) + 1;
-  }
-  for (const item of worklistEvidence) {
-    const lever = seoEvidenceLever(item);
-    moreActionsByLever[lever] = (moreActionsByLever[lever] ?? 0) + 1;
-  }
-  const inspectedAction = inspectedActionKey
-    ? model.data.actions.find(
-        (action) => seoActionKey(action) === inspectedActionKey,
-      )
-    : undefined;
-  if (inspectedActionKey && !inspectedAction) setInspectedActionKey(null);
   const inspectedStep = inspectedStepRef
     ? message.steps.find((step) => step.index === inspectedStepRef.index)
     : undefined;
@@ -282,11 +225,16 @@ export function SeoPlanBriefBubble({
     ? fallbackHeadline
     : planLead || topStep?.action || "";
   const supportingLead = mechanicalFallback ? fallbackLead : null;
-  const kickerText = message.thesis?.trim()
-    ? ui("planMessage.thesisKicker")
-    : mechanicalFallback
-      ? ui("planMessage.strategyOverviewKicker")
-      : null;
+  // On the Agent tab and in the chat sheet the brief is the audit's executive summary and says so; older briefs
+  // keep their kicker.
+  const executiveSummary = !compact || inSheet;
+  const kickerText = executiveSummary
+    ? null
+    : message.thesis?.trim()
+      ? ui("planMessage.thesisKicker")
+      : mechanicalFallback
+        ? ui("planMessage.strategyOverviewKicker")
+        : null;
 
   const handleOpenActions = () => {
     model.showActions();
@@ -294,8 +242,21 @@ export function SeoPlanBriefBubble({
   };
 
   const handleOpenCategoryActions = (lever: SeoPlanLeverKey) => {
+    if (!actionsByLever[lever] && destinations[lever]?.kind === "promotion") {
+      model.showStrategy(true);
+      onNavigateToActions?.();
+      return;
+    }
+    if (actionsByLever[lever]) model.setShownStrategy?.("list");
+    else if (
+      lever &&
+      destinations[lever]?.kind === "dismissed" &&
+      model.requestedSection
+    )
+      model.requestedSection.current = "dismissed";
     void model.setFilters({
       tab: "actions",
+      actions: "fixes",
       focus: lever,
       category: null,
       actionsPage: null,
@@ -303,18 +264,26 @@ export function SeoPlanBriefBubble({
     onNavigateToActions?.();
   };
 
-  const handleSelectSignalLever = (lever: SeoPlanLeverSummary["lever"]) => {
-    setOpenLever(lever);
-    requestAnimationFrame(() => {
-      const target = bubbleRef.current?.querySelector(
-        `[data-testid="seo-plan-lever-detail-${lever}"]`,
-      );
-      if (target instanceof HTMLElement) {
-        target.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        target.focus({ preventScroll: true });
-      }
+  const handleOpenTab = (tab: SeoTab) => {
+    if (tab === "keywords") model.setKeywordSearch("");
+    if (tab === "competitors") model.setCompetitorSearch("");
+    void model.setFilters({
+      tab,
+      ...(tab === "keywords"
+        ? {
+            keywords: "tracked" as const,
+            keywordStatus: "all" as const,
+            rankings: null,
+          }
+        : {}),
+      ...(tab === "health" ? { advancedView: "crawl" } : {}),
+      ...(tab === "traffic" ? { trafficView: null } : {}),
+      ...(tab === "competitors" ? { competitors: null, rankings: null } : {}),
     });
+    onNavigateToActions?.();
   };
+  const actionsByLever = seoActionsByLever(model, message, reportText);
+  const destinations = seoOtherDestinations(model, message);
 
   const controls = compact ? undefined : planControls;
   // A quiet inline control in the kicker line: the full label is its name and its tooltip.
@@ -351,12 +320,9 @@ export function SeoPlanBriefBubble({
     controls?.picker || controls?.pdf || compareToggle,
   );
 
-  const demand = seoKeywordDemand(model.data, SEO_PLAN_DEMAND_ROWS);
-
   return (
     <>
       <div
-        ref={bubbleRef}
         data-testid={inSheet ? "seo-sheet-plan-brief" : undefined}
         className="space-y-1.5"
       >
@@ -364,7 +330,7 @@ export function SeoPlanBriefBubble({
         <p
           className={cn(
             "text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium",
-            inSheet ? "sm:ps-9.5" : "sm:ps-12",
+            inSheet ? "sm:ps-10.5" : "sm:ps-12",
           )}
         >
           <SeoAgentOrb interactive={false} className="size-5 sm:hidden" />
@@ -378,16 +344,11 @@ export function SeoPlanBriefBubble({
             inSheet ? "gap-2.5" : "gap-3.5 sm:pe-24",
           )}
         >
-          <SeoAgentOrb
-            className={cn(
-              "mt-1 hidden sm:block",
-              inSheet ? "size-7" : "size-8",
-            )}
-          />
+          <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
           <div
             className={cn(
               HOLDER_ITEM_CLASS,
-              "relative min-w-0 flex-1 rounded-3xl shadow-xs sm:rounded-tl-xs",
+              "relative min-w-0 flex-1 rounded-2xl shadow-xs sm:rounded-ss-xs",
             )}
           >
             <span
@@ -396,18 +357,29 @@ export function SeoPlanBriefBubble({
             />
             <div
               className={cn(
-                "min-w-0 overflow-hidden rounded-3xl sm:rounded-tl-xs",
+                "min-w-0 overflow-hidden rounded-2xl sm:rounded-ss-xs",
                 compact
                   ? "space-y-6 p-4 sm:p-5"
                   : "space-y-6 p-4 sm:space-y-8 sm:p-8",
               )}
             >
               <div className="min-w-0 space-y-3.5">
-                {kickerText || controls?.evidence || hasControls ? (
+                {executiveSummary ||
+                kickerText ||
+                controls?.evidence ||
+                hasControls ? (
                   // One line on a wide screen: what the plan rests on, then its quiet controls. A phone wraps them.
-                  <div className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
-                    {kickerText || controls?.evidence ? (
+                  <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                    {executiveSummary || kickerText || controls?.evidence ? (
                       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+                        {executiveSummary ? (
+                          <span
+                            data-testid="seo-plan-executive-summary"
+                            className="text-foreground font-semibold"
+                          >
+                            {ui("planMessage.executiveSummary")}
+                          </span>
+                        ) : null}
                         {kickerText ? (
                           <Compass
                             aria-hidden
@@ -420,14 +392,14 @@ export function SeoPlanBriefBubble({
                             data-testid="seo-plan-evidence"
                             className="font-normal tabular-nums"
                           >
-                            {kickerText ? "· " : null}
+                            {kickerText || executiveSummary ? "· " : null}
                             {controls.evidence}
                           </span>
                         ) : null}
                       </p>
                     ) : null}
                     {hasControls ? (
-                      <div className="flex max-w-full min-w-0 flex-wrap items-center gap-x-0.5 gap-y-1">
+                      <div className="-ms-1.5 flex max-w-full min-w-0 flex-wrap items-center gap-x-0.5 gap-y-1">
                         {controls?.picker}
                         {compareToggle}
                         {controls?.pdf}
@@ -435,17 +407,26 @@ export function SeoPlanBriefBubble({
                     ) : null}
                   </div>
                 ) : null}
-                <h3
-                  lang={usesLocalizedFallbackHeadline ? undefined : "en"}
-                  ref={titleRef}
-                  tabIndex={titleRef ? -1 : undefined}
-                  className={cn(
-                    "text-foreground focus-visible:outline-ring rounded-sm leading-snug font-semibold tracking-tight break-words focus-visible:outline-2",
-                    compact ? "text-lg" : "text-xl sm:text-2xl",
-                  )}
-                >
-                  {headline}
-                </h3>
+                {/* The search numbers lead, as one row of figures: each opens the tab with the full view. The thesis reads them. */}
+                {compact ? null : searchFigures}
+                {/* The label and the thesis are one block: the gap between them is theirs, not the column's. */}
+                <div className="space-y-1.5">
+                  {/* Names what the sentence under it is, so the thesis does not start cold. */}
+                  {executiveSummary ? (
+                    <p className="text-muted-foreground text-xs font-medium">
+                      {ui("planMessage.strategyLabel")}
+                    </p>
+                  ) : null}
+                  <h3
+                    lang={usesLocalizedFallbackHeadline ? undefined : "en"}
+                    ref={titleRef}
+                    tabIndex={titleRef ? -1 : undefined}
+                    // The plan's thesis is a full sentence, so it reads as lead text: title size made it a wall of bold.
+                    className="text-foreground focus-visible:outline-ring max-w-prose rounded-sm text-base leading-relaxed font-normal break-words focus-visible:outline-2"
+                  >
+                    {headline}
+                  </h3>
+                </div>
                 {supportingLead ? (
                   <p className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words">
                     {supportingLead}
@@ -470,6 +451,19 @@ export function SeoPlanBriefBubble({
                     ) : null}
                   </>
                 )}
+                {/* Right under the thesis: the facts it rests on. */}
+                {executiveSummary ? (
+                  <div className="pt-3 empty:hidden">
+                    <SeoPlanWhy
+                      part="found"
+                      message={message}
+                      destinations={destinations}
+                      actionsByLever={actionsByLever}
+                      onOpenTab={handleOpenTab}
+                      onOpenLever={handleOpenCategoryActions}
+                    />
+                  </div>
+                ) : null}
                 {planComparison && previousDateLabel ? (
                   <p
                     data-testid="seo-plan-compare-summary"
@@ -487,16 +481,28 @@ export function SeoPlanBriefBubble({
 
               {/* The steps come right after the headline: what to do next is the focus, the evidence follows. */}
               <div className="border-border min-w-0 border-t pt-7">
+                {/* The steps are their own section: its heading says what follows and how to use it. */}
+                {!supportingLead && message.steps.length > 0 ? (
+                  <div className="mb-4 space-y-1">
+                    <h4 className="text-foreground text-base font-medium">
+                      {ui("planMessage.nextSteps")}
+                    </h4>
+                    <p className="text-muted-foreground max-w-prose text-sm leading-relaxed">
+                      {ui("planMessage.followPlan")}
+                    </p>
+                  </div>
+                ) : null}
                 <SeoPlanHandoff
                   message={message}
-                  compact={compact}
+                  // The sheet's summary lists the top steps too: without them it names a plan and shows none of it.
+                  compact={compact && !inSheet}
                   leadCountsSteps={Boolean(supportingLead)}
                   canEdit={model.data.availableActions.canEdit}
+                  stepComparison={planComparison?.statusByIndex ?? null}
                   onOpenActions={handleOpenActions}
                   onInspectStep={(step, lever, trigger) => {
                     dialogTriggerRef.current = trigger;
                     jumpingToActionsRef.current = false;
-                    setInspectedActionKey(null);
                     setInspectedStepRef({ index: step.index, lever });
                   }}
                 />
@@ -540,101 +546,25 @@ export function SeoPlanBriefBubble({
                     ) : null}
                   </div>
                 ) : null}
-              </div>
-
-              {compact ? null : searchFigures}
-
-              <SeoPlanInsights
-                insights={message.insights}
-                levers={message.levers}
-                onSelectLever={handleSelectSignalLever}
-                demand={
-                  demand?.rows.length ? (
-                    <SeoPlanDemandSignal
-                      model={model}
-                      demand={demand}
-                      onSelectKeyword={onNavigateToActions}
-                      onAskQuestion={onAskQuestion}
-                      steps={message.steps}
-                      onOpenStep={(step, trigger) => {
-                        dialogTriggerRef.current = trigger;
-                        jumpingToActionsRef.current = false;
-                        setInspectedActionKey(null);
-                        setInspectedStepRef({
-                          index: step.index,
-                          lever:
-                            message.levers.find((lever) =>
-                              lever.steps.some(
-                                (leverStep) => leverStep.index === step.index,
-                              ),
-                            )?.lever ?? null,
-                        });
-                      }}
+                {/* Under the first steps: what the audit found and every focus area with its number of actions. */}
+                {executiveSummary ? (
+                  <div className="border-border mt-5 border-t pt-5 empty:hidden">
+                    <SeoPlanWhy
+                      part="focus"
+                      message={message}
+                      destinations={destinations}
+                      actionsByLever={actionsByLever}
+                      onOpenTab={handleOpenTab}
+                      onOpenLever={handleOpenCategoryActions}
                     />
-                  ) : null
-                }
-              />
-
-              <SeoPlanPosture
-                levers={message.levers}
-                siteUrl={seoSiteUrl(model.data)}
-                openLever={openLever}
-                onOpenLeverChange={setOpenLever}
-                moreActionsByLever={moreActionsByLever}
-                stepComparison={planComparison?.statusByIndex ?? null}
-                onOpenCategoryActions={handleOpenCategoryActions}
-                onInspectAction={(action, trigger) => {
-                  dialogTriggerRef.current = trigger;
-                  jumpingToActionsRef.current = false;
-                  setInspectedStepRef(null);
-                  setInspectedActionKey(seoActionKey(action));
-                }}
-                onInspectStep={(step, lever, trigger) => {
-                  dialogTriggerRef.current = trigger;
-                  jumpingToActionsRef.current = false;
-                  setInspectedActionKey(null);
-                  setInspectedStepRef({ index: step.index, lever });
-                }}
-                onAskQuestion={onAskQuestion}
-                onAskLever={onAskLever}
-              />
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <SeoActionDialog
-        action={inspectedAction}
-        severity={
-          inspectedAction ? overview.actionSeverity(inspectedAction) : null
-        }
-        model={model}
-        onClose={() => setInspectedActionKey(null)}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (jumpingToActionsRef.current) {
-            jumpingToActionsRef.current = false;
-            return;
-          }
-          const trigger = dialogTriggerRef.current;
-          if (trigger?.isConnected) {
-            trigger.focus();
-          } else {
-            titleRef?.current?.focus();
-          }
-        }}
-        onShowInActions={
-          inspectedAction
-            ? () => {
-                const key = seoActionKey(inspectedAction);
-                jumpingToActionsRef.current = true;
-                setInspectedActionKey(null);
-                model.highlightAction(key);
-                onNavigateToActions?.();
-              }
-            : undefined
-        }
-      />
       <SeoPlanStepDialog
         step={inspectedStep}
         model={model}

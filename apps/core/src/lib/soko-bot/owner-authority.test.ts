@@ -870,6 +870,44 @@ describe("intersectOwnerAuthority", () => {
     ).toBe(false);
   });
 
+  it("changes brand pictures only in a clean owner turn", () => {
+    const logo = { action: "set_logo", fileId: CONTACT_ID };
+    for (const webTainted of [false, true]) {
+      const live = intersectOwnerAuthority(root, {
+        ...baseLive,
+        offeredCapabilities: ["manage_brand_pictures"],
+        webTainted,
+      });
+      expect(
+        isToolCallAllowedByAuthority(live, "manage_brand_pictures", {
+          action: "list",
+        }),
+      ).toBe(true);
+      expect(
+        isToolCallAllowedByAuthority(live, "manage_brand_pictures", logo),
+      ).toBe(!webTainted);
+    }
+  });
+
+  it("pauses or resumes the month only in a clean owner turn", () => {
+    for (const webTainted of [false, true]) {
+      const live = intersectOwnerAuthority(root, {
+        ...baseLive,
+        offeredCapabilities: ["pause_production"],
+        webTainted,
+      });
+      expect(
+        isToolCallAllowedByAuthority(live, "pause_production", {
+          action: "status",
+        }),
+      ).toBe(true);
+      for (const action of ["pause", "resume"])
+        expect(
+          isToolCallAllowedByAuthority(live, "pause_production", { action }),
+        ).toBe(!webTainted);
+    }
+  });
+
   it("enforces web taint and carried untrusted content while keeping private room privacy orthogonal", () => {
     // Owner in a 2-human room: workspace writes work, private channels stay blocked!
     const sharedRoom = intersectOwnerAuthority(root, {

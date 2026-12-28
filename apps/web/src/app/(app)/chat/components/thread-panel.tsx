@@ -134,7 +134,6 @@ export function ThreadPanel({
   requireBody,
   allowSkills = true,
   showMentionShortcut = true,
-  allowAttachments = true,
   roomId,
   onMuteChanged,
   holdOffBottom = false,
@@ -199,7 +198,6 @@ export function ThreadPanel({
   requireBody?: boolean;
   allowSkills?: boolean;
   showMentionShortcut?: boolean;
-  allowAttachments?: boolean;
   roomId: string;
   /** Runs after the reader mutes or unmutes this thread. */
   onMuteChanged?: () => void;
@@ -342,7 +340,7 @@ export function ThreadPanel({
     // so a full-screen takeover is self-contained.
     <aside className="bg-background absolute inset-0 z-30 flex min-h-0 w-full shrink-0 flex-col lg:static lg:z-auto lg:w-[420px] lg:border-l">
       <RoomFileDropZone
-        enabled={allowAttachments && !composerDisabledMessage}
+        enabled={!composerDisabledMessage}
         onFiles={(files) => {
           threadComposerRef.current?.attachFiles(files);
         }}
@@ -453,7 +451,6 @@ export function ThreadPanel({
             placeholder={t("Thread.replyPlaceholder")}
             isSending={isSendingReply}
             showMentionShortcut={showMentionShortcut}
-            allowAttachments={allowAttachments}
             pendingQuote={pendingQuote}
             onClearPendingQuote={() => setPendingQuote(null)}
             onSetPendingQuote={setPendingQuote}

@@ -3,7 +3,7 @@ import SokosumiChat
 import SwiftUI
 
 #if os(macOS)
-  /// The skills.sh skills attached to the next message (row 42). A composer that cannot send them gets none, which
+  /// The skills.sh skills attached to the next message. A composer that cannot send them gets none, which
   /// hides both the chips and the button (web: `onSkillsChange` omitted).
   struct ComposerSkills {
     var selected: [Components.Schemas.ChatRoomMessageSkill]

@@ -134,6 +134,8 @@ const PROPER_WORDS = new Set([
   "Omi",
   // Task status, quoted as the board column's name ("Reopen to Ready").
   "Ready",
+  // The Base chain, named in the x402 price line ("0.003 USDC on Base").
+  "Base",
   // Sokosumi networks.
   "Mainnet",
   "Preprod",

@@ -2,7 +2,7 @@ import {
   readStoredPreference,
   writeStoredPreference,
 } from "@/lib/utils/preference-storage";
-import type { NavGroup } from "./sidebar-sections";
+import type { SidebarSection } from "./sidebar-sections";
 
 export interface SidebarDestinationScope {
   userId: string;
@@ -13,7 +13,7 @@ const CHANGE_EVENT = "sokosumi:sidebar-destination";
 
 function storageKey(
   { userId, organizationId }: SidebarDestinationScope,
-  group: NavGroup,
+  group: SidebarSection,
 ) {
   return JSON.stringify([
     "sokosumi.sidebar-destination",
@@ -25,14 +25,14 @@ function storageKey(
 
 export function readSidebarDestination(
   scope: SidebarDestinationScope,
-  group: NavGroup,
+  group: SidebarSection,
 ): string | null {
   return readStoredPreference(storageKey(scope, group), (raw) => raw);
 }
 
 export function rememberSidebarDestination(
   scope: SidebarDestinationScope,
-  group: NavGroup,
+  group: SidebarSection,
   destination: string,
 ) {
   if (readSidebarDestination(scope, group) === destination) return;

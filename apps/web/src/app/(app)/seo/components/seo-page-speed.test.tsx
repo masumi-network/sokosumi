@@ -53,7 +53,7 @@ it("displays lab timings and checks beside a separate real-user gap on the Actio
     },
   ];
   render(
-    <NextIntlClientProvider locale="de" messages={messages}>
+    <NextIntlClientProvider locale="de" messages={messages} timeZone="UTC">
       <SeoResultMessagesProvider messages={messages.App.Seo}>
         <SeoAuditResearch workspace={workspace} />
       </SeoResultMessagesProvider>
@@ -77,7 +77,7 @@ it("displays lab timings and checks beside a separate real-user gap on the Actio
   fireEvent.click(panel.getByText(messages.App.Seo.pageSpeed.scores));
   expect(panel.getByText("108 KiB could be saved.")).toBeVisible();
   expect(panel.getAllByText("Check the bundle.")).toHaveLength(1);
-  expect(panel.getByText("7.4 s")).toBeVisible();
+  expect(panel.getByText("7,4 s")).toBeVisible();
   // The status is in words, and the lab version is a message, not a hard-coded word.
   expect(panel.getByText("Poor")).toBeVisible();
   expect(panel.getByText(/Lighthouse 13\.6\.0/)).toBeVisible();

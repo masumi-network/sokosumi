@@ -44,6 +44,9 @@ describe("createSqlTables", () => {
     expect(
       tables.netFunction("mainnet", "compute_history_job_status").sql,
     ).toBe('"public"."compute_history_job_status"');
+    expect(tables.sharedFunction("enqueue_calendar_invalidation").sql).toBe(
+      '"public"."enqueue_calendar_invalidation"',
+    );
   });
 
   it("names each side's schema on the split layout", () => {
@@ -73,6 +76,9 @@ describe("createSqlTables", () => {
     expect(
       tables.netFunction("preprod", "compute_history_job_status").sql,
     ).toBe('"preprod"."compute_history_job_status"');
+    expect(tables.sharedFunction("enqueue_calendar_invalidation").sql).toBe(
+      '"shared"."enqueue_calendar_invalidation"',
+    );
   });
 
   it("goes into a statement as text, not as a parameter", () => {

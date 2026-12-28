@@ -16,6 +16,7 @@ export function SeoAlertsDetailRow({
   detail,
   columns,
   label,
+  itemLabel,
 }: {
   /** The row's cells before the actions cell. */
   cells: ReactNode;
@@ -25,6 +26,8 @@ export function SeoAlertsDetailRow({
   /** All columns of the table, the actions column included. */
   columns: number;
   label: string;
+  /** Full accessible name for the Details toggle so each row's button is distinct. */
+  itemLabel: string;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -41,13 +44,14 @@ export function SeoAlertsDetailRow({
               size="sm"
               aria-expanded={open}
               aria-controls={id}
+              aria-label={itemLabel}
               onClick={() => setOpen((value) => !value)}
             >
-              {label}
+              <span aria-hidden>{label}</span>
               <ChevronDown
                 aria-hidden
                 className={cn(
-                  "size-4 transition-transform",
+                  "size-4 transition-transform motion-reduce:transition-none",
                   open && "rotate-180",
                 )}
               />
@@ -57,7 +61,10 @@ export function SeoAlertsDetailRow({
       </TableRow>
       <TableRow id={id} hidden={!open} className="hover:bg-transparent">
         <TableCell colSpan={columns} className="p-0 whitespace-normal">
-          <div className="bg-muted p-4">{detail}</div>
+          {/* The trigger is in the last column. Keep the detail inside the visible part of a scrolled table. */}
+          <div className="bg-muted sticky start-0 w-[100cqw] max-w-full p-4 wrap-anywhere">
+            {detail}
+          </div>
         </TableCell>
       </TableRow>
     </>

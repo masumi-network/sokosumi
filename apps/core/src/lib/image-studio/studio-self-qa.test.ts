@@ -3,6 +3,7 @@ import {
   type StudioQaScore,
   type StudioQaState,
   selectStudioImage,
+  studioSceneDirection,
 } from "./studio-self-qa";
 
 const first = { url: "original", width: 800, height: 1000 };
@@ -40,7 +41,7 @@ function lane() {
     checkpoint: vi.fn(async (value: StudioQaState) => {
       state = value;
     }),
-    score: vi.fn(async (_url: string) => grade(4)),
+    score: vi.fn(async (_url: string) => grade(4.5)),
     submit: vi.fn(async (_critique: string) => "internal-request"),
     poll: vi.fn(
       async (_id: string): Promise<typeof second | "pending"> => second,
@@ -81,6 +82,58 @@ describe("Studio image QA settlement", () => {
       expect(l.state()?.estimatedCostUsd).toBeCloseTo(0.32);
     },
   );
+  it("prefers a fix for mandatory copy geometry over the higher overall score", async () => {
+    const l = lane();
+    l.deps.score
+      .mockResolvedValueOnce({
+        ...grade(5),
+        findings: [{ id: "headline_clearance", pass: false }],
+      })
+      .mockResolvedValueOnce({
+        ...grade(4),
+        findings: [{ id: "headline_clearance", pass: true }],
+      });
+    await l.advance();
+    expect(l.deps.submit).toHaveBeenCalledWith(
+      expect.stringContaining("whole headline"),
+    );
+    expect(await l.advance()).toEqual(second);
+  });
+  it("uses confirmed line count and size when the original had no readable geometry", async () => {
+    const l = lane();
+    l.deps.score
+      .mockResolvedValueOnce({
+        ...grade(4),
+        findings: [
+          { id: "headline_lines", pass: null },
+          { id: "headline_height", pass: null },
+          { id: "headline_clearance", pass: null },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ...grade(4),
+        findings: [
+          { id: "headline_lines", pass: true },
+          { id: "headline_height", pass: true },
+          { id: "headline_clearance", pass: false },
+        ],
+      });
+    await l.advance();
+    expect(await l.advance()).toEqual(second);
+  });
+  it("requests a repair for weak brand fidelity even at a strong overall score", async () => {
+    const l = lane();
+    const score = grade(4.5);
+    score.verdict.criteria.brand_fit = {
+      score: 3,
+      reason: "Match the saved palette in the setting.",
+    };
+    l.deps.score.mockResolvedValueOnce(score);
+    await l.advance();
+    expect(l.deps.submit).toHaveBeenCalledWith(
+      score.verdict.criteria.brand_fit.reason,
+    );
+  });
   it("delivers the original when either judge is unavailable", async () => {
     const l = lane();
     l.deps.score.mockRejectedValueOnce(Error());
@@ -113,4 +166,14 @@ describe("Studio image QA settlement", () => {
     ).toEqual(first);
     expect(l.deps.submit).not.toHaveBeenCalled();
   });
+});
+
+it("reserves full-width rows in portrait even when the planner omits lineLock", () => {
+  const intent = { requiredLines: ["Cold Brew.", "Wide Awake!"] };
+  expect(studioSceneDirection(intent, false, "", true)).toContain(
+    "exactly two horizontal rows across the full width",
+  );
+  expect(studioSceneDirection(intent, false)).not.toContain(
+    "exactly two horizontal rows",
+  );
 });

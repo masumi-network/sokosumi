@@ -49,27 +49,27 @@ export async function CompetitorsFindings({
           {check.lastCheckedAt ? t("nothing") : t("running")}
         </CompetitorsEmpty>
       ) : (
-        <PageSearchRows
-          rows={findings.map((signal) => ({
-            primary: [signal.summary, names.get(signal.competitorId)],
-            secondary: [signal.quote, t(`kind.${signal.kind}`)],
-            content: (
-              <CompetitorsFinding
-                key={signal.id}
-                kind={t(`kind.${signal.kind}`)}
-                name={names.get(signal.competitorId) ?? ""}
-                quote={signal.quote}
-                source={<CompetitorsSource signal={signal} />}
-                summary={signal.summary}
-              />
-            ),
-          }))}
-        />
+        <div className="flex flex-col gap-2">
+          <PageSearchRows
+            rows={findings.map((signal) => ({
+              primary: [signal.summary, names.get(signal.competitorId)],
+              secondary: [signal.quote, t(`kind.${signal.kind}`)],
+              content: (
+                <CompetitorsFinding
+                  key={signal.id}
+                  kind={t(`kind.${signal.kind}`)}
+                  name={names.get(signal.competitorId) ?? ""}
+                  quote={signal.quote}
+                  source={<CompetitorsSource signal={signal} />}
+                  summary={signal.summary}
+                />
+              ),
+            }))}
+          />
+        </div>
       )}
       {needs.length > 0 ? (
-        <p className="text-muted-foreground px-2 pb-1 text-xs">
-          {needs.join(" ")}
-        </p>
+        <p className="text-muted-foreground text-xs">{needs.join(" ")}</p>
       ) : null}
     </CompetitorsPanel>
   );

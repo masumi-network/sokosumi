@@ -223,10 +223,6 @@ describe("ProjectsPage", () => {
           empty: expect.objectContaining({
             title: "App.Projects.empty.title",
           }),
-          counts: expect.objectContaining({
-            tasks: "App.Projects.list.stats.tasks",
-            jobs: "App.Projects.list.stats.jobs",
-          }),
         }),
       }),
     );

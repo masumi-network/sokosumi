@@ -94,6 +94,47 @@ describe("MadeInChat", () => {
     ).toContain('<audio class="made-audio" src="https://blob/a.mp3" controls');
   });
 
+  it("links a weekly commercial draft in Chat straight to Calendar", () => {
+    const html = renderToStaticMarkup(
+      <MadeInChat
+        work={work({
+          id: "job-commercial-1",
+          kind: "video",
+          state: "ready",
+          title: "Weekly commercial draft",
+          url: "https://blob/commercial.mp4",
+          sourceTurnId: null,
+          commercialId: "job-commercial-1",
+        })}
+        compose={() => {}}
+        loadText={async () => null}
+        loadTable={async () => null}
+        openCalendar={() => {}}
+      />,
+    );
+    expect(html).toContain("View on Calendar");
+    expect(html).toContain("/calendar?commercial=job-commercial-1");
+    expect(html).toContain("Download");
+    expect(html).toContain(
+      '<video class="made-media" src="https://blob/commercial.mp4" controls',
+    );
+  });
+
+  it("directs a failed weekly commercial to its Calendar retry instead of requesting an extra video", () => {
+    const html = renderToStaticMarkup(
+      <MadeInChat
+        work={work({ kind: "video", state: "failed", commercialId: "job-1" })}
+        compose={() => {}}
+        loadText={async () => null}
+        loadTable={async () => null}
+        openCalendar={() => {}}
+      />,
+    );
+    expect(html).toContain("View on Calendar");
+    expect(html).toContain("Check Calendar for details.");
+    expect(html).not.toContain("Ask Cuso to try again");
+  });
+
   it("offers another try when it did not work out", () => {
     const html = card(work({ kind: "video", state: "failed" }));
     expect(html).toContain("This video didn&#x27;t work out.");
@@ -153,15 +194,24 @@ describe("MadeInChat", () => {
     const running = card(work(audit));
     expect(running).toContain("The SEO specialist is working on this");
     expect(running).toContain("What it finds shows in your SEO tab.");
-    expect(
-      card(
-        work({
+    const done = renderToStaticMarkup(
+      <MadeInChat
+        work={work({
           ...audit,
           state: "ready",
-          text: "86 of 110 checks passed. 5 things to fix are in your SEO tab.",
-        }),
-      ),
-    ).toContain("5 things to fix are in your SEO tab.");
+          text: "86 of 110 checks passed. 5 things to fix, starting with:\nShorten the homepage title\nAdd a meta description",
+        })}
+        compose={() => {}}
+        loadText={async () => null}
+        loadTable={async () => null}
+        openSeo={() => {}}
+      />,
+    );
+    // How it went, each fix by name, and one button to where they are fixed.
+    expect(done).toContain("5 things to fix, starting with:</p>");
+    expect(done).toContain("<li>Shorten the homepage title</li>");
+    expect(done).toContain("See what to fix");
+    expect(running).not.toContain("See what to fix");
     const failed = card(
       work({ ...audit, state: "failed", text: "No charge." }),
     );

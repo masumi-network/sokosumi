@@ -1,8 +1,9 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { getEmailLocale } from "@sokosumi/utils";
-
 import { getWebAppBaseUrl } from "@/config/env";
+import { afterResponse } from "@/helpers/after-response";
 import { sendEmailInBackground } from "@/helpers/background-email";
 import {
   assertChatRoomInvitationRateLimits,
@@ -17,7 +18,6 @@ import {
 } from "@/helpers/chat-room-invitation";
 import { badRequest, conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { created } from "@/helpers/response";
 import { publishChatRoomsChanged } from "@/lib/ably/publish";
 import prisma from "@/lib/db/prisma";
@@ -33,16 +33,7 @@ import {
 } from "@/schemas/chat-room-invitation.schema";
 
 import { requireRoomMemberCanInviteGuests } from "../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -52,7 +43,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Invite an external guest to an external channel by email. Caller must be a host-org room member (`access=member`). Rejects host-org member emails (they should self-join). Sends a channel invitation email to the invitee.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         content: {
           "application/json": {
@@ -180,11 +171,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     );
 
     if (inviteeUserId) {
-      await publishChatRoomsChanged({
-        userIds: [inviteeUserId],
-        collections: ["invitations"],
-        roomId: invitation.roomId,
-      });
+      afterResponse(() =>
+        publishChatRoomsChanged({
+          userIds: [inviteeUserId],
+          collections: ["invitations"],
+          roomId: invitation.roomId,
+        }),
+      );
     }
 
     const inviteLink = `${getWebAppBaseUrl()}/chat/invites/${invitation.id}`;

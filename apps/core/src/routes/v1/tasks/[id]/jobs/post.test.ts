@@ -1,4 +1,4 @@
-import { TaskStatus } from "@sokosumi/database";
+import { TaskStatus, VendorTrustTier } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthVariables } from "@/middleware/auth";
@@ -34,6 +34,12 @@ vi.mock("@/types/job", () => ({
   flattenJob: flattenJobMock,
 }));
 
+const requireTaskDailyCreditsMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/soko-bot/daily-credit-cap", () => ({
+  requireDailyCredits: vi.fn(),
+  requireTaskDailyCredits: requireTaskDailyCreditsMock,
+}));
+
 /** The request's scope, told apart by identity. */
 const REQUEST_SCOPE = testNetworkScope();
 
@@ -43,7 +49,16 @@ describe("POST /tasks/{id}/jobs", () => {
 
     app.use("*", async (c, next) => {
       c.set("isAuthenticated", true);
-      c.set("authContext", authContext);
+      c.set(
+        "authContext",
+        authContext.actor === "coworker" && authContext.trustTier === undefined
+          ? {
+              ...authContext,
+              trustTier: VendorTrustTier.FIRST_PARTY,
+              legacyUnrestricted: true,
+            }
+          : authContext,
+      );
       c.set("networkScope", REQUEST_SCOPE);
 
       return await next();
@@ -172,6 +187,7 @@ describe("POST /tasks/{id}/jobs", () => {
       creatorUserId: null,
       organizationId: "org_123",
       workspaceId: "11111111-1111-7111-8111-111111111111",
+      status: TaskStatus.READY,
     });
     const app = createApp({
       actor: "coworker",
@@ -226,6 +242,31 @@ describe("POST /tasks/{id}/jobs", () => {
         vendorId: TEST_VENDOR_ID,
       }),
       "tsk_123",
+    );
+  });
+
+  it("checks the Task's bot limit before a Coworker's seller starts and with the debit", async () => {
+    const app = createApp({
+      actor: "coworker",
+      coworkerId: "cow_123",
+      vendorId: TEST_VENDOR_ID,
+    });
+    await app.request("/tsk_123/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: requestBody,
+    });
+    const [{ beforeSellerStart, authorize }] =
+      createAgentJobForUserMock.mock.calls[0]!;
+    requireTaskDailyCreditsMock.mockRejectedValue(new Error("over the limit"));
+
+    await expect(beforeSellerStart(5n)).rejects.toThrow("over the limit");
+    const tx = {};
+    await expect(authorize(tx, 5n)).rejects.toThrow("over the limit");
+    expect(requireTaskDailyCreditsMock).toHaveBeenLastCalledWith(
+      tx,
+      "tsk_123",
+      5n,
     );
   });
 

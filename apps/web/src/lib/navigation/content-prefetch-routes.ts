@@ -11,7 +11,6 @@ const CONTENT_PREFETCH_PATHS = new Set<string>([
   "/agents",
   "/tasks",
   TASK_SCHEDULES_PATH,
-  "/calendar",
   "/studio",
   "/tiktok-studio",
   "/social",

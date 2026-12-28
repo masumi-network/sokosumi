@@ -1,4 +1,8 @@
-import { getSokoBotVersion, SOKO_BOT_SCENARIOS } from "@sokosumi/soko-bot";
+import {
+  CMO_SCENARIOS,
+  getSokoBotVersion,
+  SOKO_BOT_SCENARIOS,
+} from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectCoreLogWhys } from "@/test/core-log";
 
@@ -13,7 +17,11 @@ vi.mock("@/services/soko-bot-lab-judge.service", () => ({
   judgeEvalScenarioTurn: boundary.judge,
 }));
 
-import { pollEvalCase, versionLacksPlaybooks } from "./eval-case-runner";
+import {
+  missingScenarioRequirement,
+  pollEvalCase,
+  versionLacksPlaybooks,
+} from "./eval-case-runner";
 import type { EvalCase } from "./eval-cases";
 import type { EvalLaneRecord } from "./eval-lanes.service";
 
@@ -48,6 +56,24 @@ const base = {
   contextPacket: null,
   costUsd: null,
 };
+
+it.each([
+  ["edited-short", "v44", "v45"],
+  ["cmo-commercial", "cmo-v34", "cmo-v35"],
+])(
+  "runs %s only where the version offers edited video",
+  (id, prior, current) => {
+    const entry = [...SOKO_BOT_SCENARIOS, ...CMO_SCENARIOS].find(
+      (candidate) => candidate.id === id,
+    )!;
+    expect(
+      missingScenarioRequirement(entry, getSokoBotVersion(prior)),
+    ).toContain("generate_edited_video");
+    expect(
+      missingScenarioRequirement(entry, getSokoBotVersion(current)),
+    ).toBeNull();
+  },
+);
 
 describe("evaluation execution failures", () => {
   beforeEach(() => {

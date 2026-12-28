@@ -13,7 +13,10 @@ import {
 import prisma from "@/lib/db/prisma";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { SeoActor } from "@/schemas/project-seo.schema";
-import { checkAuditGoogleAnalytics } from "@/services/seo-audit-google-analytics";
+import {
+  checkAuditGoogleAnalytics,
+  verifyRequestedAnalytics,
+} from "@/services/seo-audit-google-analytics";
 import {
   connectionVersion,
   resolveSeoStatisticsIntegration,
@@ -153,7 +156,9 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
   let composioAccountId = "";
   let version = "";
   let reads: Array<{ slug: string; input: Record<string, unknown> }> = [];
-  let providerHook: ((slug: string) => Response | null) | undefined;
+  let providerHook:
+    | ((slug: string) => Response | null | Promise<Response | null>)
+    | undefined;
 
   const report = (extra: Record<string, unknown> = {}) => ({
     dateRanges: [{ startDate: day(-30), endDate: day(-1) }],
@@ -352,7 +357,7 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
         if (![RUN_TOOL, LIST_TOOL].includes(slug))
           throw new Error("Unexpected provider operation in the fixture");
         reads.push({ slug, input: JSON.parse(String(options.body)) });
-        const overridden = providerHook?.(slug);
+        const overridden = await providerHook?.(slug);
         if (overridden) return overridden;
         return Response.json({
           successful: true,
@@ -399,9 +404,25 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
       metrics: [{ name: "sessions" }],
       // GA4 matches case-insensitively by default; Core pins audit paths to their exact case.
       dimensionFilter: {
-        filter: {
-          fieldName: "landingPage",
-          inListFilter: { values: ["/a", "/b"], caseSensitive: true },
+        andGroup: {
+          expressions: [
+            {
+              filter: {
+                fieldName: "landingPage",
+                inListFilter: { values: ["/a", "/b"], caseSensitive: true },
+              },
+            },
+            {
+              filter: {
+                fieldName: "hostName",
+                stringFilter: {
+                  matchType: "EXACT",
+                  value: "example.test",
+                  caseSensitive: true,
+                },
+              },
+            },
+          ],
         },
       },
       limit: 100,
@@ -557,6 +578,42 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
     expect(reads).toHaveLength(1);
   });
 
+  it.each(["completion", "unassignment", "disconnect", "replacement"] as const)(
+    "withholds a successful provider reply after mid-read %s",
+    async (change) => {
+      let changed = false;
+      providerHook = async (slug) => {
+        if (slug !== RUN_TOOL || changed) return null;
+        if (change === "completion" || change === "unassignment") {
+          await prisma.task.update({
+            where: { id: taskId },
+            data:
+              change === "completion"
+                ? { status: "COMPLETED" }
+                : { assigneeId: null },
+          });
+        } else {
+          await prisma.seoConnection.update({
+            where: { id: connectionId },
+            data:
+              change === "disconnect"
+                ? { status: "DISCONNECTED" }
+                : {
+                    composioAccountId: randomUUID(),
+                    revision: { increment: 1 },
+                  },
+          });
+        }
+        changed = true;
+        return Response.json({ successful: true, data: REPORT });
+      };
+      const response = await read(body());
+      expect(changed).toBe(true);
+      expect(response.status).toBe(change === "unassignment" ? 403 : 409);
+      expect(await response.text()).not.toContain("metricHeaders");
+    },
+  );
+
   it("reads only while the Task runs", async () => {
     await prisma.task.update({
       where: { id: taskId },
@@ -602,8 +659,16 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
       });
     });
 
+    it("stops a required Analytics audit if the account cannot read the selection", async () => {
+      expectCoreLog("warn", "Google Analytics verification failed");
+      await expect(
+        verifyRequestedAnalytics(seoActor, "properties/999", true),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(reads.map((entry) => entry.slug)).toEqual([LIST_TOOL]);
+    });
+
     it("leaves the grant absent, never throwing, when any check fails", async () => {
-      expectCoreLog("warn", "The full audit runs without Google Analytics", 3);
+      expectCoreLog("warn", "Google Analytics verification failed", 3);
       expect(await checkAuditGoogleAnalytics(seoActor, undefined)).toBe(
         undefined,
       );

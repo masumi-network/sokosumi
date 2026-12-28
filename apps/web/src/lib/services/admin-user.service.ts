@@ -39,8 +39,11 @@ export interface ListAdminUsersParams {
 }
 
 export const adminUserService = {
-  async searchUsers(query: string): Promise<AdminUserOption[]> {
-    const result = await coreClient.searchAdminUsers(query);
+  async searchUsers(
+    query: string,
+    organizationId?: string,
+  ): Promise<AdminUserOption[]> {
+    const result = await coreClient.searchAdminUsers(query, organizationId);
 
     return result.data.map((user) => ({
       id: user.id,

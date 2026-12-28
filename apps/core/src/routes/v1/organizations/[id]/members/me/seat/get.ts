@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { hasAssignedOrganizationSeat } from "@sokosumi/database/helpers";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -8,14 +8,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { organizationCallerSeatSchema } from "@/schemas/organization-seat.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../../../params";
 
 const route = createRoute({
   method: "get",
@@ -24,7 +17,7 @@ const route = createRoute({
     "Whether the caller is treated as seated in this organization. Free organizations treat every member as seated; paid and enterprise organizations require an assigned Seat.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(

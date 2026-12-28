@@ -96,7 +96,7 @@ describe("findNeedsActionNotificationIds", () => {
  * traffic arriving in the one place that was not traffic.
  */
 const FEED_OR = [
-  { kind: { notIn: [NotificationKind.CHAT] } },
+  { kind: { notIn: [NotificationKind.CHAT, NotificationKind.MAILBOX] } },
   {
     kind: { in: [NotificationKind.CHAT] },
     messageKey: {
@@ -112,6 +112,12 @@ const FEED_OR = [
   ...branch,
   OR: [{ network: null }, { network: { not: "preprod" } }],
 }));
+/** The same for the person's own session, which also reads Mailbox alerts. */
+const PERSON_FEED_OR = FEED_OR.map((branch) =>
+  "notIn" in branch.kind
+    ? { ...branch, kind: { notIn: [NotificationKind.CHAT] } }
+    : branch,
+);
 
 describe("notificationFeedWhere", () => {
   it("lets a mention and a room message into the default in-app feed", () => {
@@ -202,7 +208,7 @@ describe("notificationFeedWhere", () => {
     };
     const withPreprodBranch = (preprod: Record<string, unknown>) => ({
       inApp: true,
-      OR: FEED_OR.map((branch) => ({
+      OR: PERSON_FEED_OR.map((branch) => ({
         ...branch,
         OR: [...branch.OR, preprod],
       })),
@@ -210,8 +216,14 @@ describe("notificationFeedWhere", () => {
 
     expect(notificationFeedWhere(undefined, adminSession)).toEqual({
       inApp: true,
-      OR: FEED_OR,
+      OR: PERSON_FEED_OR,
     });
+    expect(
+      notificationFeedWhere(undefined, {
+        ...personalSession,
+        impersonatedBy: "admin_1",
+      }),
+    ).toEqual({ inApp: true, OR: FEED_OR });
 
     getEnv().NETWORK_PREPROD_ENABLED = true;
     expect(notificationFeedWhere()).toEqual({

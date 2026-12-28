@@ -5,7 +5,7 @@ import OpenAPIRuntime
 /// Injects `Authorization: Bearer <access token>` into Core API calls made
 /// through the generated OpenAPI client. Resolves the token through
 /// `OAuthSession` so expiry silently refreshes; with no session the request
-/// goes out unauthenticated and Core answers 401 visibly (SOK-971 behavior).
+/// goes out unauthenticated and Core answers 401 visibly.
 public struct BearerAuthMiddleware: ClientMiddleware {
   private let tokenProvider: @Sendable () async throws -> String?
 

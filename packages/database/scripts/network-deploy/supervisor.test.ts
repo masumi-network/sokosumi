@@ -54,7 +54,7 @@ it("refuses before connecting and reports only the admission decision", async ({
           Object.keys(names).map((key) => [key, "public"]),
         ),
       },
-      "prisma:migrate:deploy",
+      "deployment destination refused",
     ],
     ...[
       { DATABASE_SCHEMA_MAINNET: "" },

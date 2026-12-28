@@ -13,6 +13,9 @@ else if (command !== undefined) {
   console.info("deployment command refused");
   process.exitCode = 2;
 } else {
+  // The build host injects PG* names that pg would read; the deploy uses only its explicit URLs.
+  for (const key of Object.keys(process.env))
+    if (key.startsWith("PG")) delete process.env[key];
   const stop = new AbortController();
   const handleSignal = () => {
     if (stop.signal.aborted) process.exit(1);

@@ -43,7 +43,7 @@ export default async function AdminEvalsPage() {
   const caseCount = (suite: string) =>
     cases.filter((evalCase) => evalCase.suite === suite).length;
   return (
-    <div className="flex w-full flex-col gap-4 px-4 py-2">
+    <div className="flex w-full flex-col gap-4 py-2">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">

@@ -942,7 +942,7 @@ export async function move(
         clones.some(({ name }) => !networkTables.has(name))
       ) {
         throw new RehearsalError(
-          "Preprod table placement differs from network-tables.json.",
+          "Preprod table placement differs from switch-day placement.",
         );
       }
       if (

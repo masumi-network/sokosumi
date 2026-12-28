@@ -182,74 +182,74 @@ export function CompetitorsWatchList({
       {shown.length === 0 ? (
         <CompetitorsEmpty>{t("emptyReadOnly")}</CompetitorsEmpty>
       ) : (
-        visibleCompetitors.map((competitor) => {
-          const facts = [
-            competitor.websiteUrl
-              ? host(competitor.websiteUrl)
-              : t("noWebsite"),
-            competitor.pricingUrl ? t("pricingPage") : null,
-            competitor.instagramHandle
-              ? `@${competitor.instagramHandle}`
-              : null,
-            competitor.facebookHandle
-              ? t("facebook", { handle: competitor.facebookHandle })
-              : null,
-          ].filter(Boolean);
-          return (
-            <CompetitorsItem
-              className="flex items-center justify-between gap-3"
-              key={competitor.id}
-            >
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">
-                  {competitor.name}
-                </p>
-                <p className="text-muted-foreground text-xs break-words">
-                  {facts.join(" · ")}
-                </p>
-              </div>
-              {readOnly ? null : (
-                <div className="flex shrink-0">
-                  <Button
-                    aria-label={t("editNamed", { name: competitor.name })}
-                    className="size-8 px-0"
-                    onClick={() => setEditing(competitor)}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    <PencilIcon aria-hidden />
-                  </Button>
-                  <Button
-                    aria-label={t("removeNamed", { name: competitor.name })}
-                    className="size-8 px-0"
-                    onClick={() => remove(competitor)}
-                    ref={(button) => {
-                      if (button)
-                        removeButtons.current.set(competitor.id, button);
-                      else removeButtons.current.delete(competitor.id);
-                    }}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    <XIcon aria-hidden />
-                  </Button>
+        <div className="flex flex-col gap-2">
+          {visibleCompetitors.map((competitor) => {
+            const facts = [
+              competitor.websiteUrl
+                ? host(competitor.websiteUrl)
+                : t("noWebsite"),
+              competitor.pricingUrl ? t("pricingPage") : null,
+              competitor.instagramHandle
+                ? `@${competitor.instagramHandle}`
+                : null,
+              competitor.facebookHandle
+                ? t("facebook", { handle: competitor.facebookHandle })
+                : null,
+            ].filter(Boolean);
+            return (
+              <CompetitorsItem
+                className="flex items-center justify-between gap-3"
+                key={competitor.id}
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">
+                    {competitor.name}
+                  </p>
+                  <p className="text-muted-foreground text-xs break-words">
+                    {facts.join(" · ")}
+                  </p>
                 </div>
-              )}
-            </CompetitorsItem>
-          );
-        })
+                {readOnly ? null : (
+                  <div className="flex shrink-0">
+                    <Button
+                      aria-label={t("editNamed", { name: competitor.name })}
+                      className="size-8 px-0"
+                      onClick={() => setEditing(competitor)}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      <PencilIcon aria-hidden />
+                    </Button>
+                    <Button
+                      aria-label={t("removeNamed", { name: competitor.name })}
+                      className="size-8 px-0"
+                      onClick={() => remove(competitor)}
+                      ref={(button) => {
+                        if (button)
+                          removeButtons.current.set(competitor.id, button);
+                        else removeButtons.current.delete(competitor.id);
+                      }}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      <XIcon aria-hidden />
+                    </Button>
+                  </div>
+                )}
+              </CompetitorsItem>
+            );
+          })}
+        </div>
       )}
       {error ? (
-        <p className="px-2 text-sm" role="alert">
+        <p className="text-sm" role="alert">
           {error}
         </p>
       ) : null}
       {readOnly ? null : shown.length >= limit ? (
-        <p className="text-muted-foreground px-2 pb-1 text-xs">
-          {t("full", { limit })}
-        </p>
+        <p className="text-muted-foreground text-xs">{t("full", { limit })}</p>
       ) : (
-        <div className="flex flex-wrap gap-2 px-1 pb-1">
+        <div className="flex flex-wrap gap-2">
           <FindCompetitors
             projectId={projectId}
             projectName={projectName}

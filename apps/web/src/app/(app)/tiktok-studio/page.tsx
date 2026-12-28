@@ -3,11 +3,13 @@ import { getTranslations } from "next-intl/server";
 
 import { PROJECTS_WORKSPACE_SHELL_CLASS } from "@/app/projects/constants";
 import { CmoProjectBanner } from "@/components/cmo-project-banner";
+import { PageHeader } from "@/components/page-header";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
 import { cn } from "@/lib/utils";
 
 import { TikTokStudio } from "./components/tiktok-studio";
 import { TikTokStudioProjectPrompt } from "./components/tiktok-studio-project-prompt";
+import { TikTokStudioSearch } from "./components/tiktok-studio-search";
 import { loadTikTokStudioPageData } from "./tiktok-studio-page-data";
 
 // Wait for the current session and project access before rendering.
@@ -44,11 +46,24 @@ export default async function TikTokStudioPage({
     <div
       className={cn(
         PROJECTS_WORKSPACE_SHELL_CLASS,
-        "flex min-h-0 min-w-0 flex-1 flex-col gap-2",
+        "flex min-h-0 min-w-0 flex-1 flex-col",
       )}
     >
       <RefreshPrefetchedPage />
-      {project?.cmo ? <CmoProjectBanner projectId={project.id} /> : null}
+      {project?.cmo ? (
+        <div className="mb-4">
+          <CmoProjectBanner projectId={project.id} />
+        </div>
+      ) : null}
+      {/* The project list below has its own header, with its search. */}
+      {project ? (
+        <PageHeader
+          title={t("title")}
+          search={
+            <TikTokStudioSearch projectId={project.id} initialVideos={videos} />
+          }
+        />
+      ) : null}
       {project ? (
         <TikTokStudio
           catalog={talkingVideo}
@@ -63,7 +78,7 @@ export default async function TikTokStudioPage({
       ) : (
         <TikTokStudioProjectPrompt
           body={projectId ? t("pickUnavailable") : t("pickBody")}
-          title={t("pickTitle")}
+          pageTitle={t("title")}
         />
       )}
     </div>

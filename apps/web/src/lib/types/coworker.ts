@@ -35,7 +35,15 @@ export interface CoworkerOption {
   caption?: string;
   /** Marketplace coworkers only: whether it works in chat, Tasks, or both. */
   capabilities?: Coworker["capabilities"];
-  vendor: Pick<Vendor, "id" | "name" | "slug" | "logos">;
+  vendor: Pick<Vendor, "id" | "name" | "slug" | "logos"> & {
+    trustTier?: Vendor["trustTier"];
+  };
+  /** One-way revocable grandfathering flag for pre-existing whitelisted coworkers. */
+  legacyUnrestricted?: boolean;
+  /** Workspace-scoped coworker grant summary returned by GET /v1/coworkers. */
+  workspaceGrant?: Coworker["workspaceGrant"];
+  /** Smart +25% suggested Task credit cap computed by Core for this workspace. */
+  suggestedTaskMaxCredits?: number;
   /** Sort/recommend weight — higher surfaces first. From `Coworker.priority`. */
   priority?: number;
   profile?: CoworkerProfile;

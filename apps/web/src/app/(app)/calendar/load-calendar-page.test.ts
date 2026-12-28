@@ -1,4 +1,3 @@
-import { ok, type Result } from "neverthrow";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { listTaskAssigneeOptions } from "@/app/tasks/utils/task-assignee-options";
 
@@ -11,10 +10,7 @@ const getProjectByIdMock = vi.fn();
 const getProjectCalendarMock = vi.fn();
 const getProjectFilterOptionsMock = vi.fn();
 const getSessionMock = vi.fn();
-const getSessionResultMock = vi.fn(
-  async (): Promise<Result<unknown, { reason: string }>> =>
-    ok(await getSessionMock()),
-);
+const captureExceptionMock = vi.fn();
 const connectionMock = vi.fn(async () => undefined);
 const isNewsletterEnabledMock = vi.fn();
 const getTimeZoneMock = vi.fn();
@@ -32,11 +28,9 @@ vi.mock("next/navigation", async (importOriginal) => ({
   },
 }));
 vi.mock("next/server", () => ({ connection: () => connectionMock() }));
-vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 vi.mock("next-intl/server", () => ({ getTimeZone: () => getTimeZoneMock() }));
 vi.mock("@/lib/auth/auth.server", () => ({
   getSession: () => getSessionMock(),
-  getSessionResult: () => getSessionResultMock(),
 }));
 vi.mock("@/lib/services/task.service", () => ({
   taskService: {
@@ -44,6 +38,9 @@ vi.mock("@/lib/services/task.service", () => ({
     getWorkspaceCalendarSources: (query?: unknown) =>
       getWorkspaceCalendarSourcesMock(query),
   },
+}));
+vi.mock("@sentry/nextjs", () => ({
+  captureException: (...args: unknown[]) => captureExceptionMock(...args),
 }));
 vi.mock("@/lib/clients/core.client", () => ({
   coreClient: {
@@ -218,6 +215,40 @@ describe("loadWorkspaceCalendarPage", () => {
     ]);
   });
 
+  it("reports a failed connections read and still shows the calendar", async () => {
+    const error = new CoreApiRequestError("jane@example.com", {
+      status: 500,
+      kind: "kind@example.com",
+      requestId: "request@example.com",
+      details: "details@example.com",
+    });
+    getWorkspaceCalendarConnectionsMock.mockRejectedValue(error);
+
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week" }),
+    });
+
+    expect(page.connections).toEqual([]);
+    expect(captureExceptionMock).toHaveBeenCalledOnce();
+    const [reported, context] = captureExceptionMock.mock.calls[0] ?? [];
+    expect(reported).toEqual(new Error("Calendar connections read failed"));
+    expect(reported.cause).toBeUndefined();
+    expect(context).toEqual({ extra: { status: 500 } });
+  });
+
+  it("does not report a viewer Core refuses the connections read", async () => {
+    getWorkspaceCalendarConnectionsMock.mockRejectedValue(
+      new CoreApiRequestError("Workspace is missing", { status: 403 }),
+    );
+
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week" }),
+    });
+
+    expect(page.connections).toEqual([]);
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+
   it("reads the entries beside the sources and the team, not after them", async () => {
     let releaseSources: () => void = () => undefined;
     const sources = await getWorkspaceCalendarSourcesMock();
@@ -240,7 +271,7 @@ describe("loadWorkspaceCalendarPage", () => {
     expect((await page).items).toHaveLength(1);
   });
 
-  it("passes on a failed Core range read after retrying outside the private cache", async () => {
+  it("passes on a failed Core range read without a second read", async () => {
     getWorkspaceCalendarMock.mockRejectedValue(
       new CoreApiRequestError("Key: to - to must be after from", {
         status: 422,
@@ -251,8 +282,7 @@ describe("loadWorkspaceCalendarPage", () => {
         searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
       }),
     ).rejects.toThrow("to must be after from");
-    expect(connectionMock).toHaveBeenCalledOnce();
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(2);
+    expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(1);
   });
 
   it("opens a month with one entries request and reuses its people and today's leave in the Task picker", async () => {
@@ -392,6 +422,59 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(embed.freeTimeRange).toBeNull();
   });
 
+  it("names the connected calendars the read is missing and gives Find a time nothing", async () => {
+    const calendar = {
+      connectionId: "connection-1",
+      provider: "googlecalendar",
+      person: { id: "user-2", name: "Ada", image: null },
+    };
+    for (const connectedCalendars of [
+      { loading: [calendar], unreadable: [] },
+      { loading: [], unreadable: [calendar] },
+    ]) {
+      getWorkspaceCalendarMock.mockResolvedValueOnce({
+        items: [],
+        pagination: { nextCursor: null, connectedCalendars },
+      });
+      const page = await loadWorkspaceCalendarPage({
+        searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
+      });
+      expect(page.missingCalendars).toEqual(connectedCalendars);
+      expect(page.freeTimeRange).toBeNull();
+    }
+  });
+
+  it("counts a calendar a later page is missing, even when the first page had it", async () => {
+    const calendar = {
+      connectionId: "connection-1",
+      provider: "googlecalendar",
+      person: { id: "user-2", name: "Ada", image: null },
+    };
+    getWorkspaceCalendarMock
+      .mockResolvedValueOnce({
+        items: [],
+        pagination: {
+          nextCursor: "c2",
+          connectedCalendars: { loading: [], unreadable: [] },
+        },
+      })
+      .mockResolvedValueOnce({
+        items: [],
+        pagination: {
+          nextCursor: null,
+          connectedCalendars: { loading: [calendar], unreadable: [] },
+        },
+      });
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
+    });
+    expect(page.missingCalendars).toEqual({
+      loading: [calendar],
+      unreadable: [],
+    });
+    expect(page.freeTimeRange).toBeNull();
+  });
+
   it("lets an embed's layers and default view win, and skips the connections read", async () => {
     await loadWorkspaceCalendarPage({
       searchParams: Promise.resolve({ types: "tasks" }),
@@ -429,6 +512,39 @@ describe("loadWorkspaceCalendarPage", () => {
       searchParams: Promise.resolve({ viewAs: "user-2" }),
     });
     expect(getWorkspaceCalendarMock.mock.calls[1]?.[0].viewAs).toBeUndefined();
+  });
+
+  it("keeps one key when a phone's default view becomes Agenda, so an open form survives", async () => {
+    const key = async (view?: string) =>
+      (
+        await loadWorkspaceCalendarPage({
+          searchParams: Promise.resolve({ view }),
+        })
+      ).calendarKey;
+    expect(await key("agenda")).toBe(await key(undefined));
+    expect(await key("week")).not.toBe(await key(undefined));
+  });
+
+  it("keeps one key for days of the same range and changes it for another range", async () => {
+    const key = async (view: string, date: string) =>
+      (
+        await loadWorkspaceCalendarPage({
+          searchParams: Promise.resolve({ view, date }),
+        })
+      ).calendarKey;
+    // Dec 21 to 27 is one week; picking inside it then refreshing must not remount.
+    expect(await key("week", "2026-12-21")).toBe(
+      await key("week", "2026-12-24"),
+    );
+    expect(await key("week", "2026-12-21")).not.toBe(
+      await key("week", "2026-12-28"),
+    );
+    expect(await key("month", "2026-12-02")).toBe(
+      await key("month", "2026-12-24"),
+    );
+    expect(await key("day", "2026-12-21")).not.toBe(
+      await key("day", "2026-12-22"),
+    );
   });
 
   it("renders a URL without a zone in the zone the browser reported", async () => {

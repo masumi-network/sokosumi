@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTranslator } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  isTaskArchived,
+  getArchivedTaskIds,
   markTaskArchived,
 } from "@/app/tasks/utils/archived-task-ids";
 import de from "../../../../../messages/de.json";
@@ -91,7 +91,7 @@ describe("ArchivedTasksList", () => {
 
     await waitFor(() => expect(screen.queryByText("Plan launch")).toBeNull());
     expect(restoreMock).toHaveBeenCalledWith("t1");
-    expect(isTaskArchived("t1")).toBe(false);
+    expect(getArchivedTaskIds().has("t1")).toBe(false);
     expect(screen.getByText("Write recap")).toBeTruthy();
     expect(refreshMock).toHaveBeenCalled();
 
@@ -122,12 +122,20 @@ describe("ArchivedTasksList", () => {
 
   it("explains the empty list", () => {
     render(<ArchivedTasksList tasks={[]} total={0} />);
-    expect(screen.getByText("empty")).toBeTruthy();
+    expect(screen.getByText("emptyTitle")).toBeTruthy();
   });
 
   it("names the search that matched nothing", () => {
+    localeRef.current = "en";
     render(<ArchivedTasksList tasks={[]} total={0} query="recap" />);
-    expect(screen.getByText("noMatches")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "No matches" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("No archived tasks match “recap”.", {
+        selector: "h2 + p",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("tells same-named rows apart and opens one read-only", () => {

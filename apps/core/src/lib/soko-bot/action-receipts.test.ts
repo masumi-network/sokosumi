@@ -2,10 +2,9 @@ import { ACTION_LABELS } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
 import {
   ACTION_CAPABILITIES,
-  actionInputHash,
   EXTERNAL_EFFECT_CAPABILITIES,
-  externalActionReceipt,
-} from "./action-receipts";
+} from "@/lib/soko-bot/tool-effects";
+import { actionInputHash, externalActionReceipt } from "./action-receipts";
 
 describe("Task Schedule actions", () => {
   it("count as actions with a label, so the reply can claim them", () => {
@@ -246,15 +245,18 @@ describe("image receipts", () => {
     ).toMatchObject({ disposition: "UNKNOWN" });
   });
 
-  it("treats a talking video job like a video job", () => {
-    expect(
-      externalActionReceipt("generate_talking_video", {
-        jobId: "job-t",
-        status: "QUEUED",
-      }),
-    ).toMatchObject({ targetId: "job-t", disposition: "APPLIED" });
-    expect(
-      externalActionReceipt("generate_talking_video", { status: "FAILED" }),
-    ).toMatchObject({ disposition: "REJECTED" });
-  });
+  it.each(["generate_talking_video", "generate_edited_video"])(
+    "treats %s like a video job",
+    (tool) => {
+      expect(
+        externalActionReceipt(tool, {
+          jobId: "job-t",
+          status: "QUEUED",
+        }),
+      ).toMatchObject({ targetId: "job-t", disposition: "APPLIED" });
+      expect(externalActionReceipt(tool, { status: "FAILED" })).toMatchObject({
+        disposition: "REJECTED",
+      });
+    },
+  );
 });

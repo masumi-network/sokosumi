@@ -1,5 +1,6 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { createCoworkerHttpClient } from "../../api/http-client.js";
+import { asRecord } from "../../api/models/parse-helpers.js";
 import { verifyPersonalWorkspace } from "../../api/services/personal-workspace-service.js";
 import {
   createTaskX402Job,
@@ -23,12 +24,15 @@ import {
 } from "../../coworker/runtime-task.js";
 import { redactErrorMessage, redactSensitive } from "../../error-redaction.js";
 import {
+  type ChatRuntimeDependencies,
+  runChatRuntimeCommand,
+} from "./chat-runtime.js";
+import {
   type CommandOptions,
   type CommandOutput,
   optionString,
   parsePositiveInteger,
   readJsonObject,
-  record,
   writeJson,
 } from "./command-helpers.js";
 import {
@@ -37,7 +41,7 @@ import {
   X402_HIRE_OPTIONS,
 } from "./x402-hire.js";
 
-export interface RuntimeDependencies {
+export interface RuntimeDependencies extends ChatRuntimeDependencies {
   fetchImpl?: typeof fetch;
   execute?: typeof executeHermesTask;
   preflight?: typeof preflightHermesRuntime;
@@ -171,6 +175,46 @@ export async function runRuntimeCommand({
   dependencies?: RuntimeDependencies;
 }): Promise<void> {
   const [, command, taskId, ...rest] = positionals;
+  if (command === "serve" || (command === "key-import" && options.chat)) {
+    if (taskId !== undefined || rest.length)
+      throw new Error(`runtime ${command} takes no Task ID`);
+    const coworkerId = requiredOption(options, "coworker-id");
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    process.once("SIGINT", abort);
+    process.once("SIGTERM", abort);
+    try {
+      await runChatRuntimeCommand({
+        command,
+        options,
+        stdout,
+        coworkerId,
+        dependencies,
+        signal: controller.signal,
+        readKey: async () => {
+          if (!readStdin && process.stdin.isTTY)
+            throw new Error(
+              "Pipe a Coworker key into stdin; do not put secrets in command arguments",
+            );
+          return parseRuntimeKeyInput(
+            await (readStdin
+              ? readStdin()
+              : readRuntimeStdin(
+                  AbortSignal.any([
+                    controller.signal,
+                    AbortSignal.timeout(30_000),
+                  ]),
+                )),
+            coworkerId,
+          );
+        },
+      });
+    } finally {
+      process.off("SIGINT", abort);
+      process.off("SIGTERM", abort);
+    }
+    return;
+  }
   const taskless = NO_TASK_COMMANDS.includes(command);
   if (
     !(taskless || TASK_COMMANDS.includes(command)) ||
@@ -362,13 +406,13 @@ export async function runRuntimeCommand({
       return;
     }
     if (command === "receipt") {
-      const response = record(
+      const response = asRecord(
         await client.get(
           `/v1/tasks/${encodeURIComponent(taskId)}/receipt`,
           signal,
         ),
       );
-      const receipt = record(response.data);
+      const receipt = asRecord(response.data);
       const safe = redactSensitive(receipt, [apiKey]);
       if (options.json) {
         writeJson(stdout, safe);
@@ -382,8 +426,8 @@ export async function runRuntimeCommand({
       return;
     }
     if (command === "key-import") {
-      const response = record(await client.get("/v1/coworkers/me", signal));
-      const coworker = record(response.data);
+      const response = asRecord(await client.get("/v1/coworkers/me", signal));
+      const coworker = asRecord(response.data);
       if (
         coworker.id !== coworkerId ||
         coworker.archivedAt !== null ||

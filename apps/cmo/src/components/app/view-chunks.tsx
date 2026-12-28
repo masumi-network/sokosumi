@@ -30,6 +30,10 @@ const newsletter = lazyChunk(
   ),
   () => import("./newsletter-page").then((module) => module.NewsletterPage),
 );
+const ads = lazyChunk(
+  dynamic(() => import("./ads-page").then((module) => module.AdsPage)),
+  () => import("./ads-page").then((module) => module.AdsPage),
+);
 const pictures = lazyChunk(
   dynamic(() =>
     import("./pictures-page").then((module) => module.PicturesPage),
@@ -60,18 +64,23 @@ const brain = lazyChunk(
   () => import("./pages").then((module) => module.BrandBrainPage),
 );
 const channels = lazyChunk(
-  dynamic(() => import("./pages").then((module) => module.ChannelsPage)),
-  () => import("./pages").then((module) => module.ChannelsPage),
+  dynamic(() =>
+    import("./channels-page").then((module) => module.ChannelsPage),
+  ),
+  () => import("./channels-page").then((module) => module.ChannelsPage),
 );
 const settings = lazyChunk(
-  dynamic(() => import("./pages").then((module) => module.SettingsPage)),
-  () => import("./pages").then((module) => module.SettingsPage),
+  dynamic(() =>
+    import("./settings-page").then((module) => module.SettingsPage),
+  ),
+  () => import("./settings-page").then((module) => module.SettingsPage),
 );
 
 export const CalendarPage = calendar.Component;
 export const StrategyPage = strategy.Component;
 export const SeoPage = seo.Component;
 export const NewsletterPage = newsletter.Component;
+export const AdsPage = ads.Component;
 export const PicturesPage = pictures.Component;
 export const CompetitorsPage = competitors.Component;
 export const TrendsPage = trends.Component;
@@ -97,6 +106,8 @@ export const VIEW_CHUNKS = {
   newsletter: [newsletter],
   results: [results, resultsLead],
   pictures: [pictures],
+  ads: [ads],
+  budget: [ads],
   competitors: [competitors],
   trends: [trends],
   brain: [brain],
@@ -143,6 +154,7 @@ const IDLE_ORDER: readonly View[] = [
   "competitors",
   "trends",
   "pictures",
+  "ads",
 ];
 
 /** Warms every page once the app is idle, one at a time, so they don't crowd the network. */

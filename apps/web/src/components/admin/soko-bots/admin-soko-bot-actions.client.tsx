@@ -4,7 +4,7 @@ import type { SokoBotStatus } from "@sokosumi/core-client";
 import { MoreHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Fragment, useId, useState, useTransition } from "react";
+import { Fragment, useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -66,6 +66,7 @@ export function AdminSokoBotActions({
   const [operationId, setOperationId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [isPending, startTransition] = useTransition();
+  const busyRef = useRef(false);
 
   const availability: Record<AdminSokoBotActionKind, boolean> = {
     PAUSE: status !== "PAUSED" && adminPausedAt === null,
@@ -86,33 +87,41 @@ export function AdminSokoBotActions({
   }
 
   function close() {
-    if (isPending) return;
+    if (isPending || busyRef.current) return;
     setSelected(null);
     setOperationId(null);
     setReason("");
   }
 
   function confirm() {
-    if (!selected) return;
+    if (!selected || busyRef.current || isPending) return;
+    const action = selected;
+    busyRef.current = true;
     startTransition(async () => {
-      const result = await performAdminSokoBotAction({
-        input: {
-          sokoBotId,
-          action: selected,
-          reason: reason.trim(),
-          operationId: operationId ?? newOperationId(),
-        },
-      });
-      if (!result.ok) {
-        // Keep operationId so a retry is idempotent on Core.
-        toast.error(result.error.message ?? t("error"));
-        return;
+      try {
+        const result = await performAdminSokoBotAction({
+          input: {
+            sokoBotId,
+            action,
+            reason: reason.trim(),
+            operationId: operationId ?? newOperationId(),
+          },
+        });
+        if (!result.ok) {
+          // Keep operationId so a retry is idempotent on Core.
+          toast.error(result.error.message ?? t("error"));
+          return;
+        }
+        toast.success(t("done", { action: t(`labels.${action}`) }));
+        setSelected(null);
+        setOperationId(null);
+        setReason("");
+        router.refresh();
+      } catch {
+        toast.error(t("error"));
+      } finally {
+        busyRef.current = false;
       }
-      toast.success(t("done", { action: t(`labels.${selected}`) }));
-      setSelected(null);
-      setOperationId(null);
-      setReason("");
-      router.refresh();
     });
   }
 
@@ -132,9 +141,10 @@ export function AdminSokoBotActions({
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
-              size="sm"
+              size="icon"
               variant="outline"
               aria-label={t("more")}
+              className="size-10 md:size-8"
               disabled={isPending}
             >
               <MoreHorizontal aria-hidden className="size-4" />
@@ -161,7 +171,7 @@ export function AdminSokoBotActions({
         open={selected !== null}
         onOpenChange={(open) => !open && close()}
       >
-        <DialogContent>
+        <DialogContent showCloseButton={!isPending}>
           <DialogHeader>
             <DialogTitle>{selected ? t(`labels.${selected}`) : ""}</DialogTitle>
             <DialogDescription>
@@ -174,6 +184,7 @@ export function AdminSokoBotActions({
               id={reasonId}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
+              disabled={isPending}
               rows={3}
               maxLength={500}
               placeholder={t("reasonPlaceholder")}

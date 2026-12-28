@@ -9,9 +9,10 @@ import { APP_VIEWPORT_BASE } from "@/lib/app-viewport";
 import { EDITABLE_TEXT_SIZE_CLASSNAME } from "@/lib/utils/editable-text-size";
 
 /**
- * iOS Safari auto-zooms focused controls when computed font-size < 16px unless
- * page scale is locked. Product choice: viewport maximumScale 1 (no pinch),
- * pure rem editables `text-base md:text-sm` (no 16px font floor).
+ * iOS Safari auto-zooms focused controls when computed font-size < 16px.
+ * Prevent focus zoom via 16px mobile editable typography (`text-base md:text-sm`)
+ * instead of locking pinch-to-zoom (`maximumScale: 1` / `userScalable: false`),
+ * which violates WCAG 1.4.4 Resize Text.
  */
 
 const SRC_ROOT = path.resolve(
@@ -25,13 +26,15 @@ const VIEWPORT_LAYOUTS = [
 ] as const;
 
 describe("iOS focus-zoom guard", () => {
-  it("APP_VIEWPORT_BASE locks maximumScale at 1", () => {
-    expect(APP_VIEWPORT_BASE.maximumScale).toBe(1);
+  it("APP_VIEWPORT_BASE allows pinch-to-zoom (no maximumScale or userScalable lock)", () => {
+    expect("maximumScale" in APP_VIEWPORT_BASE).toBe(false);
+    expect("userScalable" in APP_VIEWPORT_BASE).toBe(false);
     const source = readFileSync(
       path.join(SRC_ROOT, "lib/app-viewport.ts"),
       "utf8",
     );
-    expect(source).toMatch(/maximumScale:\s*1\b/);
+    expect(source).not.toMatch(/maximumScale\s*:/);
+    expect(source).not.toMatch(/userScalable\s*:\s*false/);
   });
 
   it.each(VIEWPORT_LAYOUTS)(

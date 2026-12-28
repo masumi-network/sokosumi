@@ -301,8 +301,8 @@ export async function insertCreditGrant(
     ),
     granted AS (
       INSERT INTO ${netTable("mainnet", "Transaction")}
-        (id, "createdAt", "updatedAt", amount, "userId", "organizationId")
-      SELECT "sourceTransactionId", "createdAt", "createdAt", amount, ${transactionUserId}, "organizationId"
+        (id, "createdAt", "updatedAt", amount, "userId", "organizationId", "coworkerId", "workspaceId", "taskId")
+      SELECT "sourceTransactionId", "createdAt", "createdAt", amount, ${transactionUserId}, "organizationId", NULL, NULL, NULL
       FROM bucket
       RETURNING id
     )

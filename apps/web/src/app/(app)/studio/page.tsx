@@ -25,9 +25,9 @@ interface StudioPageProps {
 /**
  * The product name, for the tab and anything that quotes the document title.
  *
- * The page carries no visible headline, so this and the shell's `sr-only` `h1`
- * are the only two places it says what it is. They deliberately read the same
- * key, so the tab and the heading outline can never disagree.
+ * This and the page header's `h1` are the only two places it says what it is.
+ * They deliberately read the same key, so the tab and the heading outline can
+ * never disagree.
  */
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("App.Studio");
@@ -102,7 +102,7 @@ export default async function StudioPage({ searchParams }: StudioPageProps) {
     </>
   );
   return (
-    <StudioPageShell title={t("title")}>
+    <StudioPageShell>
       <RefreshPrefetchedPage />
       {project?.cmo ? (
         <CmoProjectBanner className="mb-4" projectId={project.id} />

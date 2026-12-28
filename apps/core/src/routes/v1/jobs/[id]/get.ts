@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import {
   JobType,
   jobInclude,
@@ -24,13 +24,7 @@ import {
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { jobSchema } from "@/schemas/job.schema.js";
 import { serializeJobDetails } from "@/types/job";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmi4gmksz000104l8wps8p7fp",
-  }),
-});
+import { jobParamsSchema } from "../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -39,7 +33,7 @@ const route = withCoworkerContextHeaderParameters(
     description: "Get job details by ID",
     tags: ["Jobs"],
     request: {
-      params,
+      params: jobParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(jobSchema, "Retrieve job by ID", {

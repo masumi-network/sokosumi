@@ -95,6 +95,39 @@ function FileChipVideoFrame({
   );
 }
 
+/**
+ * Extracts element-agnostic attributes (`id`, `style`, `role`, `aria-*`, `data-*`)
+ * so callers' metadata reaches image/document buttons and media containers too.
+ */
+function pickSharedRootProps(
+  anchorProps: Omit<
+    FileChipProps,
+    | "url"
+    | "fileName"
+    | "mediaType"
+    | "size"
+    | "className"
+    | "sizeClass"
+    | "iconPx"
+    | "variant"
+    | "title"
+  >,
+): Record<string, unknown> {
+  const shared: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(anchorProps)) {
+    if (
+      key === "id" ||
+      key === "style" ||
+      key === "role" ||
+      key.startsWith("aria-") ||
+      key.startsWith("data-")
+    ) {
+      shared[key] = value;
+    }
+  }
+  return shared;
+}
+
 export function FileChip(props: FileChipProps) {
   const {
     url,
@@ -195,10 +228,13 @@ export function FileChip(props: FileChipProps) {
     </>
   );
 
+  const sharedRootProps = pickSharedRootProps(anchorProps);
+
   if (isImage) {
     return (
       <>
         <button
+          {...sharedRootProps}
           type="button"
           title={title}
           className={chipClassName}
@@ -219,6 +255,7 @@ export function FileChip(props: FileChipProps) {
     return (
       <>
         <button
+          {...sharedRootProps}
           type="button"
           title={title}
           className={chipClassName}
@@ -257,6 +294,8 @@ export function FileChip(props: FileChipProps) {
     const mediaSrc = stripForcedDownloadParam(url);
     return (
       <div
+        data-testid={isVideo ? "file-chip-video" : "file-chip-audio"}
+        {...sharedRootProps}
         className={cn(
           // Video: w-fit so the card hugs the frame (chat-bubble style).
           // Audio: w-full for usable native controls. Both cap at max-w-sm.
@@ -266,7 +305,6 @@ export function FileChip(props: FileChipProps) {
           className,
         )}
         title={title}
-        data-testid={isVideo ? "file-chip-video" : "file-chip-audio"}
       >
         {/*
           w-0 min-w-full: size header to the video frame, not the full filename

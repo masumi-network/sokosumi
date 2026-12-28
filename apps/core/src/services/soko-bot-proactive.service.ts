@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   dueFollowUps,
   getSokoBotVersion,
@@ -13,7 +14,6 @@ import {
 import { buildChatMessagePreview } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
 import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { databaseNow } from "@/lib/db/database-now";
 import {
@@ -49,6 +49,7 @@ import {
   INVOLVING_DELEGATION,
 } from "@/lib/soko-bot/task-involvement";
 import { listChatOpenLoops } from "@/services/chat-signal-views.service";
+import { connectedCalendarEvents } from "@/services/connected-calendar-events";
 import { calendarPeopleBlock } from "@/services/contacts-context.service";
 import { raiseBlock } from "@/services/fundraising-brief.service";
 import {
@@ -61,7 +62,6 @@ import {
 } from "@/services/soko-bot-brief-meeting-prep.service";
 import {
   activeIntegrationsForBot,
-  fetchCalendarEvents,
   fetchInboxMessages,
   withOwnerReplies,
 } from "@/services/soko-bot-integrations.service";
@@ -673,16 +673,14 @@ export async function buildSystemBeatMessage(input: {
       )),
     );
     const events: SokoBotCalendarEvent[] = [];
-    for (const integration of await activeIntegrationsForBot(
-      bot.id,
-      "calendar",
-    )) {
+    for (const read of await connectedCalendarEvents.readForBot(bot.id, {
+      from: new Date(now.getTime() - HOUR_MS),
+      to: new Date(now.getTime() + 36 * HOUR_MS),
+    })) {
       events.push(
-        ...(await fetchCalendarEvents(integration, {
-          from: new Date(now.getTime() - HOUR_MS),
-          to: new Date(now.getTime() + 36 * HOUR_MS),
-          limit: 15,
-        }).catch(rhythmInputFailed([], bot.id, "calendar"))),
+        ...("error" in read
+          ? rhythmInputFailed([], bot.id, "calendar")(read.error)
+          : read.events.slice(0, 15)),
       );
     }
     if (events.length > 0) {

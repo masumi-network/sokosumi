@@ -1,5 +1,6 @@
 import {
   type BrandBrain,
+  type CmoBrandFinding,
   isSokoBotCapability,
   type MarketingStrategyPlan,
   type SokoBotVersion,
@@ -22,7 +23,7 @@ vi.mock("@/lib/db/prisma", () => ({
   default: { sokoBotSchedule: { findUnique: scheduleFind } },
 }));
 vi.mock("@/services/cmo-billing.service", () => ({
-  cmoPlanLevel: vi.fn(async () => "growth"),
+  cmoPlanLevel: vi.fn(async () => "all_in"),
 }));
 const emitted = vi.hoisted(() => [] as Record<string, unknown>[]);
 vi.mock("@/lib/evlog", () => ({
@@ -38,6 +39,7 @@ import {
   type CmoContextPicker,
   cmoNamedDays,
   cmoShortFormsFor,
+  cmoToolsForThisTurn,
   cmoTurnKind,
   organizeCmoContext,
   organizerJevTimeoutMs,
@@ -53,10 +55,12 @@ function bytes(value: unknown): number {
 
 /** A Brand Brain the size of NMKR's: every section with long findings. */
 function bigBrain(): BrandBrain {
-  const finding = (index: number) => ({
-    text: `Finding ${index}: ${"the business sells minting and token tooling to creators and studios. ".repeat(3)}`,
+  const finding = (index: number): CmoBrandFinding => ({
+    point: `Finding ${index}: ${"the business sells minting and token tooling to creators and studios. ".repeat(3)}`,
     implication: `So what ${index}: lead with the outcome creators get, in their words.`,
-    source: "https://example.com/about",
+    sourceUrl: "https://example.com/about",
+    evidence: "fact",
+    confidence: "medium",
   });
   const sections = [
     "company",
@@ -417,6 +421,70 @@ describe("organizeCmoContext", () => {
       ["calendar:2026-12-01..2026-12-07", "fallback"],
       ["report:report-0", "fallback"],
     ]);
+  });
+
+  it("keeps the search choice and checked result in strategy and weekly review even for a full calendar", async () => {
+    const { distillCmoStrategyDossier } = await import(
+      "./soko-bot-runtime/cmo-strategy-memo"
+    );
+    const data = sources({
+      versionId: "cmo-v42",
+      searchDecisions: {
+        observedAt: NOW.toISOString(),
+        alternative: undefined,
+        revisit: undefined,
+        decisions: Array.from({ length: 3 }, (_, i) => ({
+          kind: "content" as const,
+          pageUrl: "https://nmkr.io/pricing",
+          query: "minting costs",
+          action: "Explain the cost " + i,
+          why: "w".repeat(180),
+          fact: "f".repeat(140),
+          alternative: "a".repeat(120),
+          nextCheck: "n".repeat(120),
+        })),
+        outcomes: [
+          {
+            title: "Pricing clarification",
+            article: undefined,
+            search: undefined,
+            pageUrl: "https://nmkr.io/pricing",
+            doneAt: NOW.toISOString(),
+            verifiedAt: NOW.toISOString(),
+            verdict: undefined,
+            readyOn: "2026-12-30",
+          },
+        ],
+      },
+    });
+    const strategy = await organizeCmoContext({
+      sources: data,
+      turn: {
+        source: "EVENT",
+        clientTurnId: "cmo:strategy:bot:1",
+        message: "Plan next month",
+      },
+      now: NOW,
+    });
+    const dossier = distillCmoStrategyDossier(strategy);
+    expect(dossier).toContain("minting costs");
+    expect(dossier).toContain("2026-12-30");
+    expect(strategy.core).not.toHaveProperty("searchDecisions");
+    const weekly = await organizeCmoContext({
+      sources: data,
+      turn: {
+        source: "SCHEDULE",
+        clientTurnId: "schedule:x:y",
+        message: "Review the week",
+      },
+      scheduleKey: "cmo-weekly-review",
+      now: NOW,
+      picker: async () => new Map(),
+    });
+    expect(weekly.core).toHaveProperty(
+      "searchDecisions.outcomes.0.readyOn",
+      "2026-12-30",
+    );
   });
 
   it("keeps the whole fitted context for a strategy turn", async () => {
@@ -997,5 +1065,148 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     } finally {
       versionOverride.current = null;
     }
+  });
+
+  it("includes crawled sitePages in brand refresh context picks", async () => {
+    scheduleFind.mockResolvedValueOnce({ systemKey: "cmo-brand-refresh" });
+    const context = await organizeCmoContext({
+      sources: sources({
+        sitePages: {
+          pages: [
+            {
+              url: "https://example.com/pricing",
+              title: "Pricing",
+              summary: "Starter and Pro tiers with transparent API pricing.",
+              facts: ["Starter is $49/month"],
+            },
+          ],
+          summary: "Starter and Pro tiers with transparent API pricing.",
+        } as never,
+      }),
+      turn: {
+        source: "SCHEDULE",
+        clientTurnId:
+          "schedule:0195a7a0-0000-7000-8000-000000000002:2026-12-01T09:00:00.000Z",
+        message: "Refresh the Brand Brain.",
+      },
+      now: NOW,
+    });
+    const log = logOf(context);
+    expect(log.kind).toBe("brand");
+    expect(log.picked.map((pick) => pick.id)).toContain("sitePages");
+  });
+});
+
+it.each([false, true])(
+  "uses the approved calendar in Chat even when a newer strategy is pending (X active %s)",
+  async (active) => {
+    const approved = bigPlan(8);
+    approved.calendar = approved.calendar.map((entry, i) => ({
+      ...entry,
+      channel: i < 2 ? "x" : i === 2 ? "linkedin" : "instagram",
+      status:
+        i < 2
+          ? active
+            ? "scheduled"
+            : "draft"
+          : active && i === 2
+            ? "draft"
+            : "idea",
+      draft: i < 2 || (active && i === 2) ? "Post" : undefined,
+    }));
+    const context = await organizeCmoContext({
+      sources: sources({
+        strategy: bigPlan(4),
+        strategyVersion: null,
+        channels: sources().channels.map((c) => ({
+          ...c,
+          provider: c.provider === "x" ? "X" : c.provider,
+          status: c.provider === "x" && active ? "ACTIVE" : "DISCONNECTED",
+        })),
+        publishingCalendar: {
+          strategy: approved,
+          posts: approved.calendar.map((entry) => ({
+            entry,
+            entryId: entry.id,
+            revision: 1,
+            media: [],
+          })),
+          timeZone: "UTC",
+        },
+      }),
+      turn: chat("What will go live on its own?"),
+      now: NOW,
+      picker: async () => new Map(),
+    });
+    expect(context.core).toMatchObject({
+      publishing: {
+        scheduled: active ? 2 : 0,
+        scheduledChannels: active ? ["x"] : [],
+        written: active ? 1 : 2,
+        paused: active ? 5 : 6,
+        waitingChannels: [active ? "linkedin" : "x"],
+      },
+    });
+  },
+);
+
+it.each([
+  { subscriptionActive: false, level: "all_in" },
+  { subscriptionActive: true, level: "steady" },
+  { subscriptionActive: true, level: "all_in" },
+] as const)(
+  "only reports a subscribed calendar written at the current level ($subscriptionActive, $level)",
+  async ({ subscriptionActive, level }) => {
+    const strategy = bigPlan(2);
+    strategy.monthWriter = { state: "written", level, attempts: 1 };
+    const context = await organizeCmoContext({
+      sources: sources({
+        subscriptionActive,
+        publishingCalendar: {
+          strategy,
+          posts: strategy.calendar.map((entry) => ({
+            entry,
+            entryId: entry.id,
+            revision: 1,
+            media: [],
+          })),
+          timeZone: "UTC",
+        },
+      }),
+      turn: chat("Which posts are scheduled?"),
+      now: NOW,
+      picker: async () => new Map(),
+    });
+    if (subscriptionActive && level === "all_in") {
+      expect(context.core).toHaveProperty("publishing");
+    } else {
+      expect(context.core).not.toHaveProperty("publishing");
+    }
+  },
+);
+
+describe("cmoToolsForThisTurn", () => {
+  it("names only the highlighted tools the turn was granted", () => {
+    expect(
+      cmoToolsForThisTurn(
+        ["read_calendar", "read_report", "report_update"],
+        ["read_report", "post_chat"],
+      ),
+    ).toEqual(["read_report"]);
+  });
+
+  it("names the turn's own tools when it has none of the kind's (a recovery email)", () => {
+    expect(
+      cmoToolsForThisTurn(
+        ["read_calendar", "read_report", "report_update"],
+        ["write_owner_email"],
+      ),
+    ).toEqual(["write_owner_email"]);
+  });
+
+  it("names the kind's tools when the grant is not known", () => {
+    expect(cmoToolsForThisTurn(["read_calendar"], undefined)).toEqual([
+      "read_calendar",
+    ]);
   });
 });

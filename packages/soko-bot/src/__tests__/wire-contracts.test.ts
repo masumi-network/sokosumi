@@ -37,6 +37,22 @@ describe("sokoBotContextPacketSchema", () => {
     expect(parsed.projects).toEqual(validPacket.projects);
   });
 
+  it("keeps an emailed turn's channel and refuses any other", () => {
+    const emailed = {
+      ...validPacket,
+      trigger: { ...validPacket.trigger, channel: "email" as const },
+    } satisfies SokoBotContextPacket;
+    expect(sokoBotContextPacketSchema.parse(emailed).trigger.channel).toBe(
+      "email",
+    );
+    expect(
+      sokoBotContextPacketSchema.safeParse({
+        ...validPacket,
+        trigger: { ...validPacket.trigger, channel: "sms" },
+      }).success,
+    ).toBe(false);
+  });
+
   it("still allows open actor, workspace, and collection records", () => {
     expect(
       sokoBotContextPacketSchema.parse({

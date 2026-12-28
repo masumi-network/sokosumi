@@ -519,8 +519,8 @@ function ProductionReportCard({
           className="bg-muted h-2 w-full overflow-hidden rounded-full"
         >
           <div
-            className="bg-primary h-full rounded-full transition-[width] duration-300"
-            style={{ width: `${share}%` }}
+            className="bg-primary size-full origin-left rounded-full transition-transform duration-300 motion-reduce:transition-none"
+            style={{ transform: `scaleX(${share / 100})` }}
           />
         </div>
       ) : null}

@@ -12,6 +12,7 @@ const GLOBAL_VALUE_PLACEHOLDERS: Record<
   (typeof GLOBAL_VALUE_OPTIONS)[number],
   string
 > = {
+  "agent-name": "NAME",
   "api-url": "URL",
   "auth-url": "URL",
   "client-id": "ID",
@@ -21,8 +22,8 @@ const GLOBAL_VALUE_PLACEHOLDERS: Record<
 
 const GLOBAL_OPTION_HELP: readonly [string, string][] = [
   ["--json", "Print JSON, for scripts and agents"],
-  ["--preprod", "Use Preprod instead of mainnet"],
-  ["--api-url URL", "Use another Core API"],
+  ["--preprod", "Use Preprod, or set --api-url URL for another Core API"],
+  ["--agent-name NAME", "Label writes (overrides SOKOSUMI_AGENT_NAME)"],
   ["-h, --help", "Show help; -v, --version prints the version"],
   ["Sign-in", "--auth-url URL, --client-id ID, --api-key-stdin"],
   ["Sign-in wait", "--oauth-port PORT, --oauth-timeout-ms MS"],
@@ -37,7 +38,7 @@ function globalOptions(): string[] {
   ];
 }
 
-export interface HelpGroup {
+interface HelpGroup {
   name: string;
   /** One line in the overview. */
   summary: string;
@@ -75,7 +76,7 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "Before switching browser accounts, clear SOKOSUMI_API_KEY and SOKOSUMI_AUTH_TOKEN from the shell.",
       "  They override saved OAuth credentials.",
       "Sign in as the intended account in the browser, run auth login, then auth whoami.",
-      "auth logout clears local credentials; it does not switch the browser account.",
+      "auth logout clears local credentials and revokes the saved OAuth session; it does not switch the browser account.",
     ],
   },
   {
@@ -117,7 +118,13 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "  --priority URGENT|HIGH|MEDIUM|LOW|NONE, --project-id ID, and one assignee: --coworker-id ID",
       "  or --assignee-user-id ID. tasks create and tasks update also take --due YYYY-MM-DD.",
       "  tasks update also takes --unassign and --clear-project to remove the assignee or project.",
+      "Labels: --label NAME (repeatable) on tasks create and update adds a Workspace tag, creating a new name.",
+      "  tasks update --remove-label NAME (repeatable) removes one. tasks list --label NAME filters by one label.",
       "Status and progress: tasks comment TASK_ID --status STATUS --comment TEXT",
+      "Wait: tasks wait --task TASK_ID returns on that Task's next event (status change, comment, answer).",
+      "  Without --task it returns on a new notification or a new unanswered mention. --timeout 10m by default;",
+      "  on timeout it exits 8 and prints --cursor CURSOR to resume. Any author counts.",
+      "  In JSON, check each event’s agentName to skip your own writes and keep the cursor.",
       "Links: tasks link TASK_ID --to OTHER_TASK_ID --relation related|blocks|blocked_by|duplicate [--note TEXT]",
       "  The relation describes TASK_ID: --relation blocked_by --to OTHER makes TASK_ID wait on OTHER.",
       "  Parent links are sub-tasks: use tasks move TASK_ID --parent PARENT_ID, not a link.",
@@ -271,13 +278,30 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "coworkers get COWORKER_ID reads one Coworker on any target. coworkers connect is a write: it requests",
       "  Workspace access. coworkers api-key names the key with --api-key-name NAME.",
       "Personal setup: coworkers register/connect --personal.",
-      "Developer setup on Preprod:",
-      "  1. Create your Vendor: sokosumi --preprod vendors create --name NAME --slug SLUG",
-      "  2. Create a private Coworker: sokosumi --preprod coworkers provision --vendor-id VENDOR_ID --name NAME --capability tasks",
-      "  3. Connect: sokosumi --preprod coworkers connect COWORKER_ID --vendor-id VENDOR_ID --workspace-id ORGANIZATION_ID",
+      "Bring your own agent as a chat Coworker (no platform admin needed), in one command:",
+      "  sokosumi coworkers setup",
+      "  It creates what is missing (Vendor, Coworker, Workspace access, a private channel, the channel's key",
+      "  in the OS vault), installs Codex or Claude Code (--agent claude-code) for runtime serve and resumes where it",
+      "  stopped. Rerun it any time. Claude Code needs a model key made for this Coworker, never your own Claude login:",
+      "  printenv ANTHROPIC_API_KEY | sokosumi coworkers setup --agent claude-code --model-key-stdin",
+      "  --yes takes every default; --check only reads and reports. Each question has a flag (help coworkers setup).",
+      "  --renew-key replaces a valid channel key (the old one is revoked: restart runtime serve).",
+      "The same steps by hand:",
+      "  1. Create your Vendor once: sokosumi vendors create --name NAME --slug SLUG",
+      "  2. Create the Coworker: sokosumi coworkers provision --vendor-id VENDOR_ID --name NAME --capability chat",
+      "     You become its runtime owner: only your @mentions reach it. At most 3 per Vendor.",
+      "  3. Connect: sokosumi coworkers connect COWORKER_ID --vendor-id VENDOR_ID --workspace-id ORGANIZATION_ID",
       "     PENDING means a Workspace owner or admin must approve. Run connect again after approval.",
-      "  4. Create the runtime key: sokosumi --preprod coworkers api-key COWORKER_ID --json",
-      "  5. Before organization Tasks, check Seat eligibility: sokosumi --preprod workspaces check ORGANIZATION_ID",
+      '  4. Add it to a channel you are in: sokosumi chats add-members ROOM_ID --input-json \'{"coworkerIds":["COWORKER_ID"]}\'',
+      "  5. Key it for that channel: sokosumi coworkers api-key COWORKER_ID --chat-room-id ROOM_ID --json \\",
+      "       | sokosumi runtime key-import --chat --coworker-id COWORKER_ID --api-key-stdin",
+      "     The key lasts 30 days; --key-days N chooses up to 365.",
+      "  6. Answer: sokosumi runtime serve --coworker-id COWORKER_ID ... (sokosumi help runtime)",
+      "  Platform admins also set Task capabilities, a provider URL, or another owner (--chat-runtime-owner EMAIL).",
+      "Task Coworkers (platform admin creates them):",
+      "  sokosumi coworkers provision --vendor-id VENDOR_ID --name NAME --capability tasks",
+      "  Then connect as above and create the runtime key: sokosumi coworkers api-key COWORKER_ID --json",
+      "  Before organization Tasks, check Seat eligibility: sokosumi workspaces check ORGANIZATION_ID",
       "  Membership and Coworker access do not prove Task Seat eligibility. This check does not confirm credits or runtime setup.",
     ],
   },
@@ -313,6 +337,14 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "  Optional overrides: --provider NAME --model NAME --hermes-path EXECUTABLE --timeout-ms MS (default: 300000).",
       "  Run one READY Task using the developer's configured Hermes profile.",
       "  The adapter preserves the profile's tools and model. It does not poll for more work.",
+      "Chat runtime (answers @mentions in one internal Room, no credits):",
+      "  runtime key-import --chat --coworker-id ID --api-key-stdin [--api-url URL] stores a Room chat key.",
+      "  runtime serve --coworker-id ID --acp 'AGENT COMMAND' --cwd DIR [--agent-home DIR] [--allow-inference-host HOST]... [--agent-env NAME]... [--once] [--api-url URL]",
+      "  polls for mentions and answers each once through an ACP agent. Preprod: SOKOSUMI_NETWORK=preprod.",
+      "  After coworkers setup, runtime serve --coworker-id ID is enough: it takes the left-out flags from setup's choices.",
+      "  The agent runs in a macOS sandbox: it reads --cwd, writes only --agent-home, runs no shell and reaches only the inference hosts named.",
+      "  Other systems are refused. Every permission request is denied.",
+      "  A started turn never runs twice: if the runtime stops mid-turn, the Room shows it as interrupted.",
     ],
   },
   {
@@ -359,6 +391,19 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "--markdown prints the table for a PR's Evidence. The weekly run on mainnet is the baseline every run is compared with.",
       "evals show RUN_ID --summary-md [--slug S] [--out PATH] writes the summary; the run flags are",
       "  --suite soko-bot|cmo --cases ID,ID --repeats 1-3 --soko-bot-version V --cuso-version V.",
+    ],
+  },
+  {
+    name: "cmo-review",
+    summary: "Platform admin: review and approve CMO social posts",
+    notes: [
+      "Requires a platform admin account on the selected Core deployment.",
+      "cmo-review queue [--query projectId=ID] [--query provider=x] [--query limit=N] [--query cursor=POST_ID]",
+      "Each queue item has textLength and textLimit, counted as the network counts (X: each link is 23). Check a rewrite against them; never count characters yourself.",
+      "cmo-review approve POST_ID | cmo-review rewrite POST_ID --input-json '{...}'",
+      'cmo-review regenerate POST_ID --input-json \'{"target":"copy","note":"..."}\'',
+      'cmo-review respace --input-json \'{"apply":false}\' plans moving crowded upcoming posts (3h per network, 1h between pieces); "apply":true moves them, "projectId" limits it to one brand.',
+      'cmo-review post-as-bot SOKO_BOT_ID ROOM_ID --input-json \'{"content":"...","file":"/abs/path.mp4"}\' posts in the chat as the customer\'s Soko Bot. "file" goes to the bot\'s Content Studio folder first and shows as a file card; "fileId" reuses a Drive file; optional "reason" and "operationId" (default: derived from bot, room and text, so a rerun posts once).',
     ],
   },
 ];
@@ -451,7 +496,7 @@ export function formatAllHelp(): string {
   ].join("\n");
 }
 
-export interface HelpJson {
+interface HelpJson {
   version: string;
   groups: {
     name: string;

@@ -623,6 +623,30 @@ describe("CMO auth handler", () => {
     expect(await sessionUser(auth, emptyJar)).toBeNull();
   });
 
+  // 2026-12-18: an invited person's Create account was refused because a
+  // second Sign in had replaced its state cookie 46 seconds in.
+  it("signs in on the retry after a second Sign in replaced Create account's state", async () => {
+    const signUp = await followLink(jar, "/signup");
+    await followLink(jar, "/signin");
+    const refused = await send(
+      auth,
+      jar,
+      callbackPath(core.approve(signUp.headers.get("location") ?? "")),
+    );
+    expect(refused.headers.get("location")).toBe("/?error=state_mismatch");
+
+    const marked = await followLink(jar, "/signin", "?retry=1");
+    expect(marked.headers.get("location")).toBe("/signin?retry=2");
+    const retry = await followLink(jar, "/signin", "?retry=2");
+    await send(
+      auth,
+      jar,
+      callbackPath(core.approve(retry.headers.get("location") ?? "")),
+    );
+
+    expect(await sessionUser(auth, jar)).not.toBeNull();
+  });
+
   it("starts a new link flow when the CMO session has expired", async () => {
     await signIn(auth, jar, core);
     vi.setSystemTime(Date.now() + 91 * 24 * 60 * 60 * 1000);

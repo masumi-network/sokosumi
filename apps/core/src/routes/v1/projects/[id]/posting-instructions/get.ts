@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import { notFound } from "@/helpers/error";
@@ -11,16 +11,7 @@ import {
 } from "@/lib/hono";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { projectPostingInstructionsSchema } from "@/schemas/project.schema";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-    }),
-});
+import { projectParamsSchema } from "../../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -30,7 +21,7 @@ const route = withCoworkerContextHeaderParameters(
       "Get a project's social posting instructions: markdown to read and follow before drafting a social post. Null when none are set. Separate from project memory (CONTEXT.md) and DESIGN.md. Session users and coworker keys bound to a user with access to the project's workspace.",
     tags: ["Projects"],
     request: {
-      params: paramsSchema,
+      params: projectParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

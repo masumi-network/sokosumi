@@ -22,6 +22,7 @@ const {
   downloadMediaMock,
   requireProjectAccessMock,
   getBalanceMock,
+  directVoiceoverMock,
   speakVoiceoverMock,
   writeHookLineMock,
   writeBrollPromptMock,
@@ -29,6 +30,7 @@ const {
   editTalkingVideoMock,
   projectFindUniqueMock,
   captureSitePageMock,
+  listBrandPicturesMock,
   loadEndCardMock,
   fetchQueueResultMock,
   readAssetBytesMock,
@@ -39,9 +41,11 @@ const {
   loadStudioBrandMock,
   jobCreateManyMock,
   assetCreateMock,
+  jobFindManyMock,
   transaction,
 } = vi.hoisted(() => ({
   jobCreateMock: vi.fn(),
+  jobFindManyMock: vi.fn(),
   jobFindUniqueMock: vi.fn(),
   jobFindUniqueOrThrowMock: vi.fn(),
   jobUpdateMock: vi.fn(),
@@ -53,12 +57,14 @@ const {
   downloadMediaMock: vi.fn(),
   requireProjectAccessMock: vi.fn(),
   getBalanceMock: vi.fn(),
+  directVoiceoverMock: vi.fn(),
   speakVoiceoverMock: vi.fn(),
   writeHookLineMock: vi.fn(),
   writeBrollPromptMock: vi.fn(),
   timeSpokenWordsMock: vi.fn(),
   projectFindUniqueMock: vi.fn(),
   captureSitePageMock: vi.fn(),
+  listBrandPicturesMock: vi.fn(),
   loadEndCardMock: vi.fn(),
   fetchQueueResultMock: vi.fn(),
   readAssetBytesMock: vi.fn(),
@@ -102,6 +108,7 @@ vi.mock("@/lib/db/prisma", () => {
       update: jobUpdateMock,
       updateMany: jobUpdateManyMock,
       createMany: jobCreateManyMock,
+      findMany: jobFindManyMock,
     },
     project: { findUnique: projectFindUniqueMock },
     projectImageAsset: {
@@ -141,9 +148,24 @@ vi.mock("@/lib/image-studio/fal-client", async () => ({
   downloadMedia: downloadMediaMock,
   fetchQueueResult: fetchQueueResultMock,
 }));
-vi.mock("@/lib/image-studio/talking-video-brand", () => ({
+vi.mock("@/lib/image-studio/talking-video-brand", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/image-studio/talking-video-brand")
+  >()),
   captureTalkingVideoSitePage: captureSitePageMock,
   loadTalkingVideoEndCard: loadEndCardMock,
+}));
+vi.mock("@/lib/image-studio/voiceover-story", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/image-studio/voiceover-story")
+  >()),
+  directVoiceover: directVoiceoverMock,
+}));
+vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-brand-media.service")
+  >()),
+  listCmoBrandPictures: listBrandPicturesMock,
 }));
 vi.mock("@/lib/image-studio/reference-files", () => ({
   requireStudioReferenceFiles: vi.fn(
@@ -173,7 +195,7 @@ vi.mock("@/lib/image-studio/talking-video", async () => ({
   )),
   frameTalkingVideoPresenter: vi.fn(async () => new Uint8Array([9])),
   keepVideoPicture: vi.fn(async () => new Uint8Array([9])),
-  fitVideoPicture: vi.fn(async (bytes: Uint8Array) => bytes),
+  fitVideoPicture: vi.fn(async (bytes: Uint8Array) => ({ bytes })),
 }));
 vi.mock("@/lib/image-studio/studio-brand", async () => ({
   ...(await vi.importActual<typeof import("@/lib/image-studio/studio-brand")>(
@@ -186,10 +208,15 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 }));
 
 import type { MainnetScope } from "@/lib/db/network-scope";
+import { fitVideoPicture } from "@/lib/image-studio/talking-video";
+import { BrowserBusy, SiteShotUnavailable } from "@/lib/site-capture";
 import {
   createShortVideoJob,
   reconcileJob,
+  recoverUnclaimedReservations,
+  requestVideoShape,
   settleWithMedia,
+  sweepShare,
 } from "@/services/image-studio-jobs.service";
 
 const {
@@ -214,6 +241,19 @@ const WORDS = [
   { text: "scrolling.", start: 0.45, end: 1 },
 ];
 const PICTURE = "4b8f6f1e-1c1a-4a5e-9a51-1b9d5f6f2a01";
+const STORY = {
+  beats: [
+    {
+      kind: "hook",
+      title: "Stop scrolling.",
+      kicker: "",
+      detail: "",
+      source: 0,
+      focus: 50,
+    },
+  ],
+  cta: "",
+};
 
 const BASE_INPUT = {
   projectId: "project-1",
@@ -234,6 +274,7 @@ const BASE_INPUT = {
   },
   idempotencyKey: "key-abcdefgh",
 };
+const CMO_INPUT = { ...BASE_INPUT, forCmoMonth: true };
 
 let stored: Record<string, unknown> = {};
 
@@ -287,6 +328,7 @@ beforeEach(() => {
     sentences: [],
   });
   timeSpokenWordsMock.mockResolvedValue(WORDS);
+  directVoiceoverMock.mockResolvedValue(STORY);
   projectFindUniqueMock.mockResolvedValue({
     id: "project-1",
     name: "Roastery",
@@ -309,8 +351,214 @@ beforeEach(() => {
 });
 
 describe("starting a short", () => {
+  it("keeps the voice lease current through a slow storyboard", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      const duringStoryboard = vi.fn();
+      directVoiceoverMock.mockImplementationOnce(async () => {
+        await vi.advanceTimersByTimeAsync(110_000);
+        duringStoryboard(jobUpdateManyMock.mock.calls.at(-1)![0]);
+        return STORY;
+      });
+      const job = await createShortVideoJob(CMO_INPUT);
+      const { where, data } = duringStoryboard.mock.calls[0]![0];
+      expect(where).toMatchObject({
+        id: "job-1",
+        submitAttempts: 1,
+        status: { in: ["PENDING", "SUBMITTING"] },
+      });
+      expect(data).toEqual({ submitLeaseAt: expect.any(Date) });
+      expect(data.submitLeaseAt.getTime()).toBeGreaterThan(Date.now() - 90_000);
+      expect(job.status).toBe("QUEUED");
+      expect(submitToQueueMock).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hands a second short back to reservation recovery while one prepares", async () => {
+    let finishStoryboard = () => {};
+    directVoiceoverMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishStoryboard = () => resolve(STORY);
+        }),
+    );
+    const first = createShortVideoJob(CMO_INPUT);
+    await vi.waitFor(() => expect(directVoiceoverMock).toHaveBeenCalledOnce());
+
+    const second: Record<string, unknown> = {};
+    jobCreateMock.mockImplementationOnce(async ({ data }) =>
+      Object.assign(second, {
+        id: "job-2",
+        status: "PENDING",
+        submitAttempts: 0,
+        pendingMediaUrl: null,
+        createdAt: new Date(),
+        ...data,
+      }),
+    );
+    jobFindUniqueOrThrowMock.mockImplementation(async ({ where }) =>
+      where.id === "job-2" ? second : stored,
+    );
+    const refused = await createShortVideoJob({
+      ...CMO_INPUT,
+      idempotencyKey: "key-second-short",
+    });
+
+    expect(refused).toBe(second);
+    expect(speakVoiceoverMock).toHaveBeenCalledOnce();
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: "job-2",
+        submitAttempts: 1,
+        status: "PENDING",
+        submittedAt: null,
+        AND: { falRequestId: null },
+      }),
+      data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
+    });
+
+    finishStoryboard();
+    expect((await first).status).toBe("QUEUED");
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+
+    // The slot is free again: the next short prepares.
+    jobFindUniqueOrThrowMock.mockImplementation(async () => stored);
+    await createShortVideoJob({
+      ...CMO_INPUT,
+      idempotencyKey: "key-third-short",
+    });
+    expect(speakVoiceoverMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("defers a short unpaid when the instance's temp directory is full, instead of failing it", async () => {
+    captureSitePageMock.mockRejectedValue(
+      Object.assign(new Error("ENOSPC: no space left on device, write"), {
+        code: "ENOSPC",
+      }),
+    );
+
+    const deferred = await createShortVideoJob({
+      ...CMO_INPUT,
+      format: "site_tour" as const,
+      pictures: { assetIds: [], fileIds: [] },
+    });
+
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    expect(deferred.status).toBe("PENDING");
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "job-1", status: "PENDING" }),
+      data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
+    });
+  });
+
+  it("fails a short with nothing real to show before any voice, and asks a site that turned us away once", async () => {
+    expectCoreLog("warn", "A video went without a picture");
+    expectCoreLog("warn", "An image generation failed before it was sent");
+    captureSitePageMock.mockRejectedValue(
+      new SiteShotUnavailable({ reason: "bot_check", by: "cloudflare" }),
+    );
+    listBrandPicturesMock.mockResolvedValue([]);
+
+    const out = await createShortVideoJob({
+      ...BASE_INPUT,
+      format: "site_tour" as const,
+      shapes: ["9:16", "16:9"],
+      pictures: { assetIds: [], fileIds: [] },
+    });
+
+    expect(out).toMatchObject({
+      status: "FAILED",
+      failureReason: "site_blocked",
+    });
+    expect(captureSitePageMock).toHaveBeenCalledOnce();
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
+  it("defers a site-only short unpaid when no browser comes free, and recovery sends it once one does", async () => {
+    const siteOnly = {
+      ...CMO_INPUT,
+      format: "site_tour" as const,
+      pictures: { assetIds: [], fileIds: [] },
+    };
+    captureSitePageMock.mockRejectedValue(new BrowserBusy("queue timeout"));
+
+    const deferred = await createShortVideoJob(siteOnly);
+
+    // Capacity, not a missing site: nothing bought, nothing failed.
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    expect(deferred.status).toBe("PENDING");
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: "job-1",
+        status: "PENDING",
+        submitAttempts: 1,
+        submittedAt: null,
+      }),
+      data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
+    });
+
+    // Past the 30-minute limit for a dead process, a deferred video still
+    // gets its attempt. Deferred again, it is not counted as sent.
+    const row = {
+      id: "job-1",
+      createdAt: new Date(Date.now() - 45 * 60_000),
+      submitLeaseAt: new Date(Date.now() - 5 * 60_000),
+      projectId: "project-1",
+      requestedByUserId: "user-1",
+      kind: "TALKING_VIDEO",
+      settings: stored.settings,
+    };
+    jobFindManyMock.mockImplementation(async ({ where }) =>
+      where.status === "PENDING" && where.submitLeaseAt?.not === null
+        ? [row]
+        : [],
+    );
+    stored = { ...stored, status: "PENDING", submitAttempts: 0 };
+    expect(await recoverUnclaimedReservations()).toEqual({
+      submitted: 0,
+      abandoned: 0,
+      denied: 0,
+    });
+    expect(jobFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ submitLeaseAt: { not: null } }),
+        orderBy: [{ submitLeaseAt: "asc" }, { id: "asc" }],
+      }),
+    );
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+
+    captureSitePageMock.mockResolvedValue(new Uint8Array([5]));
+    stored = { ...stored, status: "PENDING", submitAttempts: 0 };
+    expect(await recoverUnclaimedReservations()).toMatchObject({
+      submitted: 1,
+      abandoned: 0,
+    });
+    expect(speakVoiceoverMock).toHaveBeenCalledOnce();
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps half of every sweep for deferred videos, and gives either side what the other leaves", () => {
+    const rows = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, index) => `${prefix}${index}`);
+
+    const full = sweepShare(rows("d", 30), rows("f", 30));
+    expect(full).toHaveLength(20);
+    expect(full.filter((id) => id.startsWith("d"))).toEqual(rows("d", 10));
+    expect(full.slice(0, 4)).toEqual(["d0", "f0", "d1", "f1"]);
+
+    expect(sweepShare(rows("d", 30), rows("f", 3))).toHaveLength(20);
+    expect(sweepShare(rows("d", 2), rows("f", 30))).toHaveLength(20);
+    expect(sweepShare([], rows("f", 30))).toEqual(rows("f", 20));
+  });
+
   it("quotes music, voice and timing, and sends the music as its one request", async () => {
-    await createShortVideoJob(BASE_INPUT);
+    await createShortVideoJob(CMO_INPUT);
 
     expect(jobCreateMock).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -322,7 +570,7 @@ describe("starting a short", () => {
           presenterId: null,
           music: true,
           broll: false,
-          siteShots: true,
+          siteShots: false,
         }),
         // $0.10 music, 130 characters of voice and 10 s of timing.
         chargedCents: convertCreditsToCents(12),
@@ -334,8 +582,9 @@ describe("starting a short", () => {
           voiceBlobPathname: "projects/project-1/image-studio/job-1-voice.mp3",
           settings: expect.objectContaining({
             words: WORDS,
-            hookLine: "Stop the scroll",
-            sitePagePathname: "projects/project-1/image-studio/job-1-site.jpg",
+            hookLine: "Stop scrolling.",
+            storyboard: STORY,
+            sitePagePathname: null,
             picturePathnames: [
               "projects/project-1/image-studio/job-1-picture-0.jpg",
             ],
@@ -343,17 +592,86 @@ describe("starting a short", () => {
         },
       }),
     );
+    expect(directVoiceoverMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        words: WORDS,
+        seconds: 9,
+        pictures: [new Uint8Array([9])],
+      }),
+    );
+    expect(readAssetBytesMock).toHaveBeenCalledTimes(1);
+    expect(writeHookLineMock).not.toHaveBeenCalled();
+    expect(captureSitePageMock).not.toHaveBeenCalled();
     expect(submitToQueueMock).toHaveBeenCalledTimes(1);
     expect(submitToQueueMock).toHaveBeenCalledWith(
       expect.objectContaining({ model: "fal-ai/lyria2" }),
     );
   });
 
-  it("keeps a hook line it was given instead of writing one", async () => {
-    await createShortVideoJob({ ...BASE_INPUT, hookLine: "Fresh this week" });
+  it("respects a manual Studio voiceover's supplied hook and gallery at 9:16", async () => {
+    await createShortVideoJob({
+      ...BASE_INPUT,
+      shapes: ["9:16"],
+      hookLine: "Fresh this week",
+    });
+    expect(stored.settings).toMatchObject({
+      hookLine: "Fresh this week",
+      sitePagePathname: "projects/project-1/image-studio/job-1-site.jpg",
+      picturePathnames: ["projects/project-1/image-studio/job-1-picture-0.jpg"],
+    });
+    expect(stored.settings).not.toHaveProperty("storyboard");
+    expect(directVoiceoverMock).not.toHaveBeenCalled();
+    expect(writeHookLineMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps a supplied hook on a non-vertical CMO short", async () => {
+    await createShortVideoJob({
+      ...CMO_INPUT,
+      shapes: ["4:5"],
+      hookLine: "Fresh this week",
+    });
 
     expect(writeHookLineMock).not.toHaveBeenCalled();
+    expect(directVoiceoverMock).not.toHaveBeenCalled();
     expect(stored.settings).toMatchObject({ hookLine: "Fresh this week" });
+  });
+
+  it("makes a vertical voiceover with no site or pictures and replays the saved story without a second call", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      name: "Roastery",
+      websiteUrl: null,
+    });
+    const input = {
+      ...CMO_INPUT,
+      pictures: { assetIds: [], fileIds: [] },
+      direction: "Keep the opening dark.",
+      hookLine: "A different promise",
+    };
+    await createShortVideoJob(input);
+    jobFindUniqueMock.mockResolvedValue(stored);
+    await createShortVideoJob(input);
+    expect(jobCreateMock.mock.calls[0]?.[0].data.settings).toMatchObject({
+      storyboardPending: true,
+      hookLine: input.hookLine,
+    });
+    expect(stored.settings).not.toHaveProperty("storyboardPending");
+    expect(stored.settings).toMatchObject({
+      direction: input.direction,
+      storyboard: STORY,
+      hookLine: "Stop scrolling.",
+      picturePathnames: [],
+    });
+    expect(directVoiceoverMock).toHaveBeenCalledExactlyOnceWith({
+      words: WORDS,
+      seconds: 9,
+      pictures: [],
+      proposedHook: input.hookLine,
+      direction: input.direction,
+    });
+    expect(speakVoiceoverMock).toHaveBeenCalledTimes(1);
+    expect(submitToQueueMock).toHaveBeenCalledTimes(1);
+    expect(captureSitePageMock).not.toHaveBeenCalled();
+    expect(writeHookLineMock).not.toHaveBeenCalled();
   });
 
   it("times a slideshow's lines for reading and speaks nothing", async () => {
@@ -374,7 +692,7 @@ describe("starting a short", () => {
   it("spreads the words over the voice when they could not be timed", async () => {
     timeSpokenWordsMock.mockResolvedValue([]);
 
-    await createShortVideoJob(BASE_INPUT);
+    await createShortVideoJob(CMO_INPUT);
 
     const settings = stored.settings as {
       words: { end: number }[];
@@ -419,15 +737,28 @@ describe("starting a short", () => {
     expect(stored.settings).not.toHaveProperty("launchDate");
   });
 
-  it("refuses a short with nothing to show", async () => {
+  it("still requires a source for a non-vertical shape", async () => {
     projectFindUniqueMock.mockResolvedValue({ websiteUrl: null });
 
     await expect(
       createShortVideoJob({
-        ...BASE_INPUT,
+        ...CMO_INPUT,
+        shapes: ["9:16", "16:9"],
         pictures: { ...BASE_INPUT.pictures, assetIds: [] },
       }),
     ).rejects.toMatchObject({ status: 422 });
+  });
+
+  it("still requires a picture or a site for a vertical Studio voiceover", async () => {
+    projectFindUniqueMock.mockResolvedValue({ websiteUrl: null });
+    await expect(
+      createShortVideoJob({
+        ...BASE_INPUT,
+        shapes: ["9:16"],
+        pictures: { assetIds: [], fileIds: [] },
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
   });
 
   it("refuses a picture that is not in the Project", async () => {
@@ -451,7 +782,7 @@ describe("starting a short", () => {
 
 describe("a short's music arriving", () => {
   beforeEach(async () => {
-    await createShortVideoJob(BASE_INPUT);
+    await createShortVideoJob(CMO_INPUT);
     stored = { ...stored, status: "RUNNING", falRequestId: "fal-1" };
     jobFindUniqueMock.mockImplementation(async () => ({
       ...stored,
@@ -465,12 +796,17 @@ describe("a short's music arriving", () => {
     putMock.mockRejectedValue(new Error("stop at the upload"));
   });
 
-  it("puts the short together from the voice, pictures, site and music", async () => {
+  it("reuses the vertical storyboard and uncropped pictures on storage retries without a logo", async () => {
     editShortVideoMock.mockResolvedValue({
       bytes: new Uint8Array([8]),
       durationSeconds: 9.2,
     });
 
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/music.wav",
+    );
     await settleWithMedia(
       scope,
       "job-1",
@@ -482,18 +818,27 @@ describe("a short's music arriving", () => {
       expect.any(Number),
       "audio/wav",
     );
-    expect(editShortVideoMock).toHaveBeenCalledWith(
+    expect(editShortVideoMock).toHaveBeenCalledTimes(2);
+    expect(editShortVideoMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         format: "voiceover",
         words: WORDS,
-        hookLine: "Stop the scroll",
+        hookLine: "Stop scrolling.",
+        storyboard: {
+          story: STORY,
+          colors: ["#123456"],
+          brandName: "roastery.example",
+        },
         music: new Uint8Array([4]),
         voice: new Uint8Array([7]),
-        page: new Uint8Array([7]),
-        pictures: [new Uint8Array([7])],
+        pictures: [{ bytes: new Uint8Array([7]) }],
         cardColour: "0x123456",
       }),
     );
+    expect(editShortVideoMock.mock.calls[0]?.[0]).not.toHaveProperty("page");
+    expect(fitVideoPicture).not.toHaveBeenCalled();
+    expect(directVoiceoverMock).toHaveBeenCalledTimes(1);
+    expect(speakVoiceoverMock).toHaveBeenCalledTimes(1);
     // No cut-out or caption request: a short has no presenter clip.
     expect(submitToQueueMock).toHaveBeenCalledTimes(1);
     expect(putMock).toHaveBeenLastCalledWith(
@@ -501,6 +846,83 @@ describe("a short's music arriving", () => {
       new Uint8Array([8]),
       expect.objectContaining({ contentType: "video/mp4" }),
     );
+  });
+
+  it("uses the project name for a brand without a website, logo or pictures", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      name: "Roastery",
+      websiteUrl: null,
+    });
+    stored = {
+      ...stored,
+      settings: { ...(stored.settings as object), picturePathnames: [] },
+    };
+    editShortVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([8]),
+      durationSeconds: 9.2,
+    });
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/music.wav",
+    );
+    expect(editShortVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        storyboard: expect.objectContaining({ brandName: "Roastery" }),
+        pictures: [],
+      }),
+    );
+
+    editShortVideoMock.mockClear();
+    projectFindUniqueMock.mockResolvedValue({
+      name: "CMO.xyz · nmkr.io",
+      websiteUrl: null,
+    });
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/music.wav",
+    );
+    expect(editShortVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        storyboard: expect.objectContaining({ brandName: "nmkr.io" }),
+        pictures: [],
+      }),
+    );
+  });
+
+  it("keeps the original fitted images and page for an older short with no storyboard", async () => {
+    stored = {
+      ...stored,
+      settings: {
+        ...(stored.settings as object),
+        storyboard: undefined,
+        siteShots: true,
+        sitePagePathname: "old-home.jpg",
+        hookLine: "Old hook",
+      },
+    };
+    editShortVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([8]),
+      durationSeconds: 9.2,
+    });
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/music.wav",
+    );
+    expect(editShortVideoMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "storyboard",
+    );
+    expect(editShortVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hookLine: "Old hook",
+        page: new Uint8Array([7]),
+      }),
+    );
+    expect(fitVideoPicture).toHaveBeenCalledWith(new Uint8Array([7]), "9:16", {
+      opening: true,
+    });
   });
 
   it("gives a launch its date and the brand's colours and font for its card", async () => {
@@ -676,6 +1098,32 @@ describe("delivering a short with other shapes", () => {
 });
 
 describe("a short in several shapes", () => {
+  it("only reserves a later widescreen cut of a pictureless voiceover when its page is available", async () => {
+    await createShortVideoJob({
+      ...CMO_INPUT,
+      pictures: { assetIds: [], fileIds: [] },
+      direction: "Larger type.",
+    });
+    jobFindUniqueMock.mockResolvedValue({ ...stored, status: "SUCCEEDED" });
+    projectFindUniqueMock.mockResolvedValueOnce({ websiteUrl: null });
+    await expect(requestVideoShape("job-1", "16:9")).resolves.toBe(false);
+    expect(jobCreateManyMock).not.toHaveBeenCalled();
+    await expect(requestVideoShape("job-1", "16:9")).resolves.toBe(true);
+    expect(captureSitePageMock).toHaveBeenCalledExactlyOnceWith(
+      "https://roastery.example",
+      "desktop",
+    );
+    const settings = jobCreateManyMock.mock.calls[0]?.[0].data[0].settings;
+    expect(settings).toMatchObject({
+      shape: "16:9",
+      siteDesktopPagePathname:
+        "projects/project-1/image-studio/job-1-site-desktop.jpg",
+    });
+    expect(settings).not.toHaveProperty("storyboard");
+    expect(settings).not.toHaveProperty("direction");
+    expect(directVoiceoverMock).toHaveBeenCalledTimes(1);
+  });
+
   it("makes the first shape it reads well in and keeps the rest for later", async () => {
     await createShortVideoJob({
       ...BASE_INPUT,
@@ -718,7 +1166,12 @@ describe("a short in several shapes", () => {
   });
 
   it("cuts another shape from the delivered short's music, uncharged", async () => {
-    await createShortVideoJob({ ...BASE_INPUT, shapes: ["9:16", "16:9"] });
+    await createShortVideoJob({ ...CMO_INPUT, shapes: ["9:16", "16:9"] });
+    expect(directVoiceoverMock).toHaveBeenCalledTimes(1);
+    expect(captureSitePageMock).toHaveBeenCalledExactlyOnceWith(
+      "https://roastery.example",
+      "desktop",
+    );
     const source = {
       ...stored,
       status: "SUCCEEDED",
@@ -758,8 +1211,13 @@ describe("a short in several shapes", () => {
       durationSeconds: 9.2,
     });
     putMock.mockRejectedValue(new Error("stop at the upload"));
+    const deferred = expectCoreLog("warn", "Deferred settling an image job");
 
     await reconcileJob(scope, "job-2");
+
+    expect(deferred[0]?.event).toMatchObject({
+      imageJobs: [{ id: "job-2", reason: "storage_unreachable" }],
+    });
 
     expect(fetchQueueResultMock).toHaveBeenCalledWith({
       model: "fal-ai/lyria2",
@@ -768,6 +1226,9 @@ describe("a short in several shapes", () => {
     expect(readAssetBytesMock).toHaveBeenCalledWith("desktop-page.jpg");
     expect(editShortVideoMock).toHaveBeenCalledWith(
       expect.objectContaining({ shape: "16:9", music: new Uint8Array([4]) }),
+    );
+    expect(editShortVideoMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "storyboard",
     );
     // Nothing new is asked of the provider.
     expect(submitToQueueMock).toHaveBeenCalledTimes(1);

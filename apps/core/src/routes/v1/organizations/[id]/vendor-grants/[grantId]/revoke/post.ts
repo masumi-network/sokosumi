@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
 
 import { badRequest } from "@/helpers/error";
@@ -13,20 +13,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { vendorGrantSchema } from "@/schemas/vendor-grant.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-  }),
-  grantId: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "grantId", in: "path" },
-      description: "Vendor grant ID",
-    }),
-});
+import { organizationVendorGrantParamsSchema } from "../../../../params";
 
 const route = createRoute({
   method: "post",
@@ -34,7 +21,7 @@ const route = createRoute({
   description:
     "Revoke a GRANTED vendor workspace grant. Cancels parked tasks linked to this grant. Owner/admin only.",
   tags: ["Organizations"],
-  request: { params },
+  request: { params: organizationVendorGrantParamsSchema },
   responses: {
     200: jsonSuccessResponse(vendorGrantSchema, "Grant revoked"),
     400: jsonErrorResponse("Bad Request"),

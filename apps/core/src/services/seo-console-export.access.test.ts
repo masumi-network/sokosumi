@@ -33,9 +33,16 @@ const owner: SeoActor = {
   userId: "alice",
   owner: { kind: "audit", id: "audit" },
 };
-it("refuses a teammate, a different audit, and a delegated bot before reading or writing private CSV rows", async () => {
+it("refuses a teammate's upload, a different audit, and a delegated bot before reading or writing private CSV rows", async () => {
+  // Since 2026-12-12 a teammate reads the samples (ADR 0095, covered by seo-console-export.postgres.test.ts); only the upload stays refused.
+  await expect(
+    consoleExports({ ...owner, userId: "teammate" }, "task", {
+      kind: "linked_pages",
+      date: "2026-01-01",
+      csv: "a",
+    }),
+  ).rejects.toMatchObject({ status: 404 });
   for (const actor of [
-    { ...owner, userId: "teammate" },
     { ...owner, owner: { kind: "audit" as const, id: "other" } },
     { ...owner, sokoBotId: "bot", privateMetricsAllowed: true },
   ]) {

@@ -1,4 +1,5 @@
 import type { CompetitorPageKind, Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { InsufficientBalanceError } from "@sokosumi/database/repositories";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { z } from "zod";
@@ -9,7 +10,6 @@ import {
   searchMetaAds,
 } from "@/clients/meta-ad-library.client";
 import { getEnv } from "@/config/env";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import {
   type InstagramReader,
   type InstagramWeek,
@@ -39,11 +39,14 @@ import { serializableTransaction } from "@/lib/db/transaction";
 import { isEvalWorkspace } from "@/lib/evals/eval-guard";
 import { createCoreLogger, recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { dailyCreditCapRefusal } from "@/lib/soko-bot/daily-credit-cap";
 import { searchExa } from "@/lib/soko-bot/exa";
 import {
   listTrackedCompetitors,
+  lockCompetitors,
   type TrackedCompetitorRow,
 } from "@/services/competitors.service";
+import { insertSokoBotUsage } from "@/services/soko-bot-billing.service";
 
 /**
  * How long after a check the next one is due: a week, less half a day, so
@@ -488,38 +491,42 @@ function overall(statuses: SourceStatus[]): SourceStatus {
 /**
  * The check to run now, if one is due: none yet, the last one about a week
  * old, or one that started over an hour ago and never finished (it is run
- * again under the same row, so it is charged once). Two callers on one day
- * get one row.
+ * again under the same row, so it is charged once). Callers on one Project
+ * decide one after another, so two at once start one check.
  */
 async function claimCheck(
   projectId: string,
   now: Date,
 ): Promise<{ id: string; since: Date } | null> {
-  const [latest, lastFinished] = await Promise.all([
-    prisma.competitorCheck.findFirst({
-      where: { projectId },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, createdAt: true, finishedAt: true },
-    }),
-    prisma.competitorCheck.findFirst({
-      where: { projectId, finishedAt: { not: null } },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    }),
-  ]);
-  const since = lastFinished?.createdAt ?? new Date(now.getTime() - WEEK_MS);
-  const age = latest ? now.getTime() - latest.createdAt.getTime() : null;
-  if (latest && age !== null) {
-    if (!latest.finishedAt)
-      return age > STALE_CHECK_MS ? { id: latest.id, since } : null;
-    if (age < CHECK_EVERY_MS) return null;
-  }
   try {
-    const check = await prisma.competitorCheck.create({
-      data: { projectId, day: day(now), createdAt: now },
-      select: { id: true },
+    return await prisma.$transaction(async (tx) => {
+      // Before the reads: the unique day alone lets two runs on either side
+      // of midnight UTC both find a check due.
+      await lockCompetitors(tx, projectId);
+      const latest = await tx.competitorCheck.findFirst({
+        where: { projectId },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, createdAt: true, finishedAt: true },
+      });
+      const lastFinished = await tx.competitorCheck.findFirst({
+        where: { projectId, finishedAt: { not: null } },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
+      const since =
+        lastFinished?.createdAt ?? new Date(now.getTime() - WEEK_MS);
+      if (latest) {
+        const age = now.getTime() - latest.createdAt.getTime();
+        if (!latest.finishedAt)
+          return age > STALE_CHECK_MS ? { id: latest.id, since } : null;
+        if (age < CHECK_EVERY_MS) return null;
+      }
+      const check = await tx.competitorCheck.create({
+        data: { projectId, day: day(now), createdAt: now },
+        select: { id: true },
+      });
+      return { id: check.id, since };
     });
-    return { id: check.id, since };
   } catch (error) {
     if (isPrismaUniqueViolation(error)) return null;
     throw error;
@@ -541,7 +548,9 @@ export interface CompetitorCheckCharge {
 
 /**
  * Charges one check to whoever pays for the Project, once: a check that is
- * run again under the same row asks again and must not pay again.
+ * run again under the same row asks again and must not pay again. A debit
+ * writes `chargedCents` on the check in its own transaction: that keeps the
+ * check when another run of it is refused.
  */
 export type ChargeCompetitorCheck = (check: {
   id: string;
@@ -559,10 +568,12 @@ export function competitorCheckUnfunded(
  * Charges a check to the Project's own payer: its organization's credit
  * pool, or the person whose personal workspace holds it. A check is paid in
  * full or not at all, and its debit is kept on the check, which is how a
- * second call knows it is paid.
+ * second call knows it is paid. A check a Soko Bot started counts as its
+ * spend and must fit under its daily limit.
  */
 export function chargeProjectCompetitorCheck(
   projectId: string,
+  sokoBotId?: string,
 ): ChargeCompetitorCheck {
   // A Mainnet-only feature names its Network.
   const scope = createNetworkScope("mainnet");
@@ -586,7 +597,12 @@ export function chargeProjectCompetitorCheck(
       const balance = await getBalance(scope, userId, organizationId, tx, {
         projectId,
       });
-      if (balance < expectedCents) return { chargedCents: 0n, shortfall: true };
+      if (
+        balance < expectedCents ||
+        (sokoBotId &&
+          (await dailyCreditCapRefusal(tx, sokoBotId, expectedCents)))
+      )
+        return { chargedCents: 0n, shortfall: true };
       const spent = await spend({
         scope,
         tx,
@@ -607,6 +623,16 @@ export function chargeProjectCompetitorCheck(
           chargedCents: spent.chargedCents,
         },
       });
+      if (sokoBotId)
+        await insertSokoBotUsage(scope, tx, {
+          idempotencyKey: `competitor-check:${id}`,
+          referenceId: null,
+          sokoBotId,
+          userId,
+          organizationId,
+          cents: spent.chargedCents,
+          transactionId: spent.transactionId,
+        });
       return { chargedCents: spent.chargedCents, shortfall: false };
     }, "Credits changed while charging this check; try again.");
   };
@@ -635,7 +661,16 @@ export async function runCompetitorCheck(
   });
   // Free hiring is charged nothing and still runs; an empty wallet does not.
   if (competitorCheckUnfunded(charged)) {
-    await prisma.competitorCheck.delete({ where: { id: check.id } });
+    // Another run of the same unfinished check may have paid for it since:
+    // deleting that one would make the next run pay again.
+    await prisma.competitorCheck.deleteMany({
+      where: {
+        id: check.id,
+        finishedAt: null,
+        transactionId: null,
+        chargedCents: 0n,
+      },
+    });
     return "unfunded";
   }
 
@@ -724,11 +759,13 @@ export async function runCompetitorCheck(
 /**
  * The weekly check of a Project whose members turned it on, when one is
  * due. A CMO Project is not checked here: its Cuso's check is
- * (`runCusoCompetitorCheck`), on his own terms.
+ * (`runCusoCompetitorCheck`), on his own terms. `sokoBotId`: the bot that
+ * asked for it, if one did.
  */
 export async function runProjectCompetitorCheck(
   projectId: string,
   now: Date = new Date(),
+  sokoBotId?: string,
 ): Promise<CompetitorCheckOutcome> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -739,7 +776,7 @@ export async function runProjectCompetitorCheck(
   if (await isEvalWorkspace(project.workspaceId)) return "paused";
   return runCompetitorCheck(
     projectId,
-    chargeProjectCompetitorCheck(projectId),
+    chargeProjectCompetitorCheck(projectId, sokoBotId),
     now,
   );
 }

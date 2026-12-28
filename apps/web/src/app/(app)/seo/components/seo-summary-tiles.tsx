@@ -1,15 +1,13 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoChecklistDetails } from "./seo-audit-coverage";
+import { SeoDate } from "./seo-date";
 import { seoRunsDateCheck } from "./seo-runs-model";
-import { SeoDate, SeoSource } from "./seo-shared";
+import { SeoSource } from "./seo-shared";
 import { seoSummary } from "./seo-summary-model";
 
 /**
@@ -17,7 +15,7 @@ import { seoSummary } from "./seo-summary-model";
  * The day is the text of a date line, so two checks compare the way their dates read.
  */
 export function useSeoTileDay(workspace: ProjectSeoWorkspace) {
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
   const day = (value: Date | string | null | undefined) =>
     value ? format.dateTime(new Date(value), { dateStyle: "medium" }) : null;
   const tile = day(seoSummary(workspace).tests?.observedAt);
@@ -46,10 +44,7 @@ function Tile({
 }) {
   return (
     <div className="bg-background min-w-0 space-y-1 rounded-lg border p-2.5 sm:space-y-1.5 sm:p-3">
-      <dt
-        lang="en"
-        className="text-muted-foreground flex items-start justify-between gap-2 text-xs"
-      >
+      <dt className="text-muted-foreground flex items-start justify-between gap-2 text-xs">
         {label}
       </dt>
       <dd className="flex flex-col gap-1.5" data-testid={testId}>
@@ -96,8 +91,8 @@ export function SeoSummaryTiles({
   /** The time the page shows: where the runs row names the day of the tests, the tile does not. */
   filters?: { from: string | null; to: string | null };
 }) {
-  const result = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const result = useTranslations("App.Seo");
+  const format = useFormatter();
   const summary = seoSummary(workspace);
   const { tests } = summary;
   const testsDated = !(
@@ -112,7 +107,8 @@ export function SeoSummaryTiles({
   const breakdown = check?.checklistBreakdown;
   return (
     <dl
-      className="stagger grid gap-2 sm:grid-cols-2"
+      // One tile: it takes the width of the sections under it, not half of it beside an empty column.
+      className="stagger grid gap-2"
       data-testid="seo-summary-tiles"
     >
       {tests ? (
@@ -156,7 +152,7 @@ export function SeoSummaryTiles({
               testsDated && (
                 <span>
                   {result("agent.lastCheckOn")}{" "}
-                  <SeoDate report day value={tests.observedAt} />
+                  <SeoDate day value={tests.observedAt} />
                 </span>
               )
             ) : testsDated ? (
@@ -169,7 +165,7 @@ export function SeoSummaryTiles({
                     observationId={tests.observationId}
                     workspace={workspace}
                   >
-                    <SeoDate report day value={tests.observedAt} />
+                    <SeoDate day value={tests.observedAt} />
                   </SeoSource>
                 </span>
               </span>

@@ -7,10 +7,12 @@
  * whose compare-and-set loses is left as it is. On the split layout every
  * statement names Mainnet's schedule tables, a Preprod-tagged turn's too.
  */
+
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import {
   configureSqlTables,
+  sharedTable,
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import type { IndexedRuntimeEvent, SokoBotRuntime } from "@sokosumi/soko-bot";
@@ -91,6 +93,7 @@ vi.mock("./soko-bot-schedule.service", async (importOriginal) => {
   };
 });
 
+import { storedColumn } from "@/test/stored-column";
 import { SokoBotControlPlane } from "./soko-bot-control-plane.service";
 
 const enabled =
@@ -175,7 +178,10 @@ describe.skipIf(!enabled)("a scheduled turn's settlement", () => {
               generatedAt: new Date(),
               schemaVersion: 1,
               hash: "fixture",
-              packet: { memory: { version: 0 } },
+              packet: {
+                trigger: { askedBy: { kind: "OWNER" } },
+                memory: { version: 0 },
+              },
               byteSize: 0,
               tokenEstimate: 0,
               counts: {},
@@ -424,6 +430,14 @@ describe.skipIf(!enabled)("a scheduled turn's settlement", () => {
       schedule: { enabled: true, consecutiveFailures: 3, completedRuns: 4 },
       debits: 1,
     });
+    // A turn with no response contract stores a JSON null, not SQL NULL.
+    expect(
+      await storedColumn(
+        sharedTable("soko_bot_turn"),
+        "responseContract",
+        turnId,
+      ),
+    ).toBe("null");
   });
 
   it("row 7: a run the platform failed leaves its schedule alone", async () => {

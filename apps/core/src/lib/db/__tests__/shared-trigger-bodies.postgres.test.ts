@@ -96,6 +96,20 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
       );
     });
 
+    // The guard exempts it by name because the move runs the file before the
+    // migration creates it; so the migrated body is checked here instead.
+    it("finds the migrated Mailbox exit function in shared, free of Network names", async () => {
+      const { rows } = await rolledBack((db) =>
+        db.query<{ src: string }>(
+          `SELECT prosrc AS src FROM pg_proc
+           WHERE oid = to_regprocedure('shared.mailbox_member_leave_on_organization_member_delete()')`,
+        ),
+      );
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.src).not.toMatch(/mainnet|preprod/i);
+    });
+
     // The split script already applied the file, so every digest differs
     // from the migrated one and the refusal lists all of them.
     it.each([

@@ -46,8 +46,10 @@ vi.mock("@/services/cmo-seo-audit.service", () => ({
   pageCarriesText: vi.fn(async () => true),
   readCmoSeoAudit: vi.fn(),
 }));
-vi.mock("@/services/cmo-seo-research.service", () => ({
+vi.mock("@/services/cmo-keyword-purchases", () => ({
   keywordSearchesLeft: vi.fn(),
+}));
+vi.mock("@/services/cmo-seo-research.service", () => ({
   normalizeKeyword: (value: string) => value.trim().toLowerCase(),
   readCmoSearchConsole: vi.fn(),
   recentKeywordSearches: vi.fn(async () => [

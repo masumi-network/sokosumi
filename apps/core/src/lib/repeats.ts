@@ -151,6 +151,94 @@ export async function similarities(
   return { scores, costUsd: embedded.costUsd };
 }
 
+const TITLE_STOP_WORDS = new Set([
+  "a",
+  "an",
+  "and",
+  "are",
+  "at",
+  "be",
+  "by",
+  "for",
+  "from",
+  "in",
+  "is",
+  "it",
+  "of",
+  "on",
+  "or",
+  "our",
+  "over",
+  "that",
+  "the",
+  "their",
+  "this",
+  "to",
+  "under",
+  "with",
+  "your",
+]);
+
+function normalizeTitleTokens(text: string): string[] {
+  const expanded = text
+    .toLowerCase()
+    .replace(/['’`]/g, "'")
+    .replace(/\baren't\b/g, "are not")
+    .replace(/\bisn't\b/g, "is not")
+    .replace(/\bdon't\b/g, "do not")
+    .replace(/\bdoesn't\b/g, "does not")
+    .replace(/\bwon't\b/g, "will not")
+    .replace(/\bcan't\b/g, "can not")
+    .replace(/\bcannot\b/g, "can not")
+    .replace(/\bdidn't\b/g, "did not")
+    .replace(/\bhaven't\b/g, "have not")
+    .replace(/\bhasn't\b/g, "has not")
+    .replace(/\bshouldn't\b/g, "should not")
+    .replace(/\bwouldn't\b/g, "would not")
+    .replace(/\bwasn't\b/g, "was not")
+    .replace(/\bweren't\b/g, "were not")
+    .replace(/\bit's\b/g, "it is")
+    .replace(/\bthat's\b/g, "that is")
+    .replace(/\bthere's\b/g, "there is")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ");
+  return expanded
+    .split(/\s+/)
+    .filter((token) => token.length > 0 && !TITLE_STOP_WORDS.has(token));
+}
+
+function lexicalTitleRepeatOf(
+  tokens: readonly string[],
+  earlierList: readonly (readonly string[])[],
+): number | null {
+  if (tokens.length < 3) return null;
+  const setA = new Set(tokens);
+  const keyA = tokens.join(" ");
+  let best: number | null = null;
+  let bestScore = 0;
+  for (let prev = 0; prev < earlierList.length; prev++) {
+    const prevTokens = earlierList[prev]!;
+    if (prevTokens.length < 3) continue;
+    if (keyA === prevTokens.join(" ")) return prev;
+    const setB = new Set(prevTokens);
+    let shared = 0;
+    for (const token of setA) {
+      if (setB.has(token)) shared += 1;
+    }
+    if (shared < 3) continue;
+    const union = setA.size + setB.size - shared;
+    const jaccard = union > 0 ? shared / union : 0;
+    const containment = shared / Math.min(setA.size, setB.size);
+    if (jaccard >= 0.65 || (shared >= 4 && containment >= 0.8)) {
+      const score = Math.max(jaccard, containment);
+      if (score > bestScore) {
+        best = prev;
+        bestScore = score;
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * For each text, the index of the earlier text it says again (the closest
  * one at or above the cutoff), or null. Blank texts are never repeats.
@@ -164,11 +252,25 @@ export async function findRepeats(
   const none = { repeats: trimmed.map(() => null), costUsd: 0 };
   const filled = trimmed.filter(Boolean);
   if (filled.length < 2) return none;
+
+  const lexicalRepeats: (number | null)[] = trimmed.map(() => null);
+  if (kind === "title") {
+    const tokenized: string[][] = [];
+    for (let index = 0; index < trimmed.length; index++) {
+      const tokens = trimmed[index]
+        ? normalizeTitleTokens(trimmed[index]!)
+        : [];
+      lexicalRepeats[index] = lexicalTitleRepeatOf(tokens, tokenized);
+      tokenized.push(tokens);
+    }
+  }
+
   const embedded = await embedWithin(filled, kind, embed);
-  if (!embedded) return none;
+  if (!embedded) return { repeats: lexicalRepeats, costUsd: 0 };
   const vectorOf = (text: string) =>
     text ? embedded.vectors.get(hash(text)) : undefined;
   const repeats = trimmed.map((text, index) => {
+    if (lexicalRepeats[index] !== null) return lexicalRepeats[index]!;
     const own = vectorOf(text);
     if (!own) return null;
     let closest: { index: number; score: number } | null = null;

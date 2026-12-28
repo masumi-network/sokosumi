@@ -12,7 +12,7 @@ public extension WorkspaceState {
     }
   }
 
-  /// The automatic Look inside the room read reached Core (row 24c): the Thread's reply bar and the Threads
+  /// The automatic Look inside the room read reached Core: the Thread's reply bar and the Threads
   /// trigger drop it at once, and the trigger counts again.
   internal func threadLooked(_ parentMessageId: String?) {
     openRoom.clearThreadUnreadReplies { $0 == parentMessageId }
@@ -21,7 +21,7 @@ public extension WorkspaceState {
 
   /// A Look, a mute or Mark all moved this room's thread unread: re-count the Threads trigger and let Core's
   /// room read answer with the sidebar row's attention (web `bumpThreadUnread` + `syncRoomAttentionAfterThreadLook`).
-  /// The room is read only at the end of its transcript, like every automatic read (SOK-1481).
+  /// The room is read only at the end of its transcript, like every automatic read.
   internal func syncRoomAttentionAfterThreadChange(client: Client) async throws {
     openRoom.threadAttentionChanged()
     guard roomHistoryReadable, openRoom.isAtEnd, let room = rooms.first(where: { $0.id == transcriptRoomId }) else { return }

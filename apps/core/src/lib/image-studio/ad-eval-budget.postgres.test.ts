@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import {
   afterAll,
@@ -197,6 +198,25 @@ describe.skipIf(!enabled)("ad evaluation reservations on PostgreSQL", () => {
         where: { workspaceId: fixture.workspaceId },
       }),
     ).toBe(2);
+  });
+
+  it("books a last-millisecond reservation on its UTC day, in any process zone", async () => {
+    const fixture = fixtures[0];
+    process.env.TZ = "Pacific/Kiritimati";
+    try {
+      expect(new Date(0).getTimezoneOffset()).not.toBe(0);
+      expect(await reserve(fixture, fixture.assetIds[0])).not.toBeNull();
+    } finally {
+      process.env.TZ = "UTC";
+    }
+    const rows = await prisma.$queryRaw<{ day: string }[]>`
+      SELECT day::text FROM ${sharedTable("ad_eval_daily_budget")}
+      WHERE scope = ${fixture.workspaceId}`;
+    expect(rows).toEqual([{ day: "2097-02-10" }]);
+    const budget = await prisma.adEvalDailyBudget.findFirstOrThrow({
+      where: { scope: fixture.workspaceId },
+    });
+    expect(budget.day).toStrictEqual(new Date("2097-02-10T00:00:00.000Z"));
   });
 
   it("shares the global spend cap across competing workspaces", async () => {

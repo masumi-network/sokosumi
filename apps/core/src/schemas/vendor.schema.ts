@@ -27,6 +27,10 @@ const vendorLogosInputSchema = z
   })
   .openapi("VendorLogosInput");
 
+export const vendorTrustTierSchema = z
+  .enum(["FIRST_PARTY", "VERIFIED", "THIRD_PARTY"])
+  .openapi("VendorTrustTier");
+
 export const vendorSchema = z
   .object({
     id: z.string().openapi({ example: "01960001-0001-7001-8001-000000000001" }),
@@ -35,6 +39,7 @@ export const vendorSchema = z
     name: z.string().openapi({ example: "Serviceplan" }),
     slug: z.string().openapi({ example: "serviceplan" }),
     logos: vendorLogosSchema,
+    trustTier: vendorTrustTierSchema.default("THIRD_PARTY"),
   })
   .openapi("Vendor");
 
@@ -57,6 +62,10 @@ export const createVendorRequestSchema = z
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
       .openapi({ example: "serviceplan" }),
     logos: vendorLogosInputSchema.optional(),
+    trustTier: vendorTrustTierSchema.optional().openapi({
+      description:
+        "Platform-managed vendor trust tier. Defaults to THIRD_PARTY.",
+    }),
   })
   .openapi("CreateVendorRequest");
 
@@ -68,6 +77,9 @@ export const patchVendorRequestSchema = z
     listed: z.boolean().optional().openapi({
       description:
         "Whether this vendor appears in GET /v1/vendors. Platform admin only.",
+    }),
+    trustTier: vendorTrustTierSchema.optional().openapi({
+      description: "Platform-managed vendor trust tier. Platform admin only.",
     }),
   })
   .refine((data) => Object.keys(data).length > 0, {

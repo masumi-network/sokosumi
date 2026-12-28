@@ -2,6 +2,7 @@ import { NotificationKind } from "@sokosumi/database";
 import {
   CHAT_MENTION_MESSAGE_KEY,
   CHAT_ROOM_MESSAGE_MESSAGE_KEY,
+  MAILBOX_ASSIGNED_MESSAGE_KEY,
 } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -459,6 +460,40 @@ describe("PATCH /notifications/{id}/read", () => {
 
     expect(response.status).toBe(403);
     expect(notificationUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  describe("a Mailbox alert", () => {
+    const PERSON: AuthenticationContext = {
+      ...USER_AUTH_CONTEXT,
+      authenticationMethod: "session",
+    };
+    const patchAs = (authContext: AuthenticationContext) => {
+      notificationFindUniqueMock.mockResolvedValue(
+        createNotificationRow({
+          kind: NotificationKind.MAILBOX,
+          referenceId: "mailbox_123:thread_123",
+          messageKey: MAILBOX_ASSIGNED_MESSAGE_KEY,
+        }),
+      );
+      return createApp(mountMarkNotificationRead, authContext).request(
+        "http://localhost/notif_123/read",
+        { method: "PATCH" },
+      );
+    };
+
+    it("is marked read by the person's own session", async () => {
+      expect((await patchAs(PERSON)).status).toBe(200);
+      expect(notificationUpdateManyMock).toHaveBeenCalledOnce();
+    });
+
+    it.each<[string, AuthenticationContext]>([
+      ["an API key", { ...PERSON, authenticationMethod: "api_key" }],
+      ["an OAuth client", { ...PERSON, authenticationMethod: "oauth" }],
+      ["an admin acting as them", { ...PERSON, impersonatedBy: "admin_1" }],
+    ])("does not exist for %s", async (_caller, authContext) => {
+      expect((await patchAs(authContext)).status).toBe(404);
+      expect(notificationUpdateManyMock).not.toHaveBeenCalled();
+    });
   });
 
   it("returns 404 when the notification does not exist", async () => {

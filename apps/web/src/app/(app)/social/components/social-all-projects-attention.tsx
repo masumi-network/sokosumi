@@ -1,14 +1,27 @@
 "use client";
 
 import type { WorkspaceSocialPost } from "@sokosumi/core-client";
+import { CircleCheck } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
+import { useQueryState } from "nuqs";
+import { useMemo } from "react";
 
+import { socialPostSearchFields } from "@/app/projects/components/social-posts/social-post-list";
+import { SocialPostNoMatches } from "@/app/projects/components/social-posts/social-post-list-feedback";
 import { publishFailureCopy } from "@/app/projects/components/social-posts/social-post-publish-failure";
 import { socialPostQuoteAttentionCopy } from "@/app/projects/components/social-posts/social-post-quote";
 import { SocialPostStatusBadge } from "@/app/projects/components/social-posts/social-post-status-badge";
+import { PageEmpty } from "@/components/common/page-empty";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
+import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 
 import { useSocialCalendarPreview } from "./social-calendar-preview";
 
@@ -18,7 +31,7 @@ import { useSocialCalendarPreview } from "./social-calendar-preview";
  * calendar opens, so every action and its checks stay in one place.
  */
 export function SocialAllProjectsAttention({
-  items,
+  items: loaded,
   query = "",
   hasMore,
 }: {
@@ -29,27 +42,47 @@ export function SocialAllProjectsAttention({
   const t = useTranslations("App.Projects.SocialPosts");
   const tSocial = useTranslations("App.Social.attentionAll");
   const formatter = useFormatter();
-  const tSearch = useTranslations("App.PageSearch");
   const { enabledProviders, isProviderEnabled } =
     useSocialProviderAvailability();
   const openPreview = useSocialCalendarPreview();
+  // The typed text leads the URL by the debounce; narrow the rows already loaded until the server list lands.
+  const [typed] = useQueryState("q", { defaultValue: "" });
+  const stale = typed.trim() !== query.trim();
+  const items = useMemo(
+    () =>
+      previewSearchHits(loaded, typed, stale, ({ post, projectName }) =>
+        socialPostSearchFields(post, projectName),
+      ),
+    [loaded, typed, stale],
+  );
 
   if (items.length === 0) {
     return (
-      <p
-        className="text-muted-foreground py-6 text-sm"
-        data-testid="social-all-attention-empty"
-      >
-        {query ? tSearch("noMatches") : tSocial("empty")}
-      </p>
+      <div data-testid="social-all-attention-empty">
+        {query || typed.trim() ? (
+          <SocialPostNoMatches />
+        ) : (
+          <PageEmpty
+            kind="first"
+            icon={CircleCheck}
+            title={tSocial("empty")}
+            description={tSocial("emptyHint")}
+          />
+        )}
+      </div>
     );
   }
 
   return (
-    <div className="space-y-3">
+    <div className="relative space-y-3">
+      <SearchResultsLoadingBar loading={stale} />
       <ul
         aria-label={tSocial("label")}
-        className="space-y-2"
+        className={cn(
+          LIST_BOX_CLASS,
+          "divide-border divide-y",
+          searchResultsClass(stale),
+        )}
         data-testid="social-all-attention"
       >
         {items.map(({ post, projectName, projectCmo }) => {
@@ -82,7 +115,7 @@ export function SocialAllProjectsAttention({
                 : tSocial("open");
           return (
             <li
-              className="bg-background border-border flex flex-wrap items-start gap-3 rounded-lg border p-3"
+              className="flex flex-wrap items-start gap-3 p-3"
               data-testid={`social-all-attention-${post.id}`}
               key={post.id}
             >

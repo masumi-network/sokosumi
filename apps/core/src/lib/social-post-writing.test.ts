@@ -3,12 +3,219 @@ import { describe, expect, it } from "vitest";
 
 import {
   bannedCopyProblems,
+  bareBulletOpenerProblem,
+  brandNameProblem,
+  cutOpeningProblem,
+  inflatedCopyProblems,
+  offPlanPitchProblem,
   SOCIAL_POST_WRITING_GUIDES,
+  shortVideoCaption,
   socialPostFormattingError,
   stackedCaveatsProblem,
   tagOwnLinks,
+  templateLabelProblem,
+  thirdPartyFirstPersonProblem,
+  unlinkedCtaProblem,
   youtubeTitleProblem,
 } from "./social-post-writing";
+
+describe("short video captions", () => {
+  const hook = "Neu im Regal";
+  const script =
+    "Dein nächstes Buch wartet schon in der Bibliothek auf dich. Hier findest du es.";
+  it("builds a Shorts title from the final hook and narration in the same language", () => {
+    const text = shortVideoCaption(
+      "youtube",
+      "short",
+      "Lies mit uns.",
+      hook,
+      script,
+    );
+    expect(youtubeTitleProblem(text)).toBeNull();
+    expect(text).toMatch(/^Neu im Regal/);
+    expect(text).toContain("\nLies mit uns.");
+  });
+  it("preserves a valid title and applies the network's text limit and formatting", () => {
+    expect(
+      shortVideoCaption(
+        "youtube",
+        "short",
+        "Dein nächstes Buch wartet schon auf dich.\nMehr dazu.",
+        hook,
+        script,
+      ),
+    ).toBe("Dein nächstes Buch wartet schon auf dich.\nMehr dazu.");
+    expect(
+      shortVideoCaption("tiktok", "video", "B".repeat(2300), hook, script),
+    ).toHaveLength(2200);
+    expect(
+      shortVideoCaption(
+        "facebook",
+        "reel",
+        "Lies mit uns. https://acme.com #a #b #c #d",
+        hook,
+        script,
+      ),
+    ).toBe("Lies mit uns. #a #b #c");
+  });
+  it("titles a Short with one whole sentence on cmo-v45, never the hook glued to the script", () => {
+    const glued = shortVideoCaption(
+      "youtube",
+      "short",
+      "Try one change to your search.",
+      "Remote Isn’t a Job",
+      "Ever scroll remote jobs and want none of them? Put a job title in the search box first.",
+    );
+    expect(glued).toMatch(/^Remote Isn’t a Job Ever scroll/);
+    const whole = shortVideoCaption(
+      "youtube",
+      "short",
+      "Try one change to your search.",
+      "Remote Isn’t a Job",
+      "Ever scroll remote jobs and want none of them? Put a job title in the search box first.",
+      { wholeSentenceTitle: true },
+    );
+    expect(whole).toBe(
+      "Ever scroll remote jobs and want none of them?\nTry one change to your search.",
+    );
+    expect(youtubeTitleProblem(whole)).toBeNull();
+    // No whole line fits: the caption stays as written for its checks to refuse.
+    expect(
+      shortVideoCaption("youtube", "short", "Short.", "Hi", "Yes. No.", {
+        wholeSentenceTitle: true,
+      }),
+    ).toBe("Short.");
+  });
+  it("drops a link with the words that led into it", () => {
+    expect(
+      shortVideoCaption(
+        "instagram",
+        "reel",
+        "Accounts are free.\n\nSee Studio pricing at https://nmkr.io/pricing\nBudget for minting: https://nmkr.io/pricing",
+        hook,
+        script,
+      ),
+    ).toBe("Accounts are free.\n\nSee Studio pricing.\nBudget for minting.");
+  });
+});
+
+describe("templateLabelProblem", () => {
+  it("flags a format's label printed as the post", () => {
+    expect(
+      templateLabelProblem(
+        "Launch day is yours.\nYou decide: the price.\nWe handle: the minting.",
+      ),
+    ).toBe(
+      'prints the template label "You decide:"; say what the customer decides and what the business does in plain sentences',
+    );
+    expect(templateLabelProblem("We handle: hosting.")).toContain(
+      '"We handle:"',
+    );
+  });
+
+  it("leaves the same words in a sentence alone", () => {
+    expect(
+      templateLabelProblem("You decide when it ships. We handle the rest."),
+    ).toBeNull();
+  });
+});
+
+describe("brandNameProblem", () => {
+  it.each([
+    ["View Brail Markets in the reply.", "Brail Market", "Brail Markets"],
+    ["Preview a call on Brail market.", "Brail Market", "Brail market"],
+    ["Mint it on Nmkr today.", "NMKR", "Nmkr"],
+    ["Open Brail Markt to compare.", "Brail Market", "Brail Markt"],
+    ["Build it in Hubspot this week.", "HubSpot", "Hubspot"],
+  ])("flags %j for %s", (text, name, written) => {
+    expect(brandNameProblem(text, name)).toBe(
+      `writes the brand's name as "${written}"; write it "${name}", exactly as the brand does`,
+    );
+  });
+
+  it.each([
+    ["In Brail Market's Arena, compare your call.", "Brail Market"],
+    ["Your accuracy on Brail starts with a call.", "Brail Market"],
+    ["Browse brailmarket.com or @brailmarket.", "Brail Market"],
+    ["Mint on nmkr.io with NMKR Studio.", "NMKR"],
+    ["Every entry counts.", "Entry"],
+    ["Notion and the nation.", "Notion"],
+    ["Brain fog hits every trader by noon.", "Brail"],
+    ["Strike while the market is open.", "Stripe"],
+    ["Canvas sizes differ by network.", "Canva"],
+    ["Notions of trust change slowly.", "Notion"],
+    ["Alle NMKRs Kunden prägen selbst.", "NMKR"],
+    ["You are judged by the good company we keep.", "The Good Company"],
+    ["Why open design wins in the long run.", "Open Design"],
+    ["HUBSPOT IS HERE.", "HubSpot"],
+    ["Try Odrivin on your next call.", "Odrivyn"],
+    ["Plain text.", null],
+  ])("leaves %j alone for %s", (text, name) => {
+    expect(brandNameProblem(text, name)).toBeNull();
+  });
+});
+
+describe("cutOpeningProblem", () => {
+  it("flags a YouTube title YouTube cuts and an Instagram opening cut behind more", () => {
+    expect(
+      cutOpeningProblem(
+        "youtube",
+        `${"Long title ".repeat(10)}\nBody`,
+        "video",
+      ),
+    ).toContain("YouTube cuts at 100 characters");
+    expect(
+      cutOpeningProblem(
+        "instagram",
+        `${"word ".repeat(30)}end.\n\nMore below.`,
+        "image",
+      ),
+    ).toContain('cuts the caption at about 125 behind "more"');
+  });
+
+  it("leaves short openings and other networks alone", () => {
+    expect(
+      cutOpeningProblem(
+        "instagram",
+        `Stir while it’s hot, then taste before sugar. ${"More words. ".repeat(20)}`,
+        "image",
+      ),
+    ).toBeNull();
+    expect(
+      cutOpeningProblem("linkedin", "word ".repeat(80), "post"),
+    ).toBeNull();
+    expect(
+      cutOpeningProblem("youtube", "A short title\nBody", "video"),
+    ).toBeNull();
+  });
+});
+
+describe("off-plan sales pitch", () => {
+  it("names the pitch in a post that is not an offer piece", () => {
+    expect(
+      offPlanPitchProblem(
+        "Show who gets a free claim. Start with a free NMKR Studio account. See Studio pricing in the reply.",
+      ),
+    ).toContain('"Start with a free NMKR Studio account"');
+    expect(
+      offPlanPitchProblem("Accounts are free, with no monthly subscription."),
+    ).toContain("no monthly subscription");
+    expect(
+      offPlanPitchProblem(
+        "Book a call with our team today.",
+        "Book a call with our team",
+      ),
+    ).toContain("Book a call");
+  });
+  it("leaves plain facts and short offer words alone", () => {
+    expect(
+      offPlanPitchProblem(
+        "At a 20 ADA sale price, the 2 ADA minimum is 10% of the sale.",
+        "Mint",
+      ),
+    ).toBeNull();
+  });
+});
 
 describe("social post writing guides", () => {
   it("covers every network and tells the bot to write plain text", () => {
@@ -330,6 +537,26 @@ describe("the copy rules code checks", () => {
     expect(bannedCopyProblems("We cut our fees to 3%.")).toEqual([]);
   });
 
+  it("catches inflated expressions and filler openers the natural-voice skill cuts", () => {
+    for (const inflated of [
+      "Our app enables you to send invoices from your phone.",
+      "The new plan allows teams to share one inbox.",
+      "It’s worth noting that prices rise in May.",
+      "It is important to note that we ship on Fridays.",
+      "In today's world, every bakery needs a website.",
+    ]) {
+      expect(inflatedCopyProblems(inflated)).toHaveLength(1);
+      expect(bannedCopyProblems(inflated)).toHaveLength(1);
+    }
+    for (const plain of [
+      "You can send invoices from your phone.",
+      "Worth noting: we ship on Fridays.",
+      "The oven allows a second tray.",
+      "Today's world record bake was 3 metres long.",
+    ])
+      expect(inflatedCopyProblems(plain)).toEqual([]);
+  });
+
   it("rejects LinkedIn 'first comment' phrasing on X and catches broadened orphan reply pointers", () => {
     expect(
       socialPostFormattingError(
@@ -458,6 +685,7 @@ describe("tagOwnLinks", () => {
     siteUrl: "https://www.nmkr.io",
     source: "linkedin",
     campaign: "cmo-2026-11",
+    postId: "abc",
   };
 
   it("tags links to the business's own site and leaves others", () => {
@@ -467,7 +695,7 @@ describe("tagOwnLinks", () => {
         tags,
       ),
     ).toBe(
-      "Start at https://studio.nmkr.io/pricing?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11. Or https://cardano.org",
+      "Start at https://studio.nmkr.io/pricing?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_body_1. Or https://cardano.org",
     );
   });
 
@@ -478,12 +706,106 @@ describe("tagOwnLinks", () => {
         tags,
       ),
     ).toBe(
-      "See https://nmkr.io/shirt_(blue)?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11 and (https://nmkr.io/it's?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11).",
+      "See https://nmkr.io/shirt_(blue)?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_body_1 and (https://nmkr.io/it's?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_body_2).",
     );
   });
 
-  it("keeps a link that already has UTM tags", () => {
+  it("distinguishes placements, including repeated URLs, and keeps edits stable", () => {
+    const input = { ...tags, postId: "abc", placement: "comment" };
+    const text =
+      "Try https://nmkr.io/buy?ref=7&utm_term=launch#go. https://nmkr.io/buy";
+    const tracked = tagOwnLinks(text, input);
+    expect(tracked).toContain(
+      "ref=7&utm_term=launch&utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_comment_1#go.",
+    );
+    expect(tracked).toContain("utm_content=post_abc_comment_2");
+    expect(tagOwnLinks(tracked, input)).toBe(tracked);
+    expect(
+      tagOwnLinks(tracked, { ...input, postId: "def", placement: "body" }),
+    ).toContain("utm_content=post_def_body_1");
+  });
+
+  it("retains custom sources and adds a placement once", () => {
     const text = "https://nmkr.io/?utm_source=x";
-    expect(tagOwnLinks(text, tags)).toBe(text);
+    expect(tagOwnLinks(text, tags)).toBe(
+      text +
+        "&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_body_1",
+    );
+  });
+});
+
+describe("thirdPartyFirstPersonProblem", () => {
+  it("flags first-person 'our' metrics when citing an external study or publisher URL", () => {
+    expect(
+      thirdPartyFirstPersonProblem({
+        headline: "Our AI clicks are up. Total clicks are down.",
+        text: "AI referrals grew while total clicks fell across nine sites. Source in the reply.",
+        firstComment:
+          "Search Engine Land nine-site analysis: https://searchengineland.com/ai-clicks-study",
+        brandWebsiteUrl: "https://cmo.xyz",
+      }),
+    ).toMatch(/attributes third-party research or metrics to "our"/);
+
+    expect(
+      thirdPartyFirstPersonProblem({
+        text: "Our study across 12 sites found search referrals fell 30% according to Search Engine Land.",
+        brandWebsiteUrl: "https://cmo.xyz",
+      }),
+    ).toMatch(/Our study/);
+  });
+
+  it("allows genuine first-party brand data when no external study is cited", () => {
+    expect(
+      thirdPartyFirstPersonProblem({
+        text: "Our data shows founders who approve posts on Monday publish 3x more consistently.",
+        firstComment: "Start at https://cmo.xyz/pricing",
+        brandWebsiteUrl: "https://cmo.xyz",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("bareBulletOpenerProblem", () => {
+  it("flags posts that open directly on a bare bullet list without a human hook line", () => {
+    expect(
+      bareBulletOpenerProblem(
+        "• Titles released: Book.io put out more than 70 using our API.\n• NFTs sold: count copies across the catalog.\n• Unique buyers: count repeat buyers once.",
+      ),
+    ).toMatch(/bare bullet list/);
+    expect(bareBulletOpenerProblem("- First item\n- Second item")).toMatch(
+      /bare bullet list/,
+    );
+  });
+
+  it("allows bulleted posts that lead with a concrete opening sentence", () => {
+    expect(
+      bareBulletOpenerProblem(
+        "Before you size your next collection, pull three real numbers:\n- Titles released: Book.io shipped 70+ via our API.\n- Unique buyers vs repeat wallets.",
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("unlinkedCtaProblem", () => {
+  it("flags unlinked waitlist and free-offer CTAs when neither post nor firstComment holds a link", () => {
+    expect(
+      unlinkedCtaProblem({
+        text: "Join the waitlist to get your free first month.",
+        firstComment: null,
+      }),
+    ).toMatch(/no approved destination URL/i);
+    expect(
+      unlinkedCtaProblem({
+        text: "Join the waitlist below.",
+        firstComment: "https://cmo.xyz",
+      }),
+    ).toBeNull();
+    expect(
+      unlinkedCtaProblem({
+        text: "Join the waitlist to lock early access.",
+        firstComment: null,
+        hasOfferLink: true,
+      }),
+    ).toBeNull();
   });
 });

@@ -31,17 +31,21 @@ export function DeveloperSectionsHeader({
   // `w-full`: the page column is a flex column, and auto margins alone
   // would shrink the row to its links instead of lining it up with the page.
   return (
-    <div className="hidden w-full space-y-4 pt-2 pb-4 md:block">
-      <h1 className="text-2xl font-light tracking-tight">{t("title")}</h1>
-      <ProjectTabs
-        ariaLabel={t("sectionsLabel")}
-        tabs={items.map((item) => ({
-          id: item.key,
-          href: item.href,
-          label: t(`tabs.${item.translationKey}`),
-          when: item.key === "vendors" ? showVendors : undefined,
-        }))}
-      />
+    <div className="w-full space-y-4 pt-2 pb-4 max-md:space-y-0 max-md:py-0">
+      <h1 className="sr-only text-2xl font-light tracking-tight md:not-sr-only">
+        {t("title")}
+      </h1>
+      <div className="hidden md:block">
+        <ProjectTabs
+          ariaLabel={t("sectionsLabel")}
+          tabs={items.map((item) => ({
+            id: item.key,
+            href: item.href,
+            label: t(`tabs.${item.translationKey}`),
+            when: item.key === "vendors" ? showVendors : undefined,
+          }))}
+        />
+      </div>
     </div>
   );
 }

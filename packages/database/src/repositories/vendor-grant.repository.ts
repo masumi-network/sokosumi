@@ -4,7 +4,7 @@ import {
   VendorGrantStatus,
   VendorPermission,
 } from "../generated/prisma/client.js";
-import { isPrismaUniqueConstraintError } from "../prisma-errors.js";
+import { isPrismaUniqueViolation } from "../helpers/prisma-unique-violation.js";
 
 const serviceplanGrantCache = {
   checkedWorkspaceIds: new Set<string>(),
@@ -85,7 +85,7 @@ export const vendorGrantRepository = {
       });
       // Do not cache here: outer transaction may still roll back.
     } catch (error) {
-      if (isPrismaUniqueConstraintError(error)) {
+      if (isPrismaUniqueViolation(error)) {
         markServiceplanGrantChecked(workspaceId);
         return;
       }

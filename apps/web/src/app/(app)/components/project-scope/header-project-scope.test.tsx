@@ -161,7 +161,8 @@ describe("header project scope", () => {
   it("clears a remembered project on a page without its own scope", async () => {
     const user = userEvent.setup();
     const storageKey = JSON.stringify([
-      "sokosumi.project-scope.v1",
+      "sokosumi.project-scope.v2",
+      "mainnet",
       "user-1",
       "org-1",
     ]);
@@ -171,7 +172,7 @@ describe("header project scope", () => {
 
     await user.click(screen.getByRole("button", { name: "clearProject" }));
 
-    expect(sessionStorage.getItem(storageKey)).toBeNull();
+    expect(sessionStorage.getItem(storageKey)).toBe("");
     expect(trigger()).toHaveTextContent("allProjects");
     expect(trigger()).toHaveFocus();
     expect(

@@ -58,12 +58,15 @@ export default async function FlowsLayout({
       <div
         // Sign-up's padding, safe areas included, so the logo sits in the
         // same place on both.
-        className={cn("flex h-dvh gap-6", AUTH_SHELL_SAFE_AREA_PADDING_CLASS)}
+        className={cn(
+          "flex min-h-dvh gap-6",
+          AUTH_SHELL_SAFE_AREA_PADDING_CLASS,
+        )}
         {...(isWorkspaceGate ? { "data-workspace-gate-shell": true } : {})}
       >
         {/* min-w-0: a row flex item would otherwise grow to its widest unwrappable
             content (a long Soko Bot name on a button) and widen the phone page. */}
-        <div className="flex h-full min-w-0 flex-1 flex-col gap-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
           {isWorkspaceGate ? (
             <div
               data-workspace-gate-brand

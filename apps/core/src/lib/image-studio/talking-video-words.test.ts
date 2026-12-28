@@ -22,6 +22,27 @@ describe("withScriptSpelling", () => {
   it("keeps the transcript when the script has another number of words", () => {
     expect(withScriptSpelling(HEARD, "Cal.com just works.")).toEqual(HEARD);
   });
+
+  it("never shifts a word onto a different cue when a deletion and insertion cancel out", () => {
+    const heard = [
+      { text: "Open", start: 0, end: 0.2 },
+      { text: "today", start: 0.25, end: 0.5 },
+      { text: "only.", start: 0.6, end: 1 },
+    ];
+    expect(withScriptSpelling(heard, "Open the app.")).toEqual(heard);
+  });
+
+  it("restores a split brand name over the complete span of its spoken parts", () => {
+    const heard = [
+      { text: "Cal", start: 0.1, end: 0.3 },
+      { text: "com", start: 0.3, end: 0.6 },
+      HEARD[1]!,
+    ];
+    expect(withScriptSpelling(heard, "[upbeat] Cal.com works.")).toEqual([
+      { text: "Cal.com", start: 0.1, end: 0.6 },
+      HEARD[1],
+    ]);
+  });
 });
 
 describe("timeSpokenWords", () => {
@@ -69,6 +90,39 @@ describe("timeSpokenWords", () => {
     expect(await timeSpokenWords(input)).toEqual([]);
 
     fetchMock.mockRejectedValueOnce(new Error("network"));
+    expect(await timeSpokenWords(input)).toEqual([]);
+  });
+
+  it("uses adjacent word boundaries to retain a partially timed sentence and prevent overlap", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({
+        words: [
+          { type: "word", text: "Try", start: 0, end: 0.45 },
+          { type: "word", text: "this.", start: 0.4, end: 0.71 },
+          { type: "word", text: "Then", start: 0.9, end: null },
+          { type: "word", text: "tap.", start: 1.1, end: 1.5 },
+        ],
+      }),
+    );
+    expect(
+      await timeSpokenWords({ ...input, script: "Try this. Then tap." }),
+    ).toEqual([
+      { text: "Try", start: 0, end: 0.4 },
+      { text: "this.", start: 0.4, end: 0.71 },
+      { text: "Then", start: 0.9, end: 1.1 },
+      { text: "tap.", start: 1.1, end: 1.5 },
+    ]);
+  });
+
+  it("rejects a reversed clock instead of cutting a beat backwards", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({
+        words: [
+          { type: "word", text: "Calcom", start: 0.1, end: 0.6 },
+          { type: "word", text: "works.", start: 0.05, end: 1.1 },
+        ],
+      }),
+    );
     expect(await timeSpokenWords(input)).toEqual([]);
   });
 });

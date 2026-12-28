@@ -41,7 +41,7 @@ const {
   threadReadUpdateManyMock,
   threadReadDeleteManyMock,
   prismaTransactionMock,
-  queryRawUnsafeMock,
+  queryRawMock,
 } = vi.hoisted(() => ({
   roomFindFirstMock: vi.fn(),
   organizationFindUniqueMock: vi.fn(),
@@ -59,13 +59,16 @@ const {
   threadReadUpdateManyMock: vi.fn(),
   threadReadDeleteManyMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: prismaTransactionMock,
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
+    chatRoom: { findFirst: roomFindFirstMock },
+    organization: { findUnique: organizationFindUniqueMock },
+    member: { findUnique: memberFindUniqueMock },
     chatRoomUserMember: { findMany: membershipFindManyMock },
     chatRoomReadState: { findMany: readStateFindManyMock },
     chatRoomPinnedMessage: { groupBy: chatRoomPinnedMessageGroupByMock },
@@ -185,7 +188,7 @@ function mockUnreadCounts(
   rows: Array<Record<string, unknown>>,
   threads: Array<Record<string, unknown>> = [],
 ) {
-  answerRoomUnreadReads(queryRawUnsafeMock, rows, threads);
+  answerRoomUnreadReads(queryRawMock, rows, threads);
 }
 
 /**
@@ -232,11 +235,21 @@ beforeEach(() => {
   readStateFindManyMock.mockResolvedValue([]);
   publishChatRoomReadRealtimeMock.mockResolvedValue(undefined);
   // Dual-baseline unread: room mark-read leaves unlooked thread replies.
-  queryRawUnsafeMock.mockResolvedValue([]);
+  queryRawMock.mockResolvedValue([]);
   threadReadFindManyMock.mockReset().mockResolvedValue([]);
 });
 
 describe("POST /chats/rooms/{id}/read", () => {
+  it("keeps a new reply unread if the room changed while chat was loading", async () => {
+    const response = await createApp(userAuthContext).request(
+      `/${ROOM_ID}/read?ifRoomRevision=2025-12-31T23:59:59.000Z`,
+      { method: "POST" },
+    );
+    expect(response.status).toBe(409);
+    expect(readStateUpsertMock).not.toHaveBeenCalled();
+    expect(notificationUpdateManyAndReturnMock).not.toHaveBeenCalled();
+  });
+
   it("upserts lastReadAt, clears markedUnreadAt, and marks unread CHAT notifications for the room", async () => {
     const response = await createApp(userAuthContext).request(
       `/${ROOM_ID}/read`,
@@ -281,7 +294,7 @@ describe("POST /chats/rooms/{id}/read", () => {
       markedUnread: false,
       starredAt: null,
     });
-    expect(queryRawUnsafeMock).toHaveBeenCalled();
+    expect(queryRawMock).toHaveBeenCalled();
 
     // Room mark-read must not touch per-thread look state.
     expect(threadReadUpsertMock).not.toHaveBeenCalled();
@@ -528,5 +541,19 @@ describe("POST /chats/rooms/{id}/read", () => {
 
     expect(response.status).toBe(200);
     expect(readStateUpsertMock).toHaveBeenCalledOnce();
+  });
+
+  it("reuses activeOrganizationMembership for userContext.organizationId (not membership.id)", async () => {
+    const response = await createApp({
+      ...userAuthContext,
+      organizationId: ORG_ID,
+      activeOrganizationMembership: {
+        id: "member_123",
+        role: MemberRole.MEMBER,
+      },
+    }).request(`/${ROOM_ID}/read`, { method: "POST" });
+
+    expect(response.status).toBe(200);
+    expect(memberFindUniqueMock).not.toHaveBeenCalled();
   });
 });

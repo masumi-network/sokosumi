@@ -1,3 +1,4 @@
+import { VendorTrustTier } from "@sokosumi/database";
 import { configureSqlTables } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
@@ -159,7 +160,9 @@ function createUsage(overrides: Partial<UsageRecord> = {}): UsageRecord {
   };
 }
 
-function createApp(options: { evlog?: boolean } = {}) {
+function createApp(
+  options: { evlog?: boolean; trustTier?: VendorTrustTier } = {},
+) {
   const app = new OpenAPIHonoWithAuth();
   if (options.evlog) app.use("*", coreEvlogMiddleware());
 
@@ -169,6 +172,7 @@ function createApp(options: { evlog?: boolean } = {}) {
       actor: "coworker",
       coworkerId: COWORKER_ID,
       vendorId: TEST_VENDOR_ID,
+      trustTier: options.trustTier ?? VendorTrustTier.FIRST_PARTY,
     });
 
     return await next();
@@ -180,8 +184,14 @@ function createApp(options: { evlog?: boolean } = {}) {
 }
 
 function mockTransaction(tx: TransactionMock) {
+  const mutableTx = tx as TransactionMock & {
+    workspace?: { findFirst: ReturnType<typeof vi.fn> };
+  };
+  mutableTx.workspace ??= {
+    findFirst: vi.fn().mockResolvedValue({ id: "ws_123" }),
+  };
   prismaTransactionMock.mockImplementation(async (callback) => {
-    return await callback(tx);
+    return await callback(mutableTx);
   });
 }
 
@@ -294,6 +304,30 @@ describe("POST /me/usage", () => {
     vi.clearAllMocks();
   });
 
+  it("returns 403 coworker_billing_not_allowed with zero debits for THIRD_PARTY coworkers", async () => {
+    const app = createApp({ trustTier: VendorTrustTier.THIRD_PARTY });
+
+    const response = await app.request("http://localhost/me/usage", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        idempotencyKey: "usage_tp_blocked",
+        credits: 2.5,
+        userId: TARGET_USER_ID,
+        organizationId: ORGANIZATION_ID,
+      }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain(
+      "Direct self-reported credit billing",
+    );
+    expect(prismaTransactionMock).not.toHaveBeenCalled();
+    expect(recordSpendMock).not.toHaveBeenCalled();
+  });
+
   it("returns 400 when userId is missing", async () => {
     const app = createApp();
 
@@ -367,6 +401,7 @@ describe("POST /me/usage", () => {
         actor: "coworker",
         coworkerId: COWORKER_ID,
         vendorId: TEST_VENDOR_ID,
+        trustTier: VendorTrustTier.FIRST_PARTY,
       },
       { userId: TARGET_USER_ID, organizationId: ORGANIZATION_ID },
       tx,
@@ -394,6 +429,9 @@ describe("POST /me/usage", () => {
         cents: 25000000000n,
         consumptions: [{ bucketId: "bucket_123", amount: 25000000000n }],
         createdAt: expect.any(Date),
+        coworkerId: COWORKER_ID,
+        workspaceId: "ws_123",
+        taskId: null,
       },
       tx,
     );

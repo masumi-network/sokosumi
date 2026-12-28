@@ -7,7 +7,9 @@ const WAIT_MS = 3000;
  * loading: it looks again each frame until the box shows.
  */
 export function pointAtNeeds(until = performance.now() + WAIT_MS): void {
-  const box = document.querySelector<HTMLElement>(".today-needs .needs");
+  const box = document.querySelector<HTMLElement>(
+    ".today .comment-alert, .today-needs .needs",
+  );
   if (!box?.checkVisibility()) {
     if (performance.now() < until) {
       requestAnimationFrame(() => pointAtNeeds(until));

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
@@ -57,10 +57,7 @@ export function SeoCompetitorsTab({ model }: { model: SeoWorkspaceModel }) {
   const linked = model.filters.competitors;
   const setSection = (id: SeoCompetitorSection) =>
     void model.setFilters({ tab: "competitors", competitors: id });
-  const [opening] = useState<SeoCompetitorSection>(() =>
-    hasProductData ? "product" : "serp",
-  );
-  const section = linked ?? opening;
+  const section = linked ?? (hasProductData ? "product" : "serp");
   const sections: {
     id: SeoCompetitorSection;
     label: string;
@@ -79,7 +76,7 @@ export function SeoCompetitorsTab({ model }: { model: SeoWorkspaceModel }) {
   ];
 
   return (
-    <div className="stagger min-w-0 space-y-6 pb-20">
+    <div className="stagger min-w-0 space-y-5 pb-20">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <fieldset
           className={cn(
@@ -96,11 +93,11 @@ export function SeoCompetitorsTab({ model }: { model: SeoWorkspaceModel }) {
               data-state={section === id ? "on" : "off"}
               className={cn(
                 SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                "max-sm:h-10 max-sm:gap-1 max-sm:px-2 sm:flex-none sm:px-4",
+                "max-sm:h-auto max-sm:min-h-10 max-sm:gap-1 max-sm:px-2 max-sm:whitespace-normal sm:flex-none sm:px-4",
               )}
               onClick={() => setSection(id)}
             >
-              <span>{label}</span>
+              <span className="min-w-0 wrap-anywhere">{label}</span>
               {count > 0 ? (
                 <span
                   aria-hidden

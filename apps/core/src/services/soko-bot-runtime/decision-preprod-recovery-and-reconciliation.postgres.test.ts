@@ -42,6 +42,7 @@ import {
   seedDecisionJob,
 } from "@/test-fixtures/decision-job";
 import { delegation, link, net, shared } from "@/test-fixtures/delegation-job";
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 
 await vi.hoisted(async () => {
   if (process.env.DATABASE_SCHEMA_PREPROD !== "preprod") {
@@ -1123,6 +1124,7 @@ describe.runIf(
             workspaceId: world.ids.workspace,
             requestedByUserId: world.ids.user,
             askedByUserId: world.ids.user,
+            contextSnapshot: ownerTurnSnapshot(),
             source: "CHAT",
             status: "RUNNING",
             network: "mainnet",

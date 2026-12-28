@@ -1,7 +1,8 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { ArrowRight, Globe2, MessageSquare } from "lucide-react";
+import { ArrowRight, Globe2 } from "lucide-react";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,14 +15,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoAgentButton } from "./seo-agent-button";
+import { CountryRankings } from "./seo-country-rankings";
 import { SeoDate, SeoPeriod } from "./seo-date";
 import {
-  seoCountryRegion,
+  countryName,
+  marketName,
   seoMarketEvidence,
   seoMarketsShown,
 } from "./seo-markets-model";
@@ -36,20 +36,6 @@ import {
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const COUNTRIES_SHOWN = 5;
-const regions = new Intl.DisplayNames(["en"], { type: "region" });
-const languages = new Intl.DisplayNames(["en"], { type: "language" });
-const countryName = (code: string) => {
-  const region = seoCountryRegion(code);
-  return /^[A-Z]{2}$/.test(region) ? (regions.of(region) ?? code) : code;
-};
-const marketName = (country: string, language: string) =>
-  [
-    countryName(country),
-    /^[a-z]{2,3}$/i.test(language)
-      ? (languages.of(language) ?? language)
-      : language,
-  ].join(" · ");
-
 export function SeoMarkets({
   data,
   pageId,
@@ -59,8 +45,9 @@ export function SeoMarkets({
   pageId?: string | null;
   onAsk?: (prompt: string) => void;
 }) {
-  const t = useSeoResultTranslations("App.Seo.markets");
-  const format = useSeoResultFormatter();
+  const locale = useLocale();
+  const t = useTranslations("App.Seo.markets");
+  const format = useFormatter();
   const [showAllCountries, setShowAllCountries] = useState(false);
   const market = seoMarketEvidence(data, pageId);
   const {
@@ -74,6 +61,7 @@ export function SeoMarkets({
     internationalShare,
     unidentifiedImpressions,
     candidates,
+    languages,
     others,
     versions,
   } = market;
@@ -102,7 +90,11 @@ export function SeoMarkets({
       <TableHeader>
         <TableRow>
           {columns.map((key) => (
-            <TableHead key={key} scope="col">
+            <TableHead
+              key={key}
+              scope="col"
+              className={key === "market" ? undefined : "text-right"}
+            >
               {t(key)}
             </TableHead>
           ))}
@@ -112,7 +104,7 @@ export function SeoMarkets({
         {rows.map((row) => (
           <TableRow key={`${row.country}-${row.language}`}>
             <TableCell data-label={t("market")}>
-              <strong>{marketName(row.country, row.language)}</strong>
+              <strong>{marketName(row.country, row.language, locale)}</strong>
               {row.start && <> · {t("baseline")}</>}
               {row.regionVersion && (
                 <small className="text-muted-foreground block">
@@ -120,16 +112,28 @@ export function SeoMarkets({
                 </small>
               )}
             </TableCell>
-            <TableCell data-label={t("siteShare")} className="tabular-nums">
+            <TableCell
+              data-label={t("siteShare")}
+              className="text-right tabular-nums"
+            >
               {row.ownShare === null ? t("unknown") : percent(row.ownShare)}
             </TableCell>
-            <TableCell data-label={t("rivalShare")} className="tabular-nums">
+            <TableCell
+              data-label={t("rivalShare")}
+              className="text-right tabular-nums"
+            >
               {percent(row.share)}
             </TableCell>
-            <TableCell data-label={t("products")} className="tabular-nums">
+            <TableCell
+              data-label={t("products")}
+              className="text-right tabular-nums"
+            >
               {t("rivalCount", { count: row.rivals, total: row.of })}
             </TableCell>
-            <TableCell data-label={t("monthlyVisits")} className="tabular-nums">
+            <TableCell
+              data-label={t("monthlyVisits")}
+              className="text-right tabular-nums"
+            >
               {format.number(row.etv)}
             </TableCell>
           </TableRow>
@@ -139,7 +143,7 @@ export function SeoMarkets({
   );
 
   const primaryCountry = primaryCountryCode
-    ? countryName(primaryCountryCode)
+    ? countryName(primaryCountryCode, locale)
     : null;
   const summaryBadge = candidates.length
     ? t("summaryCandidates", { count: candidates.length })
@@ -151,13 +155,15 @@ export function SeoMarkets({
       : foreign.length
         ? t("summaryCountries", { count: foreign.length })
         : null;
-  const candidateLabels = candidates
-    .map((row) => marketName(row.country, row.language))
-    .join(", ");
+  const candidateLabels = format.list(
+    candidates.map((row) => marketName(row.country, row.language, locale)),
+  );
   const visibleForeign = showAllCountries
     ? foreign
     : foreign.slice(0, COUNTRIES_SHOWN);
-  const topForeignCountry = foreign[0] ? countryName(foreign[0].key) : null;
+  const topForeignCountry = foreign[0]
+    ? countryName(foreign[0].key, locale)
+    : null;
   const primaryBarPct =
     primaryShare !== null ? Math.max(0, Math.min(100, primaryShare * 100)) : 0;
   const intlBarPct =
@@ -187,10 +193,16 @@ export function SeoMarkets({
       }
     >
       <div
-        lang="en"
         data-testid="seo-markets-card"
         className={cn(HOLDER_ITEM_CLASS, "min-w-0 space-y-5 p-4 text-sm")}
       >
+        {site?.rankingMarkets?.map((result) => (
+          <CountryRankings
+            key={result.countryCode}
+            result={result}
+            market={market}
+          />
+        ))}
         {internationalShare !== null &&
         primaryShare !== null &&
         primaryCountry ? (
@@ -235,25 +247,23 @@ export function SeoMarkets({
 
         {comparison ? (
           <div className="space-y-3">
+            {languages.length || candidates.length
+              ? comparisonTable([...languages, ...candidates], t("title"))
+              : null}
             {candidates.length ? (
               <>
-                {comparisonTable(candidates, t("title"))}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <p className="text-sm font-medium">
                     {t("next", { markets: candidateLabels })}
                   </p>
                   {onAsk ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
+                    <SeoAgentButton
                       onClick={() =>
                         onAsk(t("askDraft", { markets: candidateLabels }))
                       }
                     >
-                      <MessageSquare className="size-3.5" aria-hidden />
                       {t("askButton")}
-                    </Button>
+                    </SeoAgentButton>
                   ) : null}
                 </div>
               </>
@@ -271,19 +281,18 @@ export function SeoMarkets({
           </div>
         ) : note ? (
           <p className="text-muted-foreground text-sm">
-            {t(`note.${note}`)} · <SeoDate day report value={site.observedAt} />
+            {t(`note.${note}`)} · <SeoDate day value={site.observedAt} />
           </p>
-        ) : (
+        ) : !site?.rankingMarkets?.length ? (
           <p className="text-muted-foreground text-sm">{t("missing")}</p>
-        )}
+        ) : null}
 
         {countries && evidence ? (
           <div className="space-y-3 border-t pt-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="space-y-1">
               <h4 className="text-sm font-medium">{t("observed")}</h4>
               <p className="text-muted-foreground text-xs">
                 <SeoPeriod
-                  report
                   from={new Date(evidence.from).toISOString().slice(0, 10)}
                   to={new Date(evidence.to).toISOString().slice(0, 10)}
                 />{" "}
@@ -295,7 +304,14 @@ export function SeoMarkets({
             ) : null}
             {foreign.length ? (
               <>
-                <Table className={SEO_STACKED_TABLE_CLASS}>
+                <Table
+                  className={cn(
+                    SEO_STACKED_TABLE_CLASS,
+                    "max-sm:[&_tbody_tr]:px-0",
+                    internationalShare === null &&
+                      "max-sm:[&_td:last-child:not(:empty)]:col-span-1",
+                  )}
+                >
                   <TableHeader>
                     <TableRow>
                       <TableHead scope="col">{t("countryColumn")}</TableHead>
@@ -319,7 +335,7 @@ export function SeoMarkets({
                           data-label={t("countryColumn")}
                           className="font-medium"
                         >
-                          {countryName(row.key)}
+                          {countryName(row.key, locale)}
                         </TableCell>
                         <TableCell
                           data-label={t("impressionsColumn")}
@@ -362,10 +378,7 @@ export function SeoMarkets({
                       {t("countryNext", { country: topForeignCountry })}
                     </p>
                     {onAsk && !candidates.length ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
+                      <SeoAgentButton
                         onClick={() =>
                           onAsk(
                             t("askCountryDraft", {
@@ -374,9 +387,8 @@ export function SeoMarkets({
                           )
                         }
                       >
-                        <MessageSquare className="size-3.5" aria-hidden />
                         {t("askCountryButton", { country: topForeignCountry })}
-                      </Button>
+                      </SeoAgentButton>
                     ) : null}
                   </div>
                 ) : null}
@@ -394,7 +406,7 @@ export function SeoMarkets({
           <div className="space-y-1.5 border-t pt-3">
             <p className="text-muted-foreground text-xs">
               {t("pageBasis")} ·{" "}
-              <SeoDate report day value={page?.observedAt ?? null} />
+              <SeoDate day value={page?.observedAt ?? null} />
               {pageUrl ? (
                 <>
                   {" · "}
@@ -409,7 +421,7 @@ export function SeoMarkets({
               {versions.map((v) => (
                 <li key={[v.language, v.country, v.url].join("|")}>
                   <span className="text-foreground font-medium">
-                    {marketName(v.country, v.language)}
+                    {marketName(v.country, v.language, locale)}
                   </span>{" "}
                   · <span className="break-all">{v.url}</span>
                 </li>
@@ -425,8 +437,7 @@ export function SeoMarkets({
             </SeoFoldSummary>
             <div className="space-y-3 pt-2">
               <p className="text-muted-foreground">
-                {t("basis")} ·{" "}
-                <SeoDate day report value={site?.observedAt ?? null} />
+                {t("basis")} · <SeoDate day value={site?.observedAt ?? null} />
               </p>
               {others.length > 0
                 ? comparisonTable(others, t("other", { count: others.length }))
@@ -445,7 +456,7 @@ export function SeoMarkets({
                       : format.number(host.etv, {
                           maximumFractionDigits: 1,
                         })}{" "}
-                    · <SeoDate report day value={host.fetchedAt} />
+                    · <SeoDate day value={host.fetchedAt} />
                   </li>
                 ))}
               </ul>
@@ -466,15 +477,16 @@ export function SeoMarketOpportunityCard({
 }: {
   model: SeoWorkspaceModel;
 }) {
-  const t = useSeoResultTranslations("App.Seo.markets");
+  const locale = useLocale();
+  const t = useTranslations("App.Seo.markets");
+  const format = useFormatter();
   const { candidates } = seoMarketEvidence(model.data, model.filters.pageId);
   if (!candidates.length) return null;
-  const markets = candidates
-    .map((row) => marketName(row.country, row.language))
-    .join(", ");
+  const markets = format.list(
+    candidates.map((row) => marketName(row.country, row.language, locale)),
+  );
   return (
     <div
-      lang="en"
       data-testid="seo-market-opportunity-card"
       className={cn(
         HOLDER_ITEM_CLASS,
@@ -504,15 +516,11 @@ export function SeoMarketOpportunityCard({
           <ArrowRight className="size-3.5" aria-hidden />
         </Button>
         {model.data.auditId ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
+          <SeoAgentButton
             onClick={() => model.openChat(t("askDraft", { markets }))}
           >
-            <MessageSquare className="size-3.5" aria-hidden />
             {t("askButton")}
-          </Button>
+          </SeoAgentButton>
         ) : null}
       </div>
     </div>

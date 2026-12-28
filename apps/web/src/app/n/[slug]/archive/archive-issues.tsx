@@ -65,7 +65,7 @@ export function ArchiveIssues({
           <li key={issue.publicSlug}>
             <Link
               href={`/n/${encodeURIComponent(slug)}/p/${encodeURIComponent(issue.publicSlug)}`}
-              className="hover:bg-background-muted focus-visible:ring-ring block space-y-2 rounded-lg p-4 wrap-anywhere focus-visible:ring-2 focus-visible:outline-none"
+              className="hover:bg-accent focus-visible:ring-ring block space-y-2 rounded-lg p-4 wrap-anywhere outline-hidden focus-visible:ring-2"
             >
               <h2 className="text-xl font-semibold">{issue.subject}</h2>
               {issue.previewText ? (

@@ -52,6 +52,33 @@ const plan: Plan = marketingStrategyPlanSchema.parse({
 });
 
 describe("a patch that turns a talking video into another format", () => {
+  it.each(["image", "video"])(
+    "removes the old script, voice and presenter when changing to %s",
+    (format) => {
+      const before = marketingStrategyPlanSchema.parse({
+        ...plan,
+        calendar: [
+          {
+            ...video,
+            script: "This old voice belongs only to the video.",
+            voice: "Chris",
+            presenter: "Maya",
+          },
+        ],
+      });
+      const patched = patchPlan(
+        before,
+        {
+          calendar: [{ ...before.calendar[0], format }],
+        },
+        [],
+      );
+      for (const field of ["script", "presenter", "voice", "alsoOn"]) {
+        expect(patched.calendar[0]).not.toHaveProperty(field);
+      }
+    },
+  );
+
   it("drops the networks only a talking video goes out on", () => {
     const { alsoOn: _kept, ...sent } = { ...video, format: "video" };
     const patched = patchPlan(

@@ -25,11 +25,11 @@ describe("getCachedCoreSocialProviders", () => {
   });
 
   it("fetches /auth/social-providers without cookies and applies the minutes cache profile", async () => {
-    fetchMock.mockResolvedValue(Response.json({ twitter: true }));
+    fetchMock.mockResolvedValue(Response.json({ twitter: true, claude: true }));
 
     const result = await getCachedCoreSocialProviders("http://localhost:8787");
 
-    expect(result).toEqual({ twitter: true });
+    expect(result).toEqual({ twitter: true, claude: true });
     expect(cacheLifeMock).toHaveBeenCalledExactlyOnceWith("minutes");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
@@ -37,12 +37,12 @@ describe("getCachedCoreSocialProviders", () => {
     expect(new Headers(init.headers).get("cookie")).toBeNull();
   });
 
-  it("coerces non-true twitter values to false", async () => {
-    fetchMock.mockResolvedValue(Response.json({ twitter: false }));
+  it("coerces non-true values to false, and a Core without Claude to no Claude", async () => {
+    fetchMock.mockResolvedValue(Response.json({ twitter: "yes" }));
 
     await expect(
       getCachedCoreSocialProviders("http://localhost:8787"),
-    ).resolves.toEqual({ twitter: false });
+    ).resolves.toEqual({ twitter: false, claude: false });
   });
 
   it("throws CoreSocialProvidersFetchError on non-ok HTTP responses so outages are never cached", async () => {

@@ -18,11 +18,7 @@ import { useCreateTaskModalRouteClose } from "@/hooks/effects/use-create-task-mo
 import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import { getTaskAttachmentUploadLabelTemplate } from "./task-attachment-upload-labels";
-import {
-  TaskForm,
-  type TaskFormCreateHandler,
-  type TaskFormInitialDesignMdAttachment,
-} from "./task-form";
+import { TaskForm, type TaskFormInitialDesignMdAttachment } from "./task-form";
 import { TaskFormModal } from "./task-form-modal";
 import type { TaskFormTagPrefill } from "./task-form-types";
 import { storeTasksReturnPath } from "./task-navigation";
@@ -274,7 +270,6 @@ interface CreateTaskModalProps {
   /** Shows a skeleton instead of the form while the caller still loads
    *  `coworkerOptions` / `projectOptions` (the sidebar New Task wizard). */
   isLoadingOptions?: boolean;
-  onCreateTask?: TaskFormCreateHandler;
 }
 
 export function CreateTaskModal({
@@ -285,7 +280,6 @@ export function CreateTaskModal({
   initialDesignMdAttachment: initialDesignMdAttachmentProp = null,
   initialCreateTaskOpen = false,
   isLoadingOptions = false,
-  onCreateTask,
 }: CreateTaskModalProps) {
   const {
     open,
@@ -482,7 +476,6 @@ export function CreateTaskModal({
             projectId: selectedProjectId,
             runAt: runAtPrefillToIso(runAtOverride),
           }}
-          onCreateTask={onCreateTask}
           onCancel={handleDismiss}
           onSubmittingChange={setIsDismissDisabled}
           onDirtyChange={(dirty) => {
@@ -491,8 +484,7 @@ export function CreateTaskModal({
           onCreatedChange={setIsCreated}
           // No router.refresh() here: `createTask` calls revalidatePath, so its
           // response already carries the current page. A refresh on top holds
-          // that render back until a second full page render ends. A custom
-          // `onCreateTask` must revalidate too, or the page never updates.
+          // that render back until a second full page render ends.
           onCreated={onTaskCreated}
           onSuccess={(task) => {
             storeTasksReturnPath();

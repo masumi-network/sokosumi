@@ -13,11 +13,18 @@ vi.mock("@/lib/db/prisma", () => ({
 
 import { withActiveBackgroundRuns } from "./active-background-runs";
 
+const ownerAsked = {
+  askedByUserId: null,
+  sokoBot: { userId: "owner-1" },
+  contextSnapshot: { packet: { trigger: { askedBy: { kind: "OWNER" } } } },
+};
+
 describe("withActiveBackgroundRuns", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("tells a chat turn which runs are still working", async () => {
     findUniqueMock.mockResolvedValue({
+      ...ownerAsked,
       sokoBotId: "bot-1",
       parentTurnId: null,
     });
@@ -38,6 +45,7 @@ describe("withActiveBackgroundRuns", () => {
 
   it("leaves the message alone without running runs or inside a run", async () => {
     findUniqueMock.mockResolvedValue({
+      ...ownerAsked,
       sokoBotId: "bot-1",
       parentTurnId: null,
     });
@@ -45,10 +53,22 @@ describe("withActiveBackgroundRuns", () => {
     expect(await withActiveBackgroundRuns("turn-1", "hi")).toBe("hi");
 
     findUniqueMock.mockResolvedValue({
+      ...ownerAsked,
       sokoBotId: "bot-1",
       parentTurnId: "turn-0",
     });
     expect(await withActiveBackgroundRuns("run-1", "brief")).toBe("brief");
     expect(findManyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a guest nothing of the owner's runs", async () => {
+    findUniqueMock.mockResolvedValue({
+      ...ownerAsked,
+      askedByUserId: "teammate-1",
+      sokoBotId: "bot-1",
+      parentTurnId: null,
+    });
+    expect(await withActiveBackgroundRuns("turn-1", "hi")).toBe("hi");
+    expect(findManyMock).not.toHaveBeenCalled();
   });
 });

@@ -43,7 +43,7 @@ describe("SocialLoadError", () => {
       renderError(kind);
 
       const failed = screen.getByTestId("failed");
-      expect(failed).toHaveAttribute("role", "alert");
+      expect(within(failed).getByRole("alert")).toBeVisible();
       expect(within(failed).getByRole("heading").textContent).toBe(
         en.App.Projects.SocialPosts.loadError.title[kind],
       );

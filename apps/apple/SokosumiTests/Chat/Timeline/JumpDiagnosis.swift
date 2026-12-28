@@ -4,8 +4,7 @@
   import Testing
 
   /// What a hosted jump test saw, kept in memory and attached only when it fails: a capture of the window and the
-  /// numbers behind it at each step, so a failure on a runner nobody can watch shows what it read (row 25b2's CI
-  /// follow-up).
+  /// numbers behind it at each step, so a failure on a runner nobody can watch shows what it read.
   @MainActor final class JumpDiagnosis {
     /// Columns the pixel reads use: left of the avatars (the room's rail and wash) and right of the text (the wash
     /// in either list).

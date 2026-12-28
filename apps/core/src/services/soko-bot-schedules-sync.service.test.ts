@@ -1717,6 +1717,33 @@ describe("SokoBotSchedulesSyncService", () => {
     expect(scheduleUpdateMock).not.toHaveBeenCalled();
   });
 
+  it("ends a paused Cuso's run without counting it, so his schedules are on when he is paid for", async () => {
+    dueScheduleFindFirstMock.mockResolvedValue({
+      ...dueSchedule,
+      consecutiveFailures: MAX_CONSECUTIVE_SCHEDULE_FAILURES - 1,
+    });
+    startTurnMock.mockRejectedValue(
+      new SokoBotBillingAccessError("Cuso is paused", "cmo_paused"),
+    );
+
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      { shouldContinue: continueFor(1) },
+    );
+
+    expect(result).toMatchObject({ failed: 1, deferred: 0 });
+    expect(runUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "FAILED",
+          errorKind: "cmo_paused",
+          leaseExpiresAt: null,
+        }),
+      }),
+    );
+    expect(scheduleUpdateMock).not.toHaveBeenCalled();
+  });
+
   it("backs off a scheduled classifier failure for retry", async () => {
     startTurnMock.mockRejectedValue(
       new SokoBotRetryableStartError("Classifier unavailable"),

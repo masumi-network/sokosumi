@@ -7,13 +7,24 @@ import { chunkExtractedText } from "@/lib/files/extraction";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mountTaskSummary from "@/routes/v1/tasks/summary/get";
 import { calendarInvalidationOutboxService } from "@/services/calendar-invalidation-outbox.service";
+import {
+  claimConnections,
+  dropOwnEvent,
+  ensureSyncRows,
+  putOwnEvent,
+  readStoredEvents,
+} from "@/services/connected-calendar-store";
 import { breakDownContacts } from "@/services/contact-breakdown.service";
 import {
   enrichCompanies,
   listCompanies,
 } from "@/services/contact-companies.service";
 import { refreshContactFamiliarity } from "@/services/contact-scores.service";
+import { settleExpiredPullMention } from "@/services/coworker-chat-runtime.service";
+import { moveDriveFolder } from "@/services/drive-folder.service";
+import { runDriveFolderBackfill } from "@/services/drive-folder-backfill.service";
 import { writeVersionChunks } from "@/services/file-index.service";
+import { stampCalendarRead } from "@/services/soko-bot-integrations.service";
 import { withFixtureSchemas } from "@/test/split-layout";
 
 const session = vi.hoisted(() => ({
@@ -25,12 +36,28 @@ vi.mock("@/lib/db/prisma", async (importOriginal) => {
     ...actual,
     default: new Proxy(actual.default, {
       get(target, key) {
-        const client = session.tx ?? target;
+        // Run interactive transactions on the same connection as SET LOCAL.
+        const tx = session.tx;
+        if (tx && key === "$transaction")
+          return (run: (client: Prisma.TransactionClient) => unknown) =>
+            run(tx);
+        const client = tx ?? target;
         return Reflect.get(client, key, client);
       },
     }),
   };
 });
+vi.mock("@/lib/drive-blob", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/drive-blob")>()),
+  driveList: async () => ({ blobs: [], hasMore: false }),
+}));
+vi.mock("@/helpers/chat-room-message-realtime", () => ({
+  publishChatRoomMessageRealtimeById: async () => undefined,
+  publishChatRoomMessageRealtime: async () => undefined,
+}));
+vi.mock("@/helpers/chat-room-message-created-effects", () => ({
+  invalidateChatRoomMessageReaders: async () => undefined,
+}));
 vi.mock("@/middleware/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/middleware/auth")>()),
   authMiddleware: (await import("@/test-fixtures/auth-middleware"))
@@ -87,6 +114,36 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
       });
       return { workspaceId, userId, sokoBotId: null };
     }
+
+    it("dates a Mailbox note and a saved draft in UTC", async () => {
+      await inSession(async (tx, now) => {
+        const { workspaceId, userId } = await owner(tx, now);
+        const { id: mailboxId } = await tx.mailbox.create({
+          data: {
+            workspaceId,
+            address: `${randomUUID()}@cmo.test`,
+            displayName: "Sales",
+            resendInboxId: randomUUID(),
+            state: "ACTIVE",
+          },
+        });
+        const { createdAt } = await tx.mailboxThreadNote.create({
+          data: {
+            id: randomUUID(),
+            mailboxId,
+            resendThreadId: "one",
+            authorUserId: userId,
+            text: "Hi",
+          },
+        });
+        const draft = await tx.mailboxSavedDraft.create({
+          data: { id: randomUUID(), mailboxId, revision: 1 },
+        });
+        // The column rounds to the millisecond, the read of `now` cuts it off.
+        for (const at of [createdAt, draft.createdAt, draft.updatedAt])
+          expect(Math.abs(+at - +now)).toBeLessThanOrEqual(1);
+      });
+    });
 
     it("keeps an open task's worked time in the UTC reporting window", async () => {
       await inSession(async (tx, now) => {
@@ -316,6 +373,64 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
       });
     });
 
+    it("stamps a moved Drive folder in UTC", async () => {
+      await inSession(async (tx, now) => {
+        const { workspaceId, userId: ownerId } = await owner(tx, now);
+        const store = { workspaceId, ownerId, sourceScope: "USER" } as const;
+        const createdAt = new Date(+now - DAY_MS);
+        // Reconciliation creates the destination before the metadata update.
+        await tx.driveFolder.createMany({
+          data: [
+            { ...store, path: "old", createdAt, createdByUserId: ownerId },
+            { ...store, path: "new", updatedAt: createdAt },
+          ],
+        });
+        await tx.$executeRaw`SET LOCAL search_path TO DEFAULT`;
+        await moveDriveFolder({
+          workspaceId,
+          ownerId,
+          scope: "user",
+          fromFolderPath: "old",
+          toFolderPath: "new",
+        });
+        const folder = await tx.driveFolder.findFirstOrThrow({
+          where: { ...store, path: "new" },
+        });
+        expect(folder.createdByUserId).toBe(ownerId);
+        expect(folder.createdAt).toEqual(createdAt);
+        expect(Math.abs(+folder.updatedAt - +now)).toBeLessThanOrEqual(1);
+      });
+    });
+
+    it("stamps backfilled Drive folders in UTC", async () => {
+      await inSession(async (tx, now) => {
+        const { workspaceId, userId } = await owner(tx, now);
+        const createdAt = new Date(+now - DAY_MS);
+        await tx.fileResource.create({
+          data: {
+            workspaceId,
+            sourceKind: "DRIVE_UPLOAD",
+            sourceScope: "USER",
+            sourceId: `drive/users/${userId}/Backfilled/a.txt`,
+            displayName: "a.txt",
+            normalizedName: "a.txt",
+            createdAt,
+          },
+        });
+        await tx.$executeRaw`SET LOCAL search_path TO DEFAULT`;
+        await runDriveFolderBackfill({
+          dryRun: false,
+          rowsPerBatch: 50,
+          blobStores: null,
+        });
+        const folder = await tx.driveFolder.findFirstOrThrow({
+          where: { ownerId: userId, path: "Backfilled" },
+        });
+        expect(folder.createdAt).toEqual(createdAt);
+        expect(Math.abs(+folder.updatedAt - +now)).toBeLessThanOrEqual(1);
+      });
+    });
+
     it("stamps new file chunks in UTC", async () => {
       await inSession(async (tx, now) => {
         const { workspaceId, userId } = await owner(tx, now);
@@ -350,6 +465,161 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
           where: { versionId: version.id },
         });
         expect(Math.abs(+chunk.createdAt - +now)).toBeLessThanOrEqual(1);
+      });
+    });
+
+    it("expires a pull Coworker's queued turn on the UTC clock", async () => {
+      await inSession(async (tx, now) => {
+        const { userId } = await owner(tx, now);
+        const vendor = await tx.vendor.create({
+          data: { name: "Vendor", slug: `vendor-${randomUUID()}` },
+        });
+        const coworker = await tx.coworker.create({
+          data: {
+            name: "Codex",
+            slug: `codex-${randomUUID()}`,
+            vendorId: vendor.id,
+            capabilities: ["chat"],
+          },
+        });
+        const room = await tx.chatRoom.create({
+          data: {
+            name: "pilot",
+            slug: `pilot-${randomUUID()}`,
+            kind: "channel",
+            createdByUserId: userId,
+          },
+        });
+        // Half an hour either side: a session-local clock is off by hours.
+        const queued = async (offsetMs: number) => {
+          const message = await tx.chatRoomMessage.create({
+            data: { roomId: room.id, senderUserId: userId, content: "hi" },
+          });
+          const { id } = await tx.chatRoomMention.create({
+            data: {
+              messageId: message.id,
+              coworkerId: coworker.id,
+              status: "pending",
+              runtimeQueuedUntil: new Date(+now + offsetMs),
+            },
+          });
+          return id;
+        };
+        expect(
+          await settleExpiredPullMention(await queued(30 * MINUTE_MS)),
+        ).toBe("live");
+        const expired = await queued(-30 * MINUTE_MS);
+        expect(await settleExpiredPullMention(expired)).toBe("settled");
+        const row = await tx.chatRoomMention.findUniqueOrThrow({
+          where: { id: expired },
+        });
+        expect(Math.abs(+row.updatedAt - +now)).toBeLessThanOrEqual(1_000);
+      });
+    });
+
+    it("stamps a calendar read in UTC", async () => {
+      await inSession(async (tx, now) => {
+        const { workspaceId } = await owner(tx, now);
+        const bot = await tx.sokoBot.create({ data: { workspaceId } });
+        const { id } = await tx.sokoBotIntegration.create({
+          data: {
+            sokoBotId: bot.id,
+            provider: "googlecalendar",
+            status: "ACTIVE",
+            composioAccountId: randomUUID(),
+          },
+        });
+        await stampCalendarRead(id);
+        const { lastIngestAt } = await tx.sokoBotIntegration.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(Math.abs(Number(lastIngestAt) - +now)).toBeLessThanOrEqual(1);
+      });
+    });
+
+    it("writes a connected calendar's stored copy and sync times in UTC", async () => {
+      await inSession(async (tx, now) => {
+        const { workspaceId, userId } = await owner(tx, now);
+        const bot = await tx.sokoBot.create({ data: { workspaceId, userId } });
+        const connection = await tx.sokoBotIntegration.create({
+          data: {
+            sokoBotId: bot.id,
+            provider: "googlecalendar",
+            status: "ACTIVE",
+            composioAccountId: randomUUID(),
+          },
+        });
+        const { id } = connection;
+        const before = Date.now();
+        await ensureSyncRows([userId], id);
+        const claimedAt = new Date();
+        // Only this test's connection: others in the database stay unclaimed.
+        expect(
+          await claimConnections({
+            now: claimedAt,
+            limit: 1,
+            owners: [userId],
+            force: true,
+            integrationId: id,
+          }),
+        ).toHaveLength(1);
+        const sync = await tx.connectedCalendarSync.findUniqueOrThrow({
+          where: { integrationId: id },
+        });
+        // An offset bug moves these by hours; the two clocks differ by less.
+        expect(Math.abs(+sync.nextAttemptAt - before)).toBeLessThan(60_000);
+        expect(Number(sync.leasedUntil) - +claimedAt).toBe(5 * MINUTE_MS);
+
+        await tx.connectedCalendarSync.update({
+          where: { integrationId: id },
+          data: {
+            syncedAt: now,
+            windowFrom: new Date("2026-01-01T00:00:00.000Z"),
+            windowTo: new Date("2028-01-01T00:00:00.000Z"),
+          },
+        });
+        const ownWrite = { ...connection, ownerId: userId };
+        const startsAt = "2026-12-20T10:00:00.000Z";
+        await putOwnEvent(
+          ownWrite,
+          {
+            provider: "googlecalendar",
+            id: "evt-1",
+            title: "Standup",
+            startsAt,
+            endsAt: "2026-12-20T10:30:00.000Z",
+            allDay: false,
+            location: null,
+            attendees: [],
+            organizer: null,
+            description: null,
+            link: null,
+          },
+          [userId],
+        );
+        const stored = await tx.connectedCalendarEvent.findFirstOrThrow({
+          where: { integrationId: id },
+        });
+        expect(stored.startsAt.toISOString()).toBe(startsAt);
+        expect(Math.abs(+stored.syncedAt - Date.now())).toBeLessThan(60_000);
+        const read = await readStoredEvents(
+          [id],
+          {
+            from: new Date("2026-12-20T00:00:00.000Z"),
+            to: new Date("2026-12-21T00:00:00.000Z"),
+          },
+          { workspaceId, viewerId: userId },
+          { since: new Date(0), owners: [userId] },
+        );
+        expect(read.get(id)?.events?.[0]?.startsAt).toBe(startsAt);
+
+        await dropOwnEvent(ownWrite, "evt-1", [userId]);
+        const deleted = await tx.connectedCalendarEvent.findFirstOrThrow({
+          where: { integrationId: id },
+        });
+        expect(Math.abs(Number(deleted.deletedAt) - Date.now())).toBeLessThan(
+          60_000,
+        );
       });
     });
   },

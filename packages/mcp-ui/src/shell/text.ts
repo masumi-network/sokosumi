@@ -99,28 +99,6 @@ export function isOverdue(
 }
 
 /**
- * Whether `url` is under the Web base URL Core puts on the result.
- * A view opens only these links (ADR 0083).
- */
-export function isUnderBase(url: string, base: string | undefined): boolean {
-  if (!base) return false;
-  try {
-    const target = new URL(url);
-    const root = new URL(base);
-    if (root.protocol !== "https:" && root.protocol !== "http:") return false;
-    const prefix = root.pathname.endsWith("/")
-      ? root.pathname
-      : `${root.pathname}/`;
-    return (
-      target.origin === root.origin &&
-      (target.pathname === root.pathname || target.pathname.startsWith(prefix))
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Whether `value` is a plain reference (an id, identifier or slug) that a
  * view may put in a fixed `ui/message` or model-context template: never
  * record text (ADR 0083).

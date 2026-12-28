@@ -1,7 +1,7 @@
 @testable import SokosumiChat
 import Testing
 
-/// Row 04a: web's `boundaryStatus` map and `useLoadWhenVisible`, per gap row.
+/// Web's `boundaryStatus` map and `useLoadWhenVisible`, per gap row.
 struct TranscriptBoundaryLoadsTests {
   @Test func aGapThatScrollsIntoViewIsRequestedOnce() {
     var loads = TranscriptBoundaryLoads()

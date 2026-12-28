@@ -32,35 +32,26 @@ const queryParsers = { account: adsSearchParams.account };
 interface AdsCampaignsToolbarProps {
   accounts: ProjectAdAccount[];
   account: ProjectAdAccount;
-  projectId: string;
   range: RangeParam;
-  /** A CMO Project: CMO runs its ads, so they are only read (ADR 0066). */
-  readOnly?: boolean;
 }
 
+/** Which campaigns show: the account and the days. The page header's filters. */
 export function AdsCampaignsToolbar({
   accounts,
   account,
-  projectId,
   range,
-  readOnly = false,
 }: AdsCampaignsToolbarProps) {
   const t = useTranslations("App.Ads.campaigns");
   const [, setQuery] = useQueryStates(queryParsers, { shallow: false });
-  const [creating, setCreating] = useState(false);
 
   return (
-    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+    <>
       {accounts.length > 1 ? (
         <Select
           value={account.id}
           onValueChange={(value) => void setQuery({ account: value })}
         >
-          <SelectTrigger
-            aria-label={t("account")}
-            className="w-full sm:w-48"
-            size="sm"
-          >
+          <SelectTrigger aria-label={t("account")} className="w-48" size="sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -73,24 +64,33 @@ export function AdsCampaignsToolbar({
         </Select>
       ) : null}
       <AdsRangeToggle range={range} />
-      {readOnly ? null : (
-        <Button
-          className="ml-auto sm:ml-0"
-          onClick={() => setCreating(true)}
-          size="sm"
-          type="button"
-        >
-          <Plus aria-hidden className="size-4" />
-          {t("new")}
-        </Button>
-      )}
-      {creating && !readOnly ? (
+    </>
+  );
+}
+
+export function AdsNewCampaignButton({
+  account,
+  projectId,
+}: {
+  account: ProjectAdAccount;
+  projectId: string;
+}) {
+  const t = useTranslations("App.Ads.campaigns");
+  const [creating, setCreating] = useState(false);
+
+  return (
+    <>
+      <Button onClick={() => setCreating(true)} type="button">
+        <Plus aria-hidden className="size-4" />
+        {t("new")}
+      </Button>
+      {creating ? (
         <AdsNewCampaignDialog
           account={account}
           onClose={() => setCreating(false)}
           projectId={projectId}
         />
       ) : null}
-    </div>
+    </>
   );
 }

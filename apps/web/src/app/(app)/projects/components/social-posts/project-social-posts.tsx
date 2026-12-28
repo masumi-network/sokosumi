@@ -30,12 +30,13 @@ import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ProjectSocialAccounts } from "@/app/projects/components/project-social-accounts";
 import { SocialLoadError } from "@/app/projects/components/social-posts/social-load-error";
+import { SocialPostAlexaBadge } from "@/app/projects/components/social-posts/social-post-alexa-badge";
 import type { SocialPostComposerMode } from "@/app/projects/components/social-posts/social-post-composer-dialog";
 import { SocialPostComposerDialog } from "@/app/projects/components/social-posts/social-post-composer-dialog";
 import { SocialPostStatusBadge } from "@/app/projects/components/social-posts/social-post-status-badge";
 import { useSocialCompose } from "@/app/social/components/social-compose-context";
-import { EmptyState } from "@/components/common/empty-state";
-import { PageSearchActions } from "@/components/page-search-actions";
+import { PageEmpty } from "@/components/common/page-empty";
+import { PageHeader } from "@/components/page-header";
 import { SearchablePageContent } from "@/components/searchable-page-content";
 import {
   SOCIAL_POST_PROVIDERS,
@@ -61,6 +62,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import {
   SEGMENTED_TABS_LIST_CLASS_NAME,
   Tabs,
@@ -132,12 +134,7 @@ import {
 import { SocialPostStatistics } from "./social-post-statistics";
 import { SocialPostThreadBadge } from "./social-post-thread-badge";
 import { getSocialReconnections } from "./social-reconnection";
-import {
-  SOCIAL_TABS_LIST_CLASS_NAME,
-  SOCIAL_TABS_ROW_CLASS_NAME,
-  SocialTabTrigger,
-  useSocialTab,
-} from "./social-tab-trigger";
+import { SocialTabTrigger, useSocialTab } from "./social-tab-trigger";
 
 interface ProjectSocialPostsProps {
   sectionCounts?: Record<SectionKey, number>;
@@ -148,7 +145,9 @@ interface ProjectSocialPostsProps {
   calendar?: ReactNode;
   /** The project's Social accounts, shown as the last tab when given. */
   accounts?: ReactNode;
-  /** Page actions (New post) that sit on the tab row. */
+  /** The page's heading. The preview alone has none. */
+  title?: string;
+  /** Page actions (New post) in the header. */
   actions?: ReactNode;
   /** Active connections only; drives the account picker. */
   connections: ProjectSocialConnection[];
@@ -259,6 +258,7 @@ export function ProjectSocialPosts({
   managedConnections,
   affectedPosts = [],
   accountsFailed = false,
+  title,
   actions,
   calendar,
   calendarFailed = false,
@@ -293,6 +293,7 @@ export function ProjectSocialPosts({
   const router = useRouter();
   const accountsHref = `/social?projectId=${encodeURIComponent(projectId)}&tab=accounts`;
   const t = useTranslations("App.Projects.SocialPosts");
+  const tSearch = useTranslations("App.PageSearch");
   const reportMovedQuotes = useReportMovedSocialPostQuotes();
   const formatter = useFormatter();
   const displayTimezone = useTimeZone() ?? DEFAULT_TIME_ZONE;
@@ -1318,7 +1319,10 @@ export function ProjectSocialPosts({
             </time>
           </p>
         ) : null}
-        {post.threadPartCount > 1 || post.quotedPostId || showStatus ? (
+        {post.threadPartCount > 1 ||
+        post.quotedPostId ||
+        showStatus ||
+        post.planning?.humanReview?.status === "approved" ? (
           <div className="flex flex-wrap items-center gap-2">
             {canBulkApprove(post) ? (
               // A 24px box on phones and tablets; the label pads the tap area.
@@ -1353,6 +1357,7 @@ export function ProjectSocialPosts({
             ) : null}
             <SocialPostThreadBadge count={post.threadPartCount} />
             <SocialPostQuoteBadge quotedPostId={post.quotedPostId} />
+            <SocialPostAlexaBadge planning={post.planning} />
           </div>
         ) : null}
         {renderReconnectWarning(post)}
@@ -1430,6 +1435,7 @@ export function ProjectSocialPosts({
             />
             <SocialPostThreadBadge count={post.threadPartCount} />
             <SocialPostQuoteBadge quotedPostId={post.quotedPostId} />
+            <SocialPostAlexaBadge planning={post.planning} />
             {leadingAt ? (
               <time
                 className="text-foreground font-medium whitespace-nowrap tabular-nums"
@@ -1523,6 +1529,19 @@ export function ProjectSocialPosts({
     );
   }
 
+  // A section with nothing in it has nothing to search or filter.
+  const canFind =
+    tab === "calendar" ||
+    SECTION_ORDER.some(
+      (section) =>
+        section === tab &&
+        (Boolean(searchQuery) ||
+          provider !== null ||
+          postsInSection(posts, section).length > 0 ||
+          Boolean(cursors[section]) ||
+          (section === "attention" && reconnections.length > 0)),
+    );
+
   return (
     <section
       ref={sectionRef}
@@ -1570,16 +1589,14 @@ export function ProjectSocialPosts({
             }
           }}
         >
-          <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-3">
-            <div
-              className={cn(SOCIAL_TABS_ROW_CLASS_NAME, "items-center gap-3")}
-            >
+          <PageHeader
+            // The tabs below keep their own gap.
+            className="pb-0"
+            title={title}
+            tabs={
               <TabsList
                 aria-label={t("title")}
-                className={cn(
-                  SEGMENTED_TABS_LIST_CLASS_NAME,
-                  SOCIAL_TABS_LIST_CLASS_NAME,
-                )}
+                className={SEGMENTED_TABS_LIST_CLASS_NAME}
               >
                 {tabs.map((candidate) => {
                   const count =
@@ -1610,27 +1627,27 @@ export function ProjectSocialPosts({
                   );
                 })}
               </TabsList>
-            </div>
-            <PageSearchActions className={searchField ? undefined : "w-auto"}>
-              {tab === "calendar" ||
-              SECTION_ORDER.some((section) => section === tab)
-                ? searchField
-                : null}
-              {tab === "drafts" || tab === "attention" ? (
+            }
+            actions={actions}
+            search={canFind ? searchField : null}
+            filters={
+              canFind && tab !== "calendar" ? (
                 <SocialPlatformFilter
                   value={provider}
                   onChange={(next) => {
                     void setProvider(next);
                   }}
                 />
-              ) : null}
-              {actions}
-            </PageSearchActions>
-          </div>
+              ) : null
+            }
+          />
 
           {accountPrompt ? (
             <div
-              className="bg-card-background flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between"
+              className={cn(
+                LIST_BOX_CLASS,
+                "flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between",
+              )}
               data-testid={
                 accountPrompt === "reconnect"
                   ? "social-reconnect-prompt"
@@ -1839,8 +1856,26 @@ export function ProjectSocialPosts({
                     </ul>
                   ) : searchQuery ? (
                     <SocialPostNoMatches />
-                  ) : cursor || sectionReconnections.length > 0 ? null : (
-                    <EmptyState
+                  ) : cursor ||
+                    sectionReconnections.length > 0 ? null : provider !==
+                    null ? (
+                    <PageEmpty
+                      kind="none"
+                      title={tSearch("noMatches")}
+                      description={t("filterEmpty.description")}
+                      action={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => void setProvider(null)}
+                        >
+                          {t("filterEmpty.clear")}
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <PageEmpty
+                      kind="first"
                       description={t(`emptyHint.${section}`)}
                       icon={FileText}
                       title={t(`empty.${section}`)}

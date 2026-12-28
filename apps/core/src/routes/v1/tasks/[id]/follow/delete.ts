@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -8,13 +8,7 @@ import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { taskFollowersResponseSchema } from "@/schemas/task.schema";
 import { unfollowTask } from "@/services/task-follow.service";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "delete",
@@ -22,7 +16,7 @@ const route = createRoute({
   description:
     "Stop following the Task with your Soko Bot. Participation is unchanged. Not following is a no-op. Human session only.",
   tags: ["Tasks"],
-  request: { params: paramsSchema },
+  request: { params: taskParamsSchema },
   responses: {
     200: jsonSuccessResponse(taskFollowersResponseSchema, "Task followers"),
     401: jsonErrorResponse("Unauthorized"),

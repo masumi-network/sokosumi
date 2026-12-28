@@ -1,15 +1,22 @@
 {
   "serial": [
+    "src/services/seo-derived.postgres.test.ts",
+    "src/services/seo-impact-queue.postgres.test.ts",
+    "src/services/soko-bot-guest-turn.postgres.test.ts",
     "src/helpers/job-hire-network.postgres.test.ts",
     "src/routes/v1/coworkers/me/usage/post-spend.postgres.test.ts",
     "src/services/soko-bot-usage-spend.postgres.test.ts"
   ],
   "parallel": [
+    "src/services/date-only-columns.postgres.test.ts",
+    "src/services/json-column-nulls.postgres.test.ts",
+    "src/services/cmo-post-respacing.postgres.test.ts",
     "src/routes/health/ready.postgres.test.ts",
     "src/clients/masumi-payment-admission.postgres.test.ts",
     "src/helpers/__tests__/drop-task-event-debit.postgres.test.ts",
     "src/helpers/__tests__/history-task-amount-link.postgres.test.ts",
     "src/helpers/admin-seo-billing.postgres.test.ts",
+    "src/helpers/coworker-spend-guard-concurrency.postgres.test.ts",
     "src/helpers/data-table-column-defaults.postgres.test.ts",
     "src/helpers/data-table-layout.postgres.test.ts",
     "src/helpers/data-table-project.postgres.test.ts",
@@ -21,6 +28,7 @@
     "src/helpers/task-subtask-move.postgres.test.ts",
     "src/helpers/task-subtasks.postgres.test.ts",
     "src/helpers/user-deletion-tasks.races.postgres.test.ts",
+    "src/helpers/vendor-membership.postgres.test.ts",
     "src/helpers/workspace-deletion.races.postgres.test.ts",
     "src/lib/agent-catalog/hire.postgres.test.ts",
     "src/lib/credits/cmo-provider-mainnet-storage.postgres.test.ts",
@@ -47,8 +55,11 @@
     "src/routes/v1/jobs/network-dto.postgres.test.ts",
     "src/routes/v1/jobs/writes.postgres.test.ts",
     "src/routes/v1/mainnet-only-feature.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/events/daily-limit.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-charge-link.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-claim-ids.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/events/post-expected-status-races.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/events/post-idempotency.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-method-sweep.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-network-source.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-network-tag.postgres.test.ts",
@@ -65,6 +76,7 @@
     "src/routes/v1/tasks/[id]/integrations/search-console/reads/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/integrations/google-analytics/reads/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-corrections/post.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/seo-drafts/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-indexing/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-plan-history/post.postgres.test.ts",
     "src/routes/v1/tasks/task-readers-network.postgres.test.ts",
@@ -85,6 +97,7 @@
     "src/services/competitors.postgres.test.ts",
     "src/services/contact-capture.postgres.test.ts",
     "src/services/contact-companies.postgres.test.ts",
+    "src/services/contact-search-path.postgres.test.ts",
     "src/services/contact-search.postgres.test.ts",
     "src/services/contact-suggestions.postgres.test.ts",
     "src/services/contacts.postgres.test.ts",
@@ -96,6 +109,7 @@
     "src/services/evals/ownerbench/journey-checks.postgres.test.ts",
     "src/services/file-table-index.postgres.test.ts",
     "src/services/fundraising.postgres.test.ts",
+    "src/services/image-studio-daily-limit.postgres.test.ts",
     "src/services/image-studio-recovery.postgres.test.ts",
     "src/services/polar-credit-grant.postgres.test.ts",
     "src/services/polar-subscription-end.postgres.test.ts",
@@ -175,6 +189,10 @@
     "src/services/soko-bot-runtime/x402-calls.postgres.test.ts",
     "src/services/x402-job-payer.postgres.test.ts",
     "src/services/x402-job-settlement.postgres.test.ts",
-    "src/services/x402-job.postgres.test.ts"
+    "src/services/x402-job.postgres.test.ts",
+    "src/services/coworker-chat-runtime.postgres.test.ts",
+    "src/lib/soko-bot/daily-credit-cap.postgres.test.ts",
+    "src/routes/v1/admin/badge-campaigns/lifecycle.postgres.test.ts",
+    "src/routes/v1/chats/rooms/room-access.postgres.test.ts"
   ]
 }

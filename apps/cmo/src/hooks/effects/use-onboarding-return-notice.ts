@@ -19,6 +19,8 @@ export function useOnboardingReturnNotice(
 
   // The connection redirect's query has been read; a reload routes from Core.
   useEffect(() => {
+    if (window.location.pathname.startsWith("/design-system/onboarding/"))
+      return;
     const notice =
       connectReturnError(
         new URLSearchParams(window.location.search).get("connect"),

@@ -1,6 +1,5 @@
 "use client";
 
-import type { ProjectSeoMetric } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -33,11 +32,8 @@ export function seoAgentClicks(model: Pick<SeoWorkspaceModel, "data">) {
 }
 
 /** Shared chart selection state for Search performance and standalone Agent graphics. */
-export function useSeoAgentChartState(
-  model: Pick<SeoWorkspaceModel, "data">,
-  trendOverride?: ProjectSeoMetric,
-) {
-  const clicks = trendOverride ?? seoAgentClicks(model);
+export function useSeoAgentChartState(model: Pick<SeoWorkspaceModel, "data">) {
+  const clicks = seoAgentClicks(model);
   const demand = seoKeywordDemand(model.data, DEMAND_ROWS);
   const hasClicks = Boolean(
     clicks?.points.some((point) => (point.value ?? 0) > 0),
@@ -77,7 +73,7 @@ export function SeoAgentChartSwitch({
     >
       {/* The keyword searches lead: they show what the site can win, also before it gets clicks. */}
       <ToggleGroupItem value="keywords" className={CHART_SWITCH_ITEM_CLASS}>
-        <SEO_FIGURE_ICON.searches aria-hidden className="text-chart-4" />
+        <SEO_FIGURE_ICON.searches aria-hidden />
         {t("agent.chartKeywords")}
       </ToggleGroupItem>
       <ToggleGroupItem value="clicks" className={CHART_SWITCH_ITEM_CLASS}>
@@ -85,16 +81,6 @@ export function SeoAgentChartSwitch({
         {t("metrics.clicks")}
       </ToggleGroupItem>
     </ToggleGroup>
-  );
-}
-
-/** Whether the Agent tab has a picture to show, so a card can offer it before drawing it. */
-export function seoAgentGraphicAvailable(
-  model: Pick<SeoWorkspaceModel, "data">,
-) {
-  return Boolean(
-    seoAgentClicks(model) ||
-      seoKeywordDemand(model.data, DEMAND_ROWS).rows.length,
   );
 }
 

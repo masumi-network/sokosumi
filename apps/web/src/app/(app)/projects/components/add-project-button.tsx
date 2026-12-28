@@ -9,15 +9,21 @@ import { useCreateProjectModal } from "./create-project-modal";
 
 interface AddProjectButtonProps {
   label: string;
+  variant?: "default" | "primary";
   className?: string;
 }
 
-export function AddProjectButton({ label, className }: AddProjectButtonProps) {
+export function AddProjectButton({
+  label,
+  variant,
+  className,
+}: AddProjectButtonProps) {
   const { handleOpen } = useCreateProjectModal();
 
   return (
     <Button
       type="button"
+      variant={variant}
       className={cn("gap-1.5", className)}
       onClick={handleOpen}
     >

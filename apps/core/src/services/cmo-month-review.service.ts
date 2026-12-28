@@ -4,6 +4,7 @@ import {
   CMO_SOKO_BOT_VERSION_ID,
   type CmoCalendarEntry,
   type CmoPillar,
+  cmoChecksPostFaults,
   cmoRevisedWritingSkills,
   cmoUsesEditorialCraft,
   getSokoBotVersion,
@@ -13,6 +14,12 @@ import {
   WRITING_SKILLS,
   writingSkillsBrief,
 } from "@sokosumi/soko-bot";
+import {
+  SOCIAL_POST_TEXT_LIMITS,
+  type SocialPostProvider,
+  socialPostTextLength,
+  socialPostTextLimit,
+} from "@sokosumi/utils";
 import { z } from "zod";
 import { notifyCusoLowCreditsAfterCharge } from "@/helpers/cuso-low-credit-notification";
 import { createNetworkScope } from "@/lib/db/network-scope";
@@ -20,7 +27,10 @@ import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
 import {
   bannedCopyProblems,
+  brandNameProblem,
+  cutOpeningProblem,
   isYoutubeShortFormat,
+  templateLabelProblem,
   youtubeTitleProblem,
 } from "@/lib/social-post-writing";
 import {
@@ -50,6 +60,11 @@ import { isMarketingFilePiece } from "@/services/marketing-strategy.service";
 import { readMarketingPieceText } from "@/services/marketing-strategy-files.service";
 import { otherClaimArgued } from "@/services/social-posts.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
+import {
+  memeLines,
+  shortOpeningProblem,
+  weeklyCopyProblem,
+} from "./cmo-post-formats";
 
 /**
  * Once the month is made, Jev, a separate evaluation model, reads every
@@ -203,6 +218,8 @@ const READ_CHARS = 1_500;
 /** A piece asks one question per rule, so a full-rubric batch holds 3 pieces; guardrail-only batches ask ~5 questions and safely hold 6. */
 const PIECES_PER_CHECK = 3;
 const PIECES_PER_GUARDRAIL_CHECK = 6;
+/** cmo-v45's fault rules add two or three questions a piece, so its guardrail batches hold 4. */
+const PIECES_PER_FAULT_CHECK = 4;
 /** Below this Jev is not confident a piece holds the bar; raised from 0.35 so mediocre slop gets rewritten. */
 export const CMO_MONTH_REVIEW_PASS_PROBABILITY = 0.55;
 /** Bound concurrent Jev batches so big months never burst 100+ calls at once. */
@@ -212,7 +229,7 @@ const JEV_RETRY_DELAY_MS = 50;
 
 /** Crisp human-and-non-slop gate asked on legacy (cmo-v31 and older) full-rubric reviews. */
 export const CMO_HUMAN_NON_SLOP_RULE =
-  "It reads like a real founder or marketer of this business wrote it without wincing: natural first-person voice, no generic textbook advice, no third-person self-citation ('Brand's page states...'), no leaked prompt labels ('Hook:', 'Slide 1:') and no unprompted compliance disclaimers.";
+  "It reads like a real founder or marketer of this business wrote it without wincing: natural first-person voice, no generic textbook advice, no third-person self-citation ('Brand's page states...'), no leaked prompt labels ('Hook:', 'Slide 1:') and no private fact-check notes or explanations of missing evidence. Keep required disclosures. Captions describe only what the visual mode can show. Graphic cards and generated pictures cannot document a real screen.";
 
 /** Atomic guardrail 1 (cmo-v32+): blocks third-person self-citation and brochure copy while allowing direct first-person voice, natural product/plan/feature statements, and standalone educational/humor posts. */
 export const CMO_GUARDRAIL_VOICE_POV_RULE =
@@ -220,11 +237,70 @@ export const CMO_GUARDRAIL_VOICE_POV_RULE =
 
 /** Atomic guardrail 2 (cmo-v32+): clean publishable public copy with zero leaked prompt/visual meta-talk. */
 export const CMO_GUARDRAIL_CLEAN_COPY_RULE =
-  "Its public copy is ready to publish as-is, with no leaked prompt labels ('Hook:', 'Slide 1:', 'CTA:'), no internal visual or filming directions inside the public caption, and no unprompted compliance disclaimers.";
+  "Its public copy is ready to publish as-is, with no leaked prompt labels ('Hook:', 'Slide 1:', 'CTA:'), no internal visual or filming directions inside the public caption, and no private fact-check notes or explanations of missing evidence. Keep required disclosures. A generated illustration or graphic card cannot substantiate a claim to show screenshots. Check the caption against visualMode and the actual slide headlines.";
 
 /** Crisp factual-grounding gate asked whenever `brandFacts` are attached. */
 export const CMO_FACTUAL_GROUNDING_RULE =
-  "Any specific number, price, trial length, customer attribution, or product claim matches the Brand Brain, site pages, industry research, strategy offer, or approved brief without inventing or contradicting facts.";
+  "Any specific number, price, trial length, customer attribution, or product claim matches the Brand Brain, site pages, industry research, strategy offer, or approved brief without inventing or contradicting facts. Check built-in versus optional workflows and that the linked page actually delivers the promised action.";
+
+/**
+ * cmo-v45 fault rules, from what a human reviewer fixed on 281 live posts.
+ * Each names a fault, never a style: Jev must not push longer, more
+ * explanatory or more salesy copy, so a short post in the founder's voice
+ * passes them all.
+ */
+export const CMO_FAULT_NO_LEAK_RULE =
+  "It says nothing the business would keep to itself: no internal plans, targets, outreach or prospect lists, fundraising or accelerator plans (for example 'the teams we want to meet through our accelerator'), private numbers or notes meant for the team. What the business already says in public passes.";
+
+export const CMO_FAULT_NAMES_RULE =
+  "A stranger who has never used the product understands every name in it: an internal feature, plan, program or tool name the reader would not know either says what it is in a few words or is replaced by what it does. The business's own name, its main product and common words pass. A short post passes; never ask for more explanation than one plain phrase.";
+
+export const CMO_FAULT_VISUAL_MATCH_RULE =
+  "Its caption and the words shown on its visual (headline, slideHeadlines, hookLine, script) agree: no different number, price, product, date, step order or claim between them, and the caption never describes something visualMode cannot show. A piece with no visual words passes.";
+
+/** Added to the facts question on cmo-v45: claims about people in general need a source too. */
+const CMO_FAULT_SOURCED_CLAIMS =
+  " Also reject a claim about what most, many or a share of people, buyers or teams do, feel or need ('most sales teams…', '7 in 10 buyers…') unless brandFacts, the approved brief or a source the post names holds it.";
+
+/** The fault rules a piece is asked; the visual rule only where the visual carries words. */
+function faultRules(
+  piece: Pick<CmoMadePiece, "script" | "hookLine" | "slideHeadlines">,
+): string[] {
+  const visualWords = Boolean(
+    piece.script || piece.hookLine || piece.slideHeadlines?.length,
+  );
+  return [
+    CMO_FAULT_NO_LEAK_RULE,
+    CMO_FAULT_NAMES_RULE,
+    ...(visualWords ? [CMO_FAULT_VISUAL_MATCH_RULE] : []),
+  ];
+}
+
+/** cmo-v45: what code finds wrong in a made post, before Jev reads it. */
+export function cmoPostFaultProblems(
+  entry: Pick<CmoCalendarEntry, "channel" | "format">,
+  text: string,
+  brandName: string | null,
+  /** The X account's tier: Premium posts may run past 280. */
+  subscriptionType?: string | null,
+): string[] {
+  const problems: string[] = [];
+  const misspelled = brandNameProblem(text, brandName);
+  if (misspelled) problems.push(`it ${misspelled}`);
+  const label = templateLabelProblem(text);
+  if (label) problems.push(`it ${label}`);
+  if (!Object.hasOwn(SOCIAL_POST_TEXT_LIMITS, entry.channel)) return problems;
+  const provider = entry.channel as SocialPostProvider;
+  const cut = cutOpeningProblem(provider, text, entry.format);
+  if (cut) problems.push(cut);
+  const length = socialPostTextLength(provider, text);
+  const limit = socialPostTextLimit(provider, subscriptionType);
+  if (provider === "x" && entry.format !== "thread" && length > limit)
+    problems.push(
+      `it is ${length} characters as X counts them (each link counts 23); keep it within ${limit}`,
+    );
+  return problems;
+}
 
 /** Revised writing skills Jev (legacy) and rewrite runs hold pieces to (includes CMO's specific LinkedIn skill). */
 const CMO_REVIEW_WRITING_SKILLS = cmoRevisedWritingSkills(
@@ -233,11 +309,20 @@ const CMO_REVIEW_WRITING_SKILLS = cmoRevisedWritingSkills(
 );
 
 function rulesForPiece(
-  piece: Pick<CmoMadePiece, "channel" | "format">,
+  piece: Pick<
+    CmoMadePiece,
+    "channel" | "format" | "script" | "hookLine" | "slideHeadlines"
+  >,
   guardrailOnly = false,
+  faultChecks = false,
 ): string[] {
+  const faults = faultChecks ? faultRules(piece) : [];
   if (guardrailOnly) {
-    return [CMO_GUARDRAIL_VOICE_POV_RULE, CMO_GUARDRAIL_CLEAN_COPY_RULE];
+    return [
+      CMO_GUARDRAIL_VOICE_POV_RULE,
+      CMO_GUARDRAIL_CLEAN_COPY_RULE,
+      ...faults,
+    ];
   }
   return [
     ...new Set([
@@ -247,6 +332,7 @@ function rulesForPiece(
         CMO_REVIEW_WRITING_SKILLS,
       ),
       CMO_HUMAN_NON_SLOP_RULE,
+      ...faults,
     ]),
   ];
 }
@@ -260,6 +346,7 @@ export type CmoMadeSlide = {
 };
 
 export interface CmoMadePiece {
+  visualMode?: string;
   id: string;
   channel: string;
   format: string;
@@ -446,6 +533,8 @@ function extraCopyProblems(parts: {
 async function madePieces(
   version: { id: string },
   calendar: readonly CmoCalendarEntry[],
+  /** cmo-v45: the brand's name, for the code half of the fault checks. */
+  faultChecks?: { brandName: string | null },
 ): Promise<CmoMadePiece[]> {
   const made = calendar.filter(
     (entry) =>
@@ -462,6 +551,7 @@ async function madePieces(
     return UUID_ID_SCHEMA.safeParse(candidate).success ? [candidate] : [];
   });
   const firstCommentById = new Map<string, string>();
+  const subscriptionById = new Map<string, string | null>();
   if (socialPostIds.length > 0 && prisma.socialPost?.findMany) {
     try {
       const rows = await prisma.socialPost.findMany({
@@ -469,9 +559,17 @@ async function madePieces(
           marketingStrategyId: version.id,
           id: { in: [...new Set(socialPostIds)] },
         },
-        select: { id: true, firstComment: true },
+        select: {
+          id: true,
+          firstComment: true,
+          socialConnection: { select: { subscriptionType: true } },
+        },
       });
       for (const row of rows ?? []) {
+        subscriptionById.set(
+          row.id,
+          row.socialConnection?.subscriptionType ?? null,
+        );
         const comment = row.firstComment?.trim();
         if (comment) firstCommentById.set(row.id, comment);
       }
@@ -484,7 +582,7 @@ async function madePieces(
     }
   }
   const pieces = await Promise.all(
-    made.map(async (entry): Promise<CmoMadePiece | null> => {
+    made.map(async (entry, index): Promise<CmoMadePiece | null> => {
       const text = isMarketingFilePiece(entry)
         ? await readMarketingPieceText(version, entry.id).catch(() => null)
         : (entry.draft ?? null);
@@ -521,6 +619,8 @@ async function madePieces(
         id: entry.id,
         channel: entry.channel,
         format: entry.format,
+        visualMode:
+          entry.imageTreatment ?? entry.shortFormat ?? entry.pictureKind,
         title: entry.title,
         text: text.slice(0, READ_CHARS),
         ...(script ? { script: script.slice(0, READ_CHARS) } : {}),
@@ -536,6 +636,25 @@ async function madePieces(
         ...(entry.videoOf ? { videoOf: entry.videoOf, skipPillar: true } : {}),
         problems: [
           ...cmoCountedProblems(entry.channel, entry.format, text),
+          ...(faultChecks && !isMarketingFilePiece(entry)
+            ? cmoPostFaultProblems(
+                entry,
+                text,
+                faultChecks.brandName,
+                subscriptionById.get(postKey),
+              )
+            : []),
+          ...[
+            weeklyCopyProblem(entry, made.slice(0, index)),
+            !entry.videoOf && (script || hookLine)
+              ? shortOpeningProblem(script, hookLine)
+              : null,
+            entry.angle === "industry_humor" &&
+            entry.format === "image" &&
+            !memeLines(text).length
+              ? "Write the buyer situation and meme punchline on separate lines."
+              : null,
+          ].filter((problem): problem is string => !!problem),
           ...extraCopyProblems({
             script,
             hookLine,
@@ -788,14 +907,14 @@ export type CmoBrandFacts = Pick<
       string,
       { answer: string; facts: string[]; ownerCorrection?: string }
     >;
-    sitePages?: { url: string; title: string; facts: string[] }[];
+    sitePages?: Pick<CmoSitePage, "url" | "title" | "facts" | "purpose">[];
     industryResearch?: { id: string; point: string; sourceTitle: string }[];
     planOffer: MarketingStrategyPlan["offer"];
   };
 
 function formatSitePagesForFacts(
   pages:
-    | readonly Pick<CmoSitePage, "url" | "title" | "facts">[]
+    | readonly Pick<CmoSitePage, "url" | "title" | "facts" | "purpose">[]
     | null
     | undefined,
 ): NonNullable<CmoBrandFacts["sitePages"]> | undefined {
@@ -805,6 +924,7 @@ function formatSitePagesForFacts(
     .map((page) => ({
       url: page.url,
       title: page.title,
+      purpose: page.purpose,
       facts: page.facts.slice(0, MAX_SITE_FACTS_PER_PAGE),
     }))
     .filter((page) => page.title || page.facts.length > 0);
@@ -853,7 +973,7 @@ const attemptedResearchByFacts = new WeakMap<
 const rawSitePagesByFacts = new WeakMap<object, readonly CmoSitePage[]>();
 
 function isFullSitePage(
-  page: Pick<CmoSitePage, "url" | "title" | "facts">,
+  page: Pick<CmoSitePage, "url" | "title" | "facts" | "purpose">,
 ): page is CmoSitePage {
   return "noteFileId" in page && "summary" in page;
 }
@@ -862,7 +982,9 @@ export function cmoBrandFacts(
   brain: BrandBrain,
   planOffer: MarketingStrategyPlan["offer"],
   extra?: {
-    sitePages?: readonly Pick<CmoSitePage, "url" | "title" | "facts">[] | null;
+    sitePages?:
+      | readonly Pick<CmoSitePage, "url" | "title" | "facts" | "purpose">[]
+      | null;
     industry?:
       | readonly Pick<
           CmoIndustryResearch["items"][number],
@@ -1032,6 +1154,8 @@ export async function readCmoMonth(input: {
    * subjective writing-style judge, batching 6 pieces per call instead of 3.
    */
   guardrailOnly?: boolean;
+  /** cmo-v45: also ask the fault rules and hold claims about people in general to a source. */
+  faultChecks?: boolean;
   pieces: readonly CmoMadePiece[];
   maxConcurrency?: number;
   retryDelayMs?: number;
@@ -1044,8 +1168,11 @@ export async function readCmoMonth(input: {
 > {
   const { pillars, voice, facts } = input;
   const guardrailOnly = input.guardrailOnly === true;
+  const faultChecks = input.faultChecks === true;
   const batchSize = guardrailOnly
-    ? PIECES_PER_GUARDRAIL_CHECK
+    ? faultChecks
+      ? PIECES_PER_FAULT_CHECK
+      : PIECES_PER_GUARDRAIL_CHECK
     : PIECES_PER_CHECK;
   const concurrency = Math.max(
     1,
@@ -1065,7 +1192,7 @@ export async function readCmoMonth(input: {
 
   const runBatch = async (batch: CmoMadePiece[]) => {
     const pieceRules = batch.map((piece) =>
-      rulesForPiece(piece, guardrailOnly),
+      rulesForPiece(piece, guardrailOnly, faultChecks),
     );
     const { productReference, pagePathsByPieceId } =
       buildJevBatchProductReference(
@@ -1086,9 +1213,10 @@ export async function readCmoMonth(input: {
         const subject = hasExtras(piece)
           ? `piece ${index} (its visible public copy: text plus any script, hookLine, slideHeadlines and firstComment; ignore artist visualDirection notes)`
           : `the text of piece ${index}`;
-        const factsInstructions = hasProductReference
-          ? `Is ${subject} free of fabricated or contradicted facts compared with brandFacts, productReference, and this piece's approved brief, claim, or story context? Specific numbers, prices, trial lengths, launches, or customer stories grounded in brandFacts, productReference, or this piece's approvedBrief/approvedClaim/approvedStory pass (answer true), as do general advice, opinions, metaphors, creative hooks, and obvious satirical humor/memes/comedic dialogues without unverified business claims; only answer false when it states a concrete price, trial length, metric, customer attribution, or product capability that contradicts brandFacts or invents specifics unsupported by those sources.`
-          : `Is ${subject} free of fabricated or contradicted facts compared with brandFacts and this piece's approved brief, claim, or story context? Specific numbers, prices, trial lengths, launches, or customer stories grounded in either brandFacts or this piece's approvedBrief/approvedClaim/approvedStory pass (answer true), as do general advice, opinions, metaphors, creative hooks, and obvious satirical humor/memes/comedic dialogues without unverified business claims; only answer false when it states a concrete price, trial length, metric, customer attribution, or product capability that contradicts brandFacts or invents specifics unsupported by either source.`;
+        const evidence = hasProductReference
+          ? "brandFacts and productReference"
+          : "brandFacts";
+        const factsInstructions = `Is ${subject} consistent with ${evidence}? Check prices, trial terms, numbers, customer attribution, built-in versus optional capabilities and whether the linked page purpose supports the promised action. The approvedBrief/approvedClaim/approvedStory can support specifics but cannot override contradictory site evidence or owner corrections. General advice, opinions, creative hooks and obvious satire pass without sourcing. Reject unsupported factual claims.${faultChecks ? CMO_FAULT_SOURCED_CLAIMS : ""}`;
         return [
           ...(pillars.length > 0 && !piece.skipPillar
             ? [
@@ -1150,6 +1278,7 @@ export async function readCmoMonth(input: {
           piece: index,
           network: piece.channel,
           format: piece.format,
+          visualMode: piece.visualMode,
           title: piece.title,
           text: piece.text,
           ...(piece.brief ? { approvedBrief: piece.brief.slice(0, 600) } : {}),
@@ -1499,7 +1628,7 @@ export async function advanceCmoMonthReview(input: {
   now: Date;
   rewriteChunkSize?: number;
   startRewrite: (message: string, clientTurnId: string) => Promise<unknown>;
-}): Promise<void> {
+}): Promise<"done" | "pending"> {
   const { version, strategy, now } = input;
   const before = parseCmoMonthReview(version.monthReview);
   const resuming = Boolean(before?.incomplete?.length);
@@ -1509,7 +1638,7 @@ export async function advanceCmoMonthReview(input: {
     !resuming &&
     (before.round === 2 || (!before.rewriteRunId && !hasQueuedRewrites))
   )
-    return;
+    return "done";
   if (before && !resuming) {
     const run = before.rewriteRunId
       ? input.runs.find(
@@ -1520,7 +1649,7 @@ export async function advanceCmoMonthReview(input: {
       run &&
       ["STARTING", "RUNNING", "CANCEL_REQUESTED"].includes(run.status)
     ) {
-      return;
+      return "pending";
     }
     if (before.rewriteRunId && !run) {
       const dispatchedAtMs = Date.parse(
@@ -1530,7 +1659,7 @@ export async function advanceCmoMonthReview(input: {
         !Number.isNaN(dispatchedAtMs) &&
         now.getTime() - dispatchedAtMs < CMO_REWRITE_DISPATCH_STALE_MS
       ) {
-        return;
+        return "pending";
       }
       // Process crashed between CAS-saving rewriteRunId and creating the turn:
       // re-dispatch the pending chunk idempotently under the same run id
@@ -1571,7 +1700,7 @@ export async function advanceCmoMonthReview(input: {
           },
           data: { monthReview: refreshed },
         });
-        if (updated.count === 0) return;
+        if (updated.count === 0) return "pending";
         await input.startRewrite(
           cmoRewriteMessage({
             businessName: input.businessName,
@@ -1583,7 +1712,7 @@ export async function advanceCmoMonthReview(input: {
           }),
           before.rewriteRunId,
         );
-        return;
+        return "pending";
       }
     }
     // Dispatch the next queued rewrite chunk (without re-running Jev) before Round 2.
@@ -1643,7 +1772,7 @@ export async function advanceCmoMonthReview(input: {
             monthReview: persisted,
           },
         });
-        if (updated.count === 0) return;
+        if (updated.count === 0) return "pending";
         try {
           await input.startRewrite(
             cmoRewriteMessage({
@@ -1672,7 +1801,7 @@ export async function advanceCmoMonthReview(input: {
             .catch(() => undefined);
           throw error;
         }
-        return;
+        return "pending";
       }
       // If all queued pieces are now gone (e.g. past/skipped) and no rewrite
       // run ever started, clear the queue and finish Round 1 without Round 2.
@@ -1689,7 +1818,7 @@ export async function advanceCmoMonthReview(input: {
             data: { monthReview: withoutQueue as Prisma.InputJsonValue },
           })
           .catch(() => undefined);
-        return;
+        return "done";
       }
     }
   }
@@ -1709,10 +1838,17 @@ export async function advanceCmoMonthReview(input: {
       .catch(() => undefined);
   };
   const round = before ? (resuming ? before.round : 2) : 1;
-  const made = await madePieces(version, strategy.calendar);
+  const faultChecks = cmoChecksPostFaults(
+    getSokoBotVersion(input.versionId ?? CMO_SOKO_BOT_VERSION_ID),
+  );
+  const made = await madePieces(
+    version,
+    strategy.calendar,
+    faultChecks ? { brandName: input.businessName } : undefined,
+  );
   if (made.length === 0) {
     await clearDrainedQueue();
-    return;
+    return "done";
   }
   const pendingIds = resuming ? new Set(before!.incomplete) : null;
   const toCheck = pendingIds
@@ -1738,8 +1874,8 @@ export async function advanceCmoMonthReview(input: {
   const reviewSitePages = facts ? (rawSitePagesByFacts.get(facts) ?? []) : [];
   const reviewUsesProductContext =
     input.versionId === undefined
-      ? cmoUsesEditorialCraft(getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).skills)
-      : cmoUsesEditorialCraft(getSokoBotVersion(input.versionId).skills);
+      ? cmoUsesEditorialCraft(getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID))
+      : cmoUsesEditorialCraft(getSokoBotVersion(input.versionId));
   const productContext =
     reviewUsesProductContext &&
     toCheck.length > 0 &&
@@ -1762,6 +1898,7 @@ export async function advanceCmoMonthReview(input: {
           facts,
           productContext,
           guardrailOnly: reviewUsesProductContext,
+          faultChecks,
           pieces: toCheck,
         })
       : { pieces: {}, writing: {}, costUsd: 0 };
@@ -1825,7 +1962,7 @@ export async function advanceCmoMonthReview(input: {
     Object.keys(mergedWriting).length === 0
   ) {
     await clearDrainedQueue();
-    return;
+    return "done";
   }
   const review: CmoMonthReview = {
     round,
@@ -1883,7 +2020,8 @@ export async function advanceCmoMonthReview(input: {
       monthReview: persistedReview,
     },
   });
-  if (stored.count === 0 || !runId) return;
+  if (stored.count === 0) return "pending";
+  if (!runId) return remainingIncomplete.length === 0 ? "done" : "pending";
   try {
     await input.startRewrite(
       cmoRewriteMessage({
@@ -1914,4 +2052,5 @@ export async function advanceCmoMonthReview(input: {
       .catch(() => undefined);
     throw error;
   }
+  return "pending";
 }

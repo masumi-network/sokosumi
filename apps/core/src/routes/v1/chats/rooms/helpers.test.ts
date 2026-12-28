@@ -183,11 +183,28 @@ describe("validateChatCoworkerIds", () => {
         id: { in: ["cow_1"] },
         sokoBotId: null,
         ...buildCoworkerUsableInWorkspaceWhere(workspaceId),
-        AND: [{ baseURL: { not: null } }, { baseURL: { not: "" } }],
+        AND: [
+          {
+            OR: [
+              { AND: [{ baseURL: { not: null } }, { baseURL: { not: "" } }] },
+              { chatRuntimeOwnerUserId: { not: null } },
+            ],
+          },
+        ],
         capabilities: { has: "chat" },
       },
-      select: { id: true, baseURL: true },
+      select: { id: true, baseURL: true, chatRuntimeOwnerUserId: true },
     });
+  });
+
+  it("admits a pull Coworker, which has no provider URL but an owner's runtime", async () => {
+    coworkerFindManyMock.mockResolvedValue([
+      { id: "cow_pull", baseURL: null, chatRuntimeOwnerUserId: "user_1" },
+    ]);
+
+    await expect(
+      validateChatCoworkerIds(["cow_pull"], workspaceId, tx),
+    ).resolves.toEqual(["cow_pull"]);
   });
 
   it("rejects coworkers not usable in the workspace", async () => {

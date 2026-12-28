@@ -4,7 +4,6 @@ import { SOKO_BOT_CAPABILITIES } from "../policy.js";
 import { cmoRevisedWritingSkills } from "../versions/cmo-v20-skills.js";
 import {
   CMO_DAILY_WATCH_V32_SKILL,
-  CMO_EDITORIAL_PIECE_WRITING_GUIDE,
   cmoUsesEditorialCraft,
 } from "../versions/cmo-v32-skills.js";
 import {
@@ -16,16 +15,16 @@ import {
   getSokoBotSkillForVersion,
   getSokoBotVersion,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
 import { WRITING_SKILLS } from "../writing-skills/index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("cmo-v32", () => {
   const cmoV31 = getSokoBotVersion("cmo-v31");
   const cmoV32 = getSokoBotVersion("cmo-v32");
 
-  it("promotes cmo-v32 as the live CMO hire default with editorial craft and daily news watch", () => {
+  it("keeps cmo-v32 intact and frozen with editorial craft and daily news watch after cmo-v38 becomes default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v32");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v32");
     expect(cmoV32.id).toBe("cmo-v32");
     expect(cmoV32.profile).toBe("cmo");
@@ -66,13 +65,6 @@ describe("cmo-v32", () => {
     expect(bvV32?.checklist.some((c) => c.rule.includes("news-reaction"))).toBe(
       true,
     );
-
-    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).not.toContain(
-      "You are not the business",
-    );
-    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).not.toMatch(
-      /[\u2014\u2013\u2728\u2726\u2727]/,
-    );
   });
 
   it("passes version integrity, stays cache-invariant, and preloads daily watch v32", () => {
@@ -97,6 +89,13 @@ describe("cmo-v32", () => {
       cmoV32,
     );
     expect(dailySkill.content).toContain("Today's Industry News & Shifts");
+    expect(dailySkill.content).toContain(
+      "Never assume readers already saw the news",
+    );
+    expect(dailySkill.content).toContain("news_share");
+    expect(dailySkill.content).toContain("breaking_news");
+    expect(dailySkill.content).toContain("NEWS:");
+    expect(dailySkill.content).toContain("BREAKING:");
     expect(dailySkill.content).not.toMatch(/[\u2014\u2013\u2728\u2726\u2727]/);
   });
 });

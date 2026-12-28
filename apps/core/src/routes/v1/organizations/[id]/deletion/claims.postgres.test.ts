@@ -322,7 +322,7 @@ describe.runIf(enabled)(
           evaluateLockedOrganizationDeletion(
             org,
             userId,
-            tx as Prisma.TransactionClient,
+            tx as unknown as Prisma.TransactionClient,
           ),
         );
         expect(completedReads).toEqual(

@@ -42,11 +42,7 @@ import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import {
-  ACTION_CAPABILITIES,
-  ACTION_RECEIPT_CAPABILITIES,
-  actionInputHash,
-} from "@/lib/soko-bot/action-receipts";
+import { actionInputHash } from "@/lib/soko-bot/action-receipts";
 import {
   evaluateTurnWebTaint,
   isCapabilityWebTaintSensitive,
@@ -65,9 +61,10 @@ import {
 } from "@/lib/soko-bot/persisted-value";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import {
-  turnReasoningEffortOptions,
-  turnRunModel,
-} from "@/lib/soko-bot/turn-model";
+  ACTION_CAPABILITIES,
+  ACTION_RECEIPT_CAPABILITIES,
+} from "@/lib/soko-bot/tool-effects";
+import { isCmoBrandBrainTurn, turnRunModel } from "@/lib/soko-bot/turn-model";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
 import { resolveRunnableSokoBotVersion } from "@/services/soko-bot-version.service";
 import { deduplicateAccountQuestionInAnswer } from "./account-question";
@@ -88,7 +85,7 @@ import {
 import { emitStoredRouteDecisionReceipt } from "./decision-receipts";
 import type { PreparedDeferredTools } from "./deferred-tools";
 import { evaluationBinding } from "./evaluation-dispatch";
-import { SOKO_BOT_ARCHIVE_GUIDANCE } from "./evaluation-preparation";
+import type { ReasoningEffort } from "./reasoning-effort";
 import {
   type ChainPlan,
   readRequestPlan,
@@ -98,11 +95,24 @@ import { fitToolResult, TOOL_RESULT_SHORTENED_EVENT } from "./tool-result-fit";
 import { modelContextBlock, modelContextParts } from "./turn-model-context";
 import type { TurnPart } from "./turn-parts";
 
+const SOKO_BOT_ARCHIVE_GUIDANCE =
+  'Archiving: when the owner asks you to archive Tasks, archive them with archive_task; several in one turn is fine, and "all my X tasks" means finding them with list_tasks and archiving each. Ask in chat only when it is unclear which Tasks they mean. Read each Task first and pass its exact updatedAt. Archiving hides a Task from the board and keeps its history; it does not cancel work. A Task that is running or waiting for input cannot be archived as it is: when the owner wants it gone, cancel it with reply_to_task status CANCELED, the comment saying why, then archive it. Say a Task was archived only after archive_task succeeded.';
+
 /**
  * The parts of a turn every runtime shares, whether the loop runs inside Core
  * or in the bot's sandbox: the prompt, tool execution with its audit events,
  * and turning the model's final text into the answer the owner reads.
  */
+
+/** Bound combined reasoning and visible output per agent call. Preserve tighter caller limits. */
+export function agentOutputLimit(requested: unknown): number {
+  const limit = 32_000;
+  return typeof requested === "number" &&
+    Number.isSafeInteger(requested) &&
+    requested > 0
+    ? Math.min(requested, limit)
+    : limit;
+}
 
 /** Upper bound on model steps in one 15-minute turn. */
 export const SOKO_BOT_MAX_STEPS = 40;
@@ -468,7 +478,7 @@ const ACTION_PROOF_INSTRUCTION =
   'Final response MUST be one JSON object: {"kind":"REPORT"|"CLARIFY"|"SILENT","message":string|null,"question":"TARGET"|"SCOPE"|"TIME"|"APPROVAL"|"DETAILS"|null,"observationToolCallIds":[]}. "message" is what you say to the owner in your own words: what you found, a draft, what happens next, or the one question you need answered. Never state in "message" that you created, assigned, sent, scheduled, hired, posted or changed anything, or name ids: Core lists every verified action from its receipts above your message, and a claim it cannot verify misleads the owner. To explain task/job status or project social accounts/posts, copy the evidenceToolCallId from successful get_task_status, get_job_status, list_project_social_accounts, list_social_posts, or get_social_post read results into observationToolCallIds. Use CLARIFY when required information is missing and ask in "message". Use SILENT when there is nothing new worth flagging.';
 
 const CMO_SELF_CONTAINED_ACTION_PROOF_INSTRUCTION =
-  'Final response MUST be one JSON object: {"kind":"REPORT"|"CLARIFY"|"SILENT","message":string|null,"question":"TARGET"|"SCOPE"|"TIME"|"APPROVAL"|"DETAILS"|null,"observationToolCallIds":[]}. "message" is your self-contained reply to the owner in plain words: state concisely only the changes confirmed by completed tool results in this turn (write_strategy postsChanged and direct social post or schedule tools), what changed versus stayed untouched, and what still needs the owner\'s action or approval. Never claim a change that is not confirmed by a completed tool result in this turn, and never expose raw internal ids. To explain project social accounts or posts, copy the evidenceToolCallId from successful list_project_social_accounts, list_social_posts, or get_social_post read results into observationToolCallIds. Use CLARIFY when required information is missing and ask in "message". Use SILENT when there is nothing new worth flagging.';
+  'Final response MUST be one JSON object: {"kind":"REPORT"|"CLARIFY"|"SILENT","message":string|null,"question":"TARGET"|"SCOPE"|"TIME"|"APPROVAL"|"DETAILS"|null,"observationToolCallIds":[]}. "message" is your self-contained reply to the owner in plain words: state concisely only the changes confirmed by completed tool results in this turn (write_strategy postsChanged and direct social post or schedule tools), what changed versus stayed untouched, and what still needs the owner\'s action or approval. When asked for wording or a rewrite in chat, deliver the complete copy in message, separated from any status report. First-person copy speaks for the owner. Do not save or schedule it unless requested. For media, distinguish a script from a started job and a finished file. If generation was refused, say it did not start. Avoid unrelated posting updates. When discussing publication, state any channel limitation. Never claim a change that is not confirmed by a completed tool result in this turn, and never expose raw internal ids. To explain project social accounts or posts, copy the evidenceToolCallId from successful list_project_social_accounts, list_social_posts, or get_social_post read results into observationToolCallIds. Use CLARIFY when required information is missing and ask in "message". Use SILENT when there is nothing new worth flagging.';
 
 /** Action-proof wrapper for a version; legacy versions keep ACTION_PROOF_INSTRUCTION byte-for-byte. */
 export function actionProofInstruction(
@@ -506,11 +516,12 @@ export interface PreparedTurn {
    */
   toolDescriptions: Partial<Record<SokoBotCapability, string>>;
   requiresActionProof: boolean;
+  ownerRequest?: string;
   meetingPrep: boolean;
   /** Briefs the runtime runs side by side before the message (turn-parts). */
   parts: readonly TurnPart[];
   /** Provider options for how hard the model thinks on this turn. */
-  reasoningEffort: ReturnType<typeof turnReasoningEffortOptions>;
+  reasoningEffort?: ReasoningEffort;
   /** Version explicitly enables parallel read batching (`E16`). */
   parallelReads: boolean;
   /**
@@ -533,6 +544,7 @@ export interface PreparedTurn {
   trendRadar?: boolean;
   /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
   launchVideoStorytelling?: boolean;
+  referenceShortVideos?: boolean;
   /** Opt-in CMO Marketing Council flag (extends skill reader schemas with `advisors`). */
   marketingCouncil?: boolean;
   /** E8 deterministic stall detector in the runner loop; off when omitted. */
@@ -598,7 +610,7 @@ export function prepareDeferredTools(
  * (`startBackgroundRun` refuses the rest). Offered on Core-started turns, it
  * was called and refused 36 times in the week to 2026-11-25.
  */
-function mayStartBackgroundRun(turn: {
+function isDirectChat(turn: {
   source: string | null;
   chainDepth: number;
 }): boolean {
@@ -661,7 +673,7 @@ export function offeredCapabilities(
   version: SokoBotVersion,
   authorized: Pick<
     AuthorizedSokoBotRuntime,
-    "grant" | "meetingPrep" | "askedByKind" | "turn" | "scope"
+    "grant" | "meetingPrep" | "askedByKind" | "turn" | "scope" | "guest"
   >,
   options: {
     sandbox: boolean;
@@ -674,13 +686,14 @@ export function offeredCapabilities(
     production?: boolean;
   },
 ): SokoBotCapability[] {
-  // A Preprod turn is offered its grant only: Preprod's tools, nothing else.
+  // A Preprod or guest turn is offered its grant only, nothing else.
   const offerable = options.production
     ? CMO_PRODUCTION_TOOLS.filter((capability) =>
         authorized.grant.capabilities.includes(capability),
       )
     : version.skillsOnDemand &&
         !authorized.meetingPrep &&
+        !authorized.guest &&
         authorized.askedByKind !== "ASSISTANT" &&
         authorized.scope.network !== "preprod"
       ? stableCapabilities(version, authorized.grant.capabilities)
@@ -697,8 +710,9 @@ export function offeredCapabilities(
         )
   ).filter(
     (capability) =>
-      capability !== "start_background_run" ||
-      mayStartBackgroundRun(authorized.turn),
+      (capability !== "start_background_run" &&
+        capability !== "generate_edited_video") ||
+      isDirectChat(authorized.turn),
   );
 }
 
@@ -822,6 +836,9 @@ export async function prepareTurn(
     (authorized.askedByKind !== "OWNER" || authorized.turn.chainDepth !== 0)
   )
     throw new Error("Evaluation requires an owner turn");
+  // Guest turns run in Core only, so a pre-fix guest VM is never resumed.
+  if (options.sandbox && authorized.guest)
+    throw new Error("A guest turn does not run in a sandbox");
   const context = await service.getContext({ sessionId, turnId });
   const version = await resolveRunnableSokoBotVersion(
     authorized.turn.versionId ?? null,
@@ -949,6 +966,18 @@ export async function prepareTurn(
         .join("\n")
         .trim()
     : "";
+  if (
+    version.profile === "cmo" &&
+    isCmoBrandBrainTurn(
+      authorized.turn.clientTurnId ?? "",
+      authorized.turn.presetSystemKey,
+    )
+  ) {
+    await new RuntimeEventLog(turnId, sessionId).appendUnless(
+      runtimeEvent(WEB_TAINT_EVENT, { source: "brand_research" }),
+      [WEB_TAINT_EVENT],
+    );
+  }
   // Only a Cuso's first read has parts today (SOKD-167).
   const parts =
     version.profile === "cmo" && !authorized.meetingPrep
@@ -1016,6 +1045,7 @@ export async function prepareTurn(
     granted: authorized.grant.capabilities,
     toolDescriptions,
     requiresActionProof,
+    ownerRequest: authorized.ownerRequest,
     meetingPrep,
     planLoop,
     ...(cmoUsesGtmChannelWeighting(version)
@@ -1025,22 +1055,21 @@ export async function prepareTurn(
       ? { weeklyMetricsAdaptation: true }
       : {}),
     ...(cmoUsesTrendRadar(version) ? { trendRadar: true } : {}),
+    ...(version.referenceShortVideos && authorized.turn.source === "CHAT"
+      ? { referenceShortVideos: true }
+      : {}),
     ...(cmoUsesLaunchVideoStorytelling(version)
       ? { launchVideoStorytelling: true }
       : {}),
     ...(cmoUsesMarketingCouncil(version) ? { marketingCouncil: true } : {}),
     stallDetector: version.stallDetector === true,
     typedToolErrors: version.typedToolErrors === true,
-    completionDecider: version.completionDecider === true,
+    // The done check reads the request's stored plan; a guest has none.
+    completionDecider: version.completionDecider === true && !authorized.guest,
     planInherited: requestPlan !== null,
     requestPlan,
     parts,
-    reasoningEffort: turnReasoningEffortOptions({
-      version,
-      model: turnRunModel(version, authorized.turn.modelId),
-      complexity: authorized.complexity,
-      clientTurnId: authorized.turn.clientTurnId,
-    }),
+    reasoningEffort: authorized.reasoningEffort,
     parallelReads: version.parallelReads === true,
     shortForms,
     deferredTools,
@@ -1206,6 +1235,25 @@ async function hasCommittedReplayReceipt(
   return false;
 }
 
+/**
+ * Runtime event keeping the rules a memory save removed, each as it stood
+ * with the reason given: the tool call's own row is cut past 16 KB, and a
+ * wrongly dropped rule must be findable to bring it back.
+ */
+export const MEMORY_RULES_DROPPED_EVENT = "memory.rules_dropped";
+
+function droppedMemoryRules(
+  capability: SokoBotCapability,
+  result: unknown,
+): RuntimeJsonValue | null {
+  if (capability !== "update_memory" || !result || typeof result !== "object")
+    return null;
+  const { dropped } = result as { dropped?: unknown };
+  return Array.isArray(dropped) && dropped.length > 0
+    ? sanitizePersistedValue(dropped)
+    : null;
+}
+
 export async function runTurnTool(input: {
   log: RuntimeEventLog;
   capability: SokoBotCapability;
@@ -1292,6 +1340,11 @@ export async function runTurnTool(input: {
     throw notOpen(capability, error);
   });
   await log.append(runtimeEvent("action.result", { name: capability, callId }));
+  const dropped = droppedMemoryRules(capability, result);
+  if (dropped)
+    await log.append(
+      runtimeEvent(MEMORY_RULES_DROPPED_EVENT, { callId, dropped }),
+    );
   // A script reads the whole result; the model reads one that fits.
   if (input.cite === false) return result;
   const fitted = fitToolResult(capability, result);
@@ -1306,11 +1359,36 @@ export async function runTurnTool(input: {
     : { evidenceToolCallId: callId, result: fitted };
 }
 
+/** What one `manage_brand_pictures` call changed: a reply about a logo needs more than "pictures or logo". */
+function brandPictureChange(result: unknown): string | null {
+  const { action, description, replaced } = result as {
+    action?: unknown;
+    description?: unknown;
+    replaced?: unknown;
+  };
+  if (action === "save") {
+    const name = typeof description === "string" ? ` "${description}"` : "";
+    return replaced === true
+      ? `Replaced a brand picture with${name || " a new one"}; new posts and videos use it`
+      : `Added the brand picture${name}; new posts and videos use it`;
+  }
+  if (action === "remove") return "Took a picture out of the brand pictures";
+  if (action === "set_logo")
+    return "Set the owner's picture as the brand's logo; new posts and videos use it";
+  if (action === "clear_logo") return "Went back to the website's logo";
+  return null;
+}
+
 /** The changes this turn's receipts confirm, as the answer names them. */
 /** Saves that carry no action receipt but are Core-checked writes the owner may hear about. */
 export const RECORDED_SAVES: Record<
   string,
-  { label: string; confirmed?: (result: unknown) => boolean }
+  {
+    label: string;
+    confirmed?: (result: unknown) => boolean;
+    /** Names the change itself, for a tool whose calls change different things. */
+    describe?: (result: unknown) => string | null;
+  }
 > = {
   save_seo_suggestions: {
     label: "Saved page changes or articles to the SEO page",
@@ -1342,6 +1420,48 @@ export const RECORDED_SAVES: Record<
       if (typeof result !== "object" || result === null) return false;
       const action = (result as { action?: unknown }).action;
       return action === "add" || action === "remove";
+    },
+  },
+  manage_brand_pictures: {
+    label: "Updated the brand pictures or logo",
+    confirmed: (result) => {
+      if (typeof result !== "object" || result === null) return false;
+      const { action, cleared } = result as {
+        action?: unknown;
+        cleared?: unknown;
+      };
+      return (
+        action === "save" ||
+        action === "remove" ||
+        action === "set_logo" ||
+        (action === "clear_logo" && cleared === true)
+      );
+    },
+    describe: brandPictureChange,
+  },
+  // pause_production confirms a change only on pause or resume, never on status.
+  pause_production: {
+    label: "Paused or resumed the month",
+    confirmed: (result) => {
+      if (typeof result !== "object" || result === null) return false;
+      const action = (result as { action?: unknown }).action;
+      return action === "pause" || action === "resume";
+    },
+    describe: (result) => {
+      const { action, stoppedRuns, wasPaused } = result as {
+        action?: unknown;
+        stoppedRuns?: unknown;
+        wasPaused?: unknown;
+      };
+      if (action === "pause")
+        return typeof stoppedRuns === "number" && stoppedRuns > 0
+          ? "Paused the month and stopped the run making pieces; scheduled posts still go out"
+          : "Paused the month; scheduled posts still go out";
+      if (action === "resume")
+        return wasPaused === true
+          ? "Resumed the month"
+          : "The month was not paused";
+      return null;
     },
   },
 };
@@ -1566,7 +1686,9 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
             )
           : [];
       return [
-        isPending ? pendingStrategyLabel : save.label,
+        isPending
+          ? pendingStrategyLabel
+          : (save.describe?.(call.result) ?? save.label),
         ...strategyChanges,
         ...changed,
       ];
@@ -1580,6 +1702,7 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
     if (
       call.capability === "generate_image" ||
       call.capability === "generate_video" ||
+      call.capability === "generate_edited_video" ||
       call.capability === "generate_talking_video"
     ) {
       const kind = call.capability === "generate_image" ? "image" : "video";
@@ -1993,6 +2116,7 @@ async function pendingStrategyVersions(
 async function ownerNarrative(
   text: string,
   turnId: string,
+  ownerRequest?: string,
 ): Promise<ActionNarrative | undefined> {
   const parsed = parseActionNarrativeText(text);
   const narrative: ActionNarrative | null =
@@ -2007,19 +2131,23 @@ async function ownerNarrative(
       : null);
   if (!narrative?.message) return narrative ?? undefined;
   const confirmed = await confirmedChanges(turnId);
-  const claim = await answerClaims.claimsAction(narrative.message, confirmed);
+  const check = (message: string) =>
+    ownerRequest
+      ? answerClaims.claimsAction(message, confirmed, undefined, ownerRequest)
+      : answerClaims.claimsAction(message, confirmed);
+  const claim = await check(narrative.message);
   if (claim === false) return narrative;
   // The owner always gets the reply, never an unconfirmed claim: the
   // sentences that say something was done go, and the rest stays (what was
   // found, a blocker, what waits on the owner). Joseph's whole answer to a
   // six-step request was withheld when the check timed out (2026-11-26).
-  const kept = withoutChangeClaims(narrative.message);
+  const kept = withoutChangeClaims(narrative.message, ownerRequest);
   if (claim === null) {
     warnReplyCheck(turnId, "unchecked");
     // Nothing is left that claims a change, so the cut needs no check.
     return { ...narrative, message: kept, replyCheck: "unchecked" };
   }
-  warnReplyCheck(turnId, "claims_unconfirmed_change");
+
   const originalMessage = narrative.message;
   const runBudgeted = Object.keys(answerClaims).includes("withClaimCheckBudget")
     ? answerClaims.withClaimCheckBudget
@@ -2032,24 +2160,27 @@ async function ownerNarrative(
   )
     ? answerClaims.claimsActionBySentence
     : undefined;
-  return runBudgeted(async (pruneBudget) => {
+  const result = await runBudgeted<ActionNarrative>(async (pruneBudget) => {
     if (typeof checkBySentence === "function") {
       const filtered = await filterUnsupportedClaimSentences(
         originalMessage,
         confirmed,
-        checkBySentence,
+        (sentences, changes) =>
+          checkBySentence(sentences, changes, pruneBudget, ownerRequest),
         pruneBudget,
       );
+      if (filtered?.outcome === "cleared") {
+        return (await check(originalMessage)) === false
+          ? narrative
+          : { ...narrative, message: null, replyCheck: "cut" };
+      }
       if (filtered !== null && filtered.outcome === "pruned") {
         // Negative sentence verdicts are permanent: if zero sentences/clauses were
         // positively cleared (or nothing actually changed), withhold the rejected text.
         if (filtered.message === null || filtered.message === originalMessage) {
           return { ...narrative, message: null, replyCheck: "cut" };
         }
-        const recheck = await answerClaims.claimsAction(
-          filtered.message,
-          confirmed,
-        );
+        const recheck = await check(filtered.message);
         if (recheck === false) {
           return { ...narrative, message: filtered.message, replyCheck: "cut" };
         }
@@ -2062,12 +2193,9 @@ async function ownerNarrative(
         // Recheck flagged the combined surviving text: scrub only the surviving
         // text (never returning to already-rejected original sentences) and
         // require positive clearance before keeping it.
-        const scrubbed = withoutChangeClaims(filtered.message);
+        const scrubbed = withoutChangeClaims(filtered.message, ownerRequest);
         if (scrubbed !== null && scrubbed !== filtered.message) {
-          const finalCheck = await answerClaims.claimsAction(
-            scrubbed,
-            confirmed,
-          );
+          const finalCheck = await check(scrubbed);
           if (finalCheck === false) {
             return { ...narrative, message: scrubbed, replyCheck: "cut" };
           }
@@ -2081,7 +2209,7 @@ async function ownerNarrative(
     if (kept === null || kept === originalMessage) {
       return { ...narrative, message: null, replyCheck: "cut" };
     }
-    const recheck = await answerClaims.claimsAction(kept, confirmed);
+    const recheck = await check(kept);
     // After a known whole-reply rejection, a regex-only remainder (with no
     // sentences individually cleared by Jev) must be positively cleared by
     // recheck before it can be shown.
@@ -2091,6 +2219,9 @@ async function ownerNarrative(
       replyCheck: "cut",
     };
   });
+  if (result.replyCheck === "cut")
+    warnReplyCheck(turnId, "claims_unconfirmed_change");
+  return result;
 }
 
 interface MessageUnit {
@@ -2204,6 +2335,7 @@ async function filterUnsupportedClaimSentences(
   budget: answerClaims.ClaimCheckBudget,
 ): Promise<
   | { outcome: "pruned"; message: string | null }
+  | { outcome: "cleared" }
   | { outcome: "unavailable" }
   | null
 > {
@@ -2215,6 +2347,12 @@ async function filterUnsupportedClaimSentences(
     confirmed,
   );
   if (!Array.isArray(verdicts)) return null;
+  if (
+    verdicts.length === units.length &&
+    verdicts.every((verdict) => verdict === false)
+  ) {
+    return { outcome: "cleared" };
+  }
   if (verdicts.every((verdict) => verdict === null)) {
     return { outcome: "unavailable" };
   }
@@ -2313,8 +2451,25 @@ const OWN_CHANGE = [
   ),
 ];
 
+const COPY_REQUEST =
+  /\b(?:rewrite|rephrase|rework|polish|adapt|turn|transform|convert|write|draft)\b[^.!?\n]{0,120}\b(?:post|copy|story|thread|caption|script|email|article|style|tone|version)\b/i;
+const PAST_STORY =
+  /\b(?:yesterday|last (?:week|month|year)|(?:days?|weeks?|months?|years?) ago|in (?:19|20)\d{2}|(?:over|in) (?:a|an|one) (?:day|morning|afternoon|evening|week|weekend))\b/i;
+const ACTION_OBJECT =
+  /\b(?:it|them|this|that|your|tasks?|jobs?|schedules?|reminders?|calendar|posts?|drafts?|messages?|emails?|files?|drive|images?|pictures?|videos?|clips?|campaigns?|ads?|accounts?|projects?|memory|strategy|plan|brand brain|settings?|workflows?|runs?|newsletters?|tables?|agents?)\b/i;
+
 /** A clause in which the bot says it did something, and not that it did not. */
-function claimsOwnChange(sentence: string): boolean {
+function claimsOwnChange(sentence: string, copyRequested: boolean): boolean {
+  if (
+    copyRequested &&
+    PAST_STORY.test(sentence) &&
+    !ACTION_OBJECT.test(sentence)
+  ) {
+    sentence = sentence.replace(
+      /\b(?:made|started|changed|launched|created)\b/gi,
+      "",
+    );
+  }
   return sentence
     .replace(VERB_LIST, "$1")
     .split(CLAUSE_BREAK)
@@ -2328,13 +2483,17 @@ function claimsOwnChange(sentence: string): boolean {
 }
 
 /** The message without the bot's claims of its own changes; null when none is left. */
-export function withoutChangeClaims(message: string): string | null {
+export function withoutChangeClaims(
+  message: string,
+  ownerRequest = "",
+): string | null {
+  const copyRequested = COPY_REQUEST.test(ownerRequest);
   const kept = message
     .split(/\n/)
     .map((line) =>
       line
         .split(/(?<=[.!?])\s+/)
-        .filter((sentence) => !claimsOwnChange(sentence))
+        .filter((sentence) => !claimsOwnChange(sentence, copyRequested))
         .join(" "),
     )
     .join("\n")
@@ -2403,6 +2562,7 @@ export async function finishTurn(input: {
   turnId: string;
   text: string;
   finishReason: string;
+  ownerRequest?: string;
   requiresActionProof: boolean;
 }): Promise<void> {
   // A turn that needs no proof can still get the JSON reply out of habit,
@@ -2417,7 +2577,7 @@ export async function finishTurn(input: {
     text,
     input.requiresActionProof,
     input.requiresActionProof
-      ? await ownerNarrative(input.text, input.turnId)
+      ? await ownerNarrative(input.text, input.turnId, input.ownerRequest)
       : undefined,
   );
   response.answerText = await deduplicateAccountQuestionInAnswer(

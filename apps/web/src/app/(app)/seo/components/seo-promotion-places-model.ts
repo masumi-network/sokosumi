@@ -52,3 +52,24 @@ export function seoCommonEase(
   }
   return common;
 }
+
+/**
+ * The bot's note of a site whose terms ban promotion: "X is in 35 of 116 sets of Google results, but its terms ban
+ * promotion (https://x/terms), so ...". The end of the sentence is free, as its wording changed between bot versions.
+ */
+const BANNED_PLACE =
+  /^(\S+) is in (\d+) of (\d+) sets? of Google results, but its terms ban promotion(?: \((https?:\/\/[^\s)]+)\))?/;
+
+/** A skipped place as its parts, so the list shows a name and a reason per place. Any other note stays a sentence. */
+export function seoSkippedPlace(
+  note: string,
+): { name: string; seen: number; total: number; terms: string | null } | null {
+  const match = BANNED_PLACE.exec(note);
+  if (!match?.[1]) return null;
+  return {
+    name: match[1],
+    seen: Number(match[2]),
+    total: Number(match[3]),
+    terms: match[4] ?? null,
+  };
+}

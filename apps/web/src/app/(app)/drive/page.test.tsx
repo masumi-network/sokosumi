@@ -66,7 +66,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     <>{children}</>
   ),
   DropdownMenuContent: ({ children }: { children: ReactNode }) => (
-    <div>{children}</div>
+    <div data-testid="menu-content">{children}</div>
   ),
   DropdownMenuLabel: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
@@ -505,6 +505,12 @@ beforeEach(() => {
   useSelectedScopeProjectMock.mockReturnValue(null);
 });
 
+function pageHeader(): HTMLElement {
+  const header = document.querySelector<HTMLElement>("[data-page-header]");
+  if (!header) throw new Error("no page header");
+  return header;
+}
+
 describe("DrivePage workspace remount", () => {
   beforeEach(() => {
     queryClient = createDriveQueryClient();
@@ -941,19 +947,20 @@ describe("DrivePage tasks mobile toolbar", () => {
     });
   });
 
-  it("places the tasks actions menu beside the mobile search input", async () => {
+  it("places the tasks actions menu beside the search input", async () => {
     renderDrive();
 
     await waitFor(() => {
       expect(fetchDriveTasksPageMock).toHaveBeenCalled();
     });
 
-    const mobileToolbar = screen.getByTestId("tasks-mobile-toolbar");
+    const search = within(pageHeader()).getAllByPlaceholderText(
+      "tasksSearchPlaceholder",
+    );
+    expect(search).toHaveLength(1);
+    expect(search[0]).toBeVisible();
     expect(
-      within(mobileToolbar).getByPlaceholderText("tasksSearchPlaceholder"),
-    ).toBeVisible();
-    expect(
-      within(mobileToolbar).getByTestId("tasks-mobile-actions"),
+      within(pageHeader()).getByTestId("tasks-mobile-actions"),
     ).toBeVisible();
   });
 
@@ -1133,7 +1140,7 @@ describe("DrivePage tasks view cache", () => {
     );
     fireEvent.change(searchInput!, { target: { value: "nonexistent" } });
 
-    expect(await screen.findByText("tasksNoMatchTitle")).toBeVisible();
+    expect(await screen.findByText("noMatches")).toBeVisible();
     expect(
       within(nav).getByRole("button", { name: "Page 2 Project" }),
     ).toBeVisible();
@@ -1202,7 +1209,7 @@ describe("DrivePage tasks view cache", () => {
     );
     fireEvent.change(searchInput!, { target: { value: "nonexistent" } });
 
-    expect(await screen.findByText("tasksNoMatchTitle")).toBeVisible();
+    expect(await screen.findByText("noMatches")).toBeVisible();
     expect(within(nav).getByRole("button", { name: "Task A" })).toBeVisible();
     expect(fetchDriveTasksPageMock).toHaveBeenCalledTimes(2);
 
@@ -1479,7 +1486,7 @@ describe("DrivePage recents view", () => {
       "true",
     );
     expect(await screen.findByText("recentsEmptyTitle")).toBeVisible();
-    expect(screen.getAllByPlaceholderText("searchPlaceholder")).toHaveLength(2);
+    expect(screen.getAllByPlaceholderText("searchPlaceholder")).toHaveLength(1);
     expect(
       screen.queryByRole("button", { name: "createFolder" }),
     ).not.toBeInTheDocument();
@@ -1522,7 +1529,7 @@ describe("DrivePage recents view", () => {
     await screen.findByRole("button", { name: "uploadButton" });
     const [searchInput] = screen.getAllByPlaceholderText("searchPlaceholder");
     await user.type(searchInput, "nothing");
-    await screen.findByText("noMatchTitle");
+    await screen.findByText("noMatches");
     expect(
       screen.queryByRole("button", { name: "uploadButton" }),
     ).not.toBeInTheDocument();
@@ -2062,7 +2069,7 @@ describe("DrivePage files view mode", () => {
       screen.getAllByRole("button", { name: "createFolder" }).length,
     ).toBeGreaterThan(0);
     // The menu shares the tab row, so no second control row sits above the list.
-    const header = screen.getByTestId("files-desktop-header");
+    const header = pageHeader();
     await user.click(
       within(header).getByRole("button", { name: "moreActions" }),
     );
@@ -2079,7 +2086,7 @@ describe("DrivePage files view mode", () => {
     ).toBeVisible();
   });
 
-  it("puts desktop tabs and folder actions on one header row", async () => {
+  it("puts the title, tabs and folder actions in the page header", async () => {
     searchParams = new URLSearchParams("view=workspace");
     listDriveItemsMock.mockResolvedValue([]);
 
@@ -2089,16 +2096,17 @@ describe("DrivePage files view mode", () => {
       expect(screen.getByTestId("drive-all-files")).toBeInTheDocument();
     });
 
-    const header = screen.getByTestId("files-desktop-header");
-    expect(header.className).toContain("flex-col");
-    expect(header.className).toContain("@xl:flex-row");
+    const header = pageHeader();
+    expect(within(header).getByRole("heading", { level: 1 })).toHaveTextContent(
+      "title",
+    );
     expect(
       within(header).getByRole("tab", { name: "recentsTab" }),
     ).toBeVisible();
     expect(
       within(header).getAllByRole("button", { name: "createFolder" }).at(-1)!,
     ).toBeVisible();
-    // And no search field: the catalog's own is the first thing on the page.
+    // And no search field of the page's own: the catalog renders its own there.
     expect(
       within(header).queryByPlaceholderText("searchPlaceholder"),
     ).toBeNull();
@@ -2357,45 +2365,29 @@ describe("DrivePage workspace tab and breadcrumb root", () => {
   });
 
   /**
-   * The row is `@xl:items-center`, so from `@xl` up its height is its tallest
-   * child's and the 36px tab strip is centred in it: any control still 40px
-   * there lifts the row and moves the strip, and the page under it, by 2px on
-   * a tab switch. happy-dom computes no layout, so this asserts the rule that
-   * produces the height rather than the height.
+   * `page-surfaces.css` gives every control in the page header one height, by
+   * its `data-slot` or role, so a tab switch cannot move the row. happy-dom
+   * computes no layout, so this asserts the rule that produces the height
+   * rather than the height.
    *
    * It is deliberately a sweep over every control in the row, not a check of
-   * one known control: the previous version asserted `md:h-8` on the search
-   * box alone and passed while the jump was still live at 624px, 700px and
-   * 760px, because `md:` is a viewport query and this row's layout is driven
-   * by container queries.
+   * one known control.
    */
-  function headerRowControls(): HTMLElement[] {
-    const header = screen.getByTestId("files-desktop-header");
-    return [
-      ...header.querySelectorAll<HTMLElement>(
+  const SIZED_BY_PAGE_HEADER =
+    ':is([data-slot="button"], [data-slot$="-trigger"]), [role="tablist"], [role="tablist"] *, [data-slot="toggle-group"] *, .page-header-search *';
+
+  function assertHeaderRowHeightContract() {
+    const controls = [
+      ...pageHeader().querySelectorAll<HTMLElement>(
         'button, input:not([type="file"]), [role="tablist"]',
       ),
-    ];
-  }
-
-  function assertHeaderRowHeightContract(controls: HTMLElement[]) {
+    ].filter((control) => !control.closest('[data-testid="menu-content"]'));
     expect(controls.length).toBeGreaterThan(0);
     for (const control of controls) {
-      const classes = control.className;
-      if (classes.includes("h-10")) {
-        // A 40px control is fine while the row is stacked, but it has to step
-        // down on the row's own container query.
-        expect(
-          classes,
-          `${control.tagName} "${(control.textContent || "").trim().slice(0, 24)}" is h-10 without the @xl step-down`,
-        ).toContain("@xl:h-8");
-      }
-      // A viewport step in this row is the F1 defect: it disagrees with the
-      // container queries that decide when the row becomes a centred row.
       expect(
-        classes,
-        `${control.tagName} "${(control.textContent || "").trim().slice(0, 24)}" steps on a viewport query in a container-query row`,
-      ).not.toContain("md:h-8");
+        control.matches(SIZED_BY_PAGE_HEADER),
+        `${control.tagName} "${(control.textContent || "").trim().slice(0, 24)}" is not sized by the page header`,
+      ).toBe(true);
     }
   }
 
@@ -2406,13 +2398,7 @@ describe("DrivePage workspace tab and breadcrumb root", () => {
       expect(fetchDriveRecentsPageMock).toHaveBeenCalled();
     });
 
-    const controls = headerRowControls();
-    assertHeaderRowHeightContract(controls);
-    // The search box is the one control here that is not `size="sm"`.
-    const search = within(
-      screen.getByTestId("files-desktop-header"),
-    ).getByPlaceholderText("searchPlaceholder");
-    expect(search.className).toMatch(/(?:^| )h-8(?: |$)/);
+    assertHeaderRowHeightContract();
   });
 
   it("keeps every Workspace header-row control at the tab strip's height", async () => {
@@ -2422,7 +2408,7 @@ describe("DrivePage workspace tab and breadcrumb root", () => {
       expect(screen.getByTestId("drive-all-files")).toBeInTheDocument();
     });
 
-    assertHeaderRowHeightContract(headerRowControls());
+    assertHeaderRowHeightContract();
   });
 
   it("keeps the tasks-view breadcrumb root crumb at every depth", async () => {
@@ -2567,7 +2553,7 @@ describe("one catalog, not two", () => {
       expect(screen.getByTestId("drive-all-files")).toBeInTheDocument();
     });
 
-    const header = screen.getByTestId("files-desktop-header");
+    const header = pageHeader();
     await user.click(
       within(header).getAllByRole("button", { name: "createFolder" }).at(-1)!,
     );
@@ -2594,7 +2580,7 @@ describe("one catalog, not two", () => {
     const input = container.querySelector<HTMLInputElement>("#file-upload")!;
     const pick = vi.spyOn(input, "click");
     await user.click(
-      within(empty).getByRole("button", { name: "uploadButton" }),
+      within(empty).getByRole("button", { name: "uploadFilesOption" }),
     );
     expect(pick).toHaveBeenCalledOnce();
 
@@ -3103,7 +3089,7 @@ describe("one catalog, not two", () => {
     await waitFor(() => {
       expect(screen.getByTestId("drive-all-files")).toBeInTheDocument();
     });
-    const header = screen.getByTestId("files-desktop-header");
+    const header = pageHeader();
     expect(within(header).queryByTestId("files-sort-control")).toBeNull();
   });
 
@@ -3120,7 +3106,7 @@ describe("one catalog, not two", () => {
     // New folder stays in the header. Scoped to it, because the mobile actions
     // menu carries its own copy and the stubbed dropdown renders its content at
     // every width.
-    const header = screen.getByTestId("files-desktop-header");
+    const header = pageHeader();
     expect(
       within(header).getAllByRole("button", { name: "createFolder" }).at(-1)!,
     ).toBeVisible();
@@ -3144,7 +3130,7 @@ describe("one catalog, not two", () => {
       expect(screen.getByTestId("drive-all-files")).toBeInTheDocument();
     });
     // One Upload, offering files or a folder (the menu renders flat here).
-    const header = within(screen.getByTestId("files-desktop-header"));
+    const header = within(pageHeader());
     expect(
       header.getAllByRole("button", { name: "uploadButton" }),
     ).toHaveLength(1);
@@ -3252,7 +3238,7 @@ describe("one catalog, not two", () => {
 
       // Not the list: the header, so the whole page is the target.
       await dropOn(
-        screen.getByTestId("files-desktop-header"),
+        pageHeader(),
         dirEntry("/Launch", [
           fileEntry("/Launch/brief.txt"),
           dirEntry("/Launch/assets", [fileEntry("/Launch/assets/notes.txt")]),

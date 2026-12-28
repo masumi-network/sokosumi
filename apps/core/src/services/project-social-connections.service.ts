@@ -1,4 +1,6 @@
 import type { Prisma, SocialPostStatus } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
+import { SOCIAL_POST_MIN_SCHEDULE_LEAD_MS } from "@sokosumi/utils";
 import {
   ComposioConfigError,
   deleteProjectSocialConnectionIntent,
@@ -21,7 +23,6 @@ import { lockCalendarScope } from "@/helpers/calendar-locks";
 import { composioHandoffUrl } from "@/helpers/composio-handoff";
 import { conflict, integrationNotConfigured, notFound } from "@/helpers/error";
 import { linkedInPersonId, linkedInPersonUrn } from "@/helpers/linkedin-person";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import {
   type ProjectSocialConnectionSummary,
   projectSocialConnectionSummary,
@@ -34,12 +35,14 @@ import {
   deleteSocialAccountAvatarIfOwned,
   snapshotSocialAccountAvatar,
 } from "@/lib/social-account-avatar";
+import { endCmoPostsByHand } from "./cmo-posting-mode.service";
 import { connectZernioLinkedInAccount } from "./zernio-linkedin-connection.service";
 import {
   createZernioIntent,
   deleteZernioProfile,
   getZernioAuthUrl,
   getZernioProfileIdentity,
+  resolveZernioConnection,
   zernioProofDigest,
 } from "./zernio-tiktok-connection.service";
 
@@ -53,8 +56,6 @@ export const RECONNECT_SENSITIVE_POST_STATUSES: readonly SocialPostStatus[] = [
   "FAILED",
   "MISSED",
 ];
-
-export type { ProjectSocialConnectionSummary };
 
 export type InitiateProjectSocialConnectionInput = {
   projectId: string;
@@ -88,9 +89,8 @@ export interface FinalizeProjectSocialConnectionInput {
   userId: string;
   connectionId: string;
   callbackProof?: string;
-  /** Zernio's handle on a LinkedIn sign-in that waits for its account. */
-  pendingDataToken?: string;
-  connectToken?: string;
+  /** Zernio's connection of a LinkedIn sign-in that waits for its account. */
+  zernioConnectionId?: string;
   /** The `SocialAccountChoice.id` the owner picked among the sign-in's accounts. */
   accountChoiceId?: string;
   /**
@@ -262,6 +262,7 @@ interface ProjectSocialConnectionIntentClaim {
   action: "connect" | "reconnect" | "replace";
   socialConnectionId: string | null;
   authConfigId: string;
+  zernioConnectionId: string | null;
   callbackRedeemedAt: Date | null;
   expiresAt: Date;
 }
@@ -284,6 +285,9 @@ function isLiveIntent(
       isConnectionAction(intent.action) &&
       (getZernioAccountId(input.connectionId)
         ? (intent.provider === "tiktok" || intent.provider === "linkedin") &&
+          intent.zernioConnectionId &&
+          (!input.zernioConnectionId ||
+            input.zernioConnectionId === intent.zernioConnectionId) &&
           input.callbackProof &&
           zernioProofDigest(input.callbackProof) === intent.authConfigId
         : intent.callbackRedeemedAt !== null) &&
@@ -477,12 +481,16 @@ export async function initiateProjectSocialConnection(
   if ("profileId" in connection) {
     if (!zernioPlatform) throw new Error("Missing Zernio platform");
     // Persist the profile before requesting consent so abandoned or failed handoffs can be reclaimed.
-    const redirectUrl = await getZernioAuthUrl(
+    const { authUrl, id } = await getZernioAuthUrl(
       zernioPlatform,
       connection.profileId,
       connection.callback,
     );
-    return { connectionId: connection.connectionId, redirectUrl };
+    await prisma.projectSocialConnectionIntent.update({
+      where: { connectionId: connection.connectionId },
+      data: { zernioConnectionId: id },
+    });
+    return { connectionId: connection.connectionId, redirectUrl: authUrl };
   }
   return {
     connectionId: connection.connectionId,
@@ -564,18 +572,20 @@ async function getZernioIdentity(
   intent: ProjectSocialConnectionIntentClaim,
   profileId: string,
 ) {
-  if (intent.provider !== "linkedin") {
-    return getZernioProfileIdentity(profileId, "tiktok");
-  }
+  const { zernioConnectionId } = intent;
+  if (!zernioConnectionId) throw conflict("Missing Zernio connection");
   // A sign-in with nothing to pick comes back with the account already kept.
-  if (!input.pendingDataToken) {
-    return getZernioProfileIdentity(profileId, "linkedin");
+  if (intent.provider === "tiktok") {
+    const connection = await resolveZernioConnection({
+      platform: "tiktok",
+      profileId,
+      zernioConnectionId,
+    });
+    return getZernioProfileIdentity(profileId, "tiktok", connection);
   }
-  if (!input.connectToken) throw notFound("Unknown or expired connection");
   return connectZernioLinkedInAccount({
     profileId,
-    pendingDataToken: input.pendingDataToken,
-    connectToken: input.connectToken,
+    zernioConnectionId,
     pick: await accountPick(input, intent),
   });
 }
@@ -620,12 +630,14 @@ export async function finalizeProjectSocialConnection(
         !isLiveIntent(currentIntent, input) ||
         currentIntent.provider !== intent.provider ||
         currentIntent.authConfigId !== intent.authConfigId ||
+        currentIntent.zernioConnectionId !== intent.zernioConnectionId ||
         currentIntent.action !== intent.action ||
         currentIntent.socialConnectionId !== intent.socialConnectionId
       ) {
         throw notFound("Unknown or expired connection");
       }
       const key = activeExternalAccountKey(currentIntent.provider, identity.id);
+      let action = currentIntent.action;
       let target: ProjectSocialConnectionRecord | null = null;
       if (currentIntent.action !== "connect") {
         target = await tx.projectSocialConnection.findFirst({
@@ -671,7 +683,18 @@ export async function finalizeProjectSocialConnection(
             ...(target ? { NOT: { id: target.id } } : {}),
           },
         });
-        if (duplicate) {
+        // Connect on an account whose sign-in expired reconnects it: the app
+        // offers Connect there, and cmo.xyz's X stayed unconnectable,
+        // 2026-12-20, because the expired row kept the account's key.
+        if (
+          duplicate &&
+          currentIntent.action === "connect" &&
+          duplicate.provider === currentIntent.provider &&
+          duplicate.status === "reauthorization_required"
+        ) {
+          target = duplicate;
+          action = "reconnect";
+        } else if (duplicate) {
           throw conflict(
             "This social account is already connected to the Project",
           );
@@ -694,7 +717,7 @@ export async function finalizeProjectSocialConnection(
 
       let connection: ProjectSocialConnectionRecord;
       let retiredConnection: RetiredProjectSocialConnection | undefined;
-      if (currentIntent.action === "reconnect" && target) {
+      if (action === "reconnect" && target) {
         if (target.composioConnectedAccountId !== connectedAccountId) {
           const retirementAudit = await tx.projectSocialConnectionAudit.create({
             data: {
@@ -754,7 +777,7 @@ export async function finalizeProjectSocialConnection(
             connectedAt: now,
           },
         });
-        if (currentIntent.action === "replace" && target) {
+        if (action === "replace" && target) {
           await tx.socialPost.updateMany({
             where: {
               projectId: input.projectId,
@@ -795,10 +818,13 @@ export async function finalizeProjectSocialConnection(
         },
       });
 
+      await releasePostsAwaitingReconnect(tx, connection.id, now);
+      await endCmoPostsByHand(tx, input.projectId, now);
+
       await tx.projectSocialConnectionAudit.create({
         data: {
           projectSocialConnectionId: connection.id,
-          action: currentIntent.action,
+          action,
           actorId: input.userId,
           externalAccountId: identity.id,
           externalHandle: identity.handle,
@@ -814,9 +840,7 @@ export async function finalizeProjectSocialConnection(
         // Only a reconnect overwrites the row's avatar. A replaced account's
         // row stays, and its old posts still show that avatar.
         replacedAvatarUrl:
-          currentIntent.action === "reconnect" &&
-          avatarUrl &&
-          target?.avatarUrl !== avatarUrl
+          action === "reconnect" && avatarUrl && target?.avatarUrl !== avatarUrl
             ? (target?.avatarUrl ?? null)
             : null,
       };
@@ -838,6 +862,56 @@ export async function finalizeProjectSocialConnection(
   await deleteSocialAccountAvatarIfOwned(replacedAvatarUrl, input.projectId);
 
   return summary;
+}
+
+/** A post planned longer ago than this is left for the person, not sent late. */
+export const AWAITING_RECONNECT_MAX_AGE_MS = 3 * 24 * 60 * 60_000;
+/** The first waiting post goes out this long after the reconnect. */
+export const AWAITING_RECONNECT_LEAD_MS = 15 * 60_000;
+/** Waiting posts go out this far apart on the account. */
+export const AWAITING_RECONNECT_SPACING_MS = 30 * 60_000;
+
+/**
+ * Posts that waited for this account's new sign-in: the publisher held them
+ * as scheduled while the connection needed a reconnect. Each whose time has
+ * passed moves to a new time, in its planned order and spaced apart, so the
+ * publisher sends it instead of calling it missed. One planned more than
+ * `AWAITING_RECONNECT_MAX_AGE_MS` ago keeps its time and is marked missed for
+ * the person to publish or reschedule.
+ */
+async function releasePostsAwaitingReconnect(
+  tx: Prisma.TransactionClient,
+  socialConnectionId: string,
+  now: Date,
+): Promise<void> {
+  const waiting = await tx.socialPost.findMany({
+    where: {
+      socialConnectionId,
+      status: "SCHEDULED",
+      scheduledAt: {
+        gte: new Date(now.getTime() - AWAITING_RECONNECT_MAX_AGE_MS),
+        lte: new Date(now.getTime() + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS),
+      },
+    },
+    select: { id: true },
+    orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+  });
+  for (const [index, post] of waiting.entries()) {
+    await tx.socialPost.updateMany({
+      where: { id: post.id, status: "SCHEDULED" },
+      data: {
+        scheduledAt: new Date(
+          now.getTime() +
+            AWAITING_RECONNECT_LEAD_MS +
+            index * AWAITING_RECONNECT_SPACING_MS,
+        ),
+        nextAttemptAt: null,
+        attemptCount: 0,
+        lastError: null,
+        revision: { increment: 1 },
+      },
+    });
+  }
 }
 
 /** The post statuses a finished replace hands over to the new account. */

@@ -70,10 +70,10 @@ export function ProfilePanel({
 
   return (
     <div className="grid grid-cols-1 gap-4">
-      <div className={cn(HOLDER_CLASS, "flex flex-col gap-3 p-3")}>
+      <div className={cn(HOLDER_CLASS, "flex flex-col gap-3")}>
         {organization}
       </div>
-      <div className={cn(HOLDER_CLASS, "p-3")}>
+      <div className={HOLDER_CLASS}>
         <div
           className={cn(
             HOLDER_ITEM_CLASS,
@@ -84,9 +84,9 @@ export function ProfilePanel({
             <p className="text-muted-foreground text-xs font-medium">
               {t("summary.legalName")}
             </p>
-            <h3 className="truncate text-2xl font-semibold tracking-tight">
+            <h2 className="truncate text-2xl font-semibold tracking-tight">
               {draft.legalName || t("summary.noName")}
-            </h3>
+            </h2>
             <p className="text-muted-foreground text-sm">
               {[
                 basics.tradingName && basics.tradingName !== draft.legalName
@@ -162,9 +162,9 @@ export function ProfilePanel({
               className={cn(HOLDER_ITEM_CLASS, "flex flex-col gap-3 p-4")}
             >
               <div className="flex items-center gap-2">
-                <h3 className="min-w-0 flex-1 text-sm font-semibold">
+                <h2 className="min-w-0 flex-1 text-sm font-semibold">
                   {t(`sections.${sectionLabel(section.title)}`)}
-                </h3>
+                </h2>
                 <Button
                   size="sm"
                   variant="ghost"

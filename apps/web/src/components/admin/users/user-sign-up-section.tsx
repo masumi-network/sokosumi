@@ -24,7 +24,7 @@ export async function UserSignUpSection({ signUp }: UserSignUpSectionProps) {
   return (
     <section
       aria-labelledby="admin-user-sign-up-title"
-      className="bg-card-background space-y-4 rounded-lg border p-4"
+      className="bg-card-background space-y-4 rounded-lg p-4"
     >
       <h2 id="admin-user-sign-up-title" className="font-medium">
         {t("title")}

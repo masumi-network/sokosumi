@@ -88,8 +88,8 @@ export function SeoRunCalendar({
           selected={from ? { from, to } : undefined}
           // A second press on the one day keeps it: "Show the latest" is the one way back.
           required
-          // The range or check in view, else the first check: the reader sees how far back the checks go.
-          defaultMonth={from ?? to ?? checks.at(-1)}
+          // Open on the selected range or the boxed check, so its focus target exists.
+          defaultMonth={from ?? to ?? inView ?? newest}
           // The UTC day for "today" too, which the label of the day says: the local day west of UTC is a day early.
           today={today}
           // No month before the first check and none after the newest: an arrow to a month without a check is a dead
@@ -114,6 +114,8 @@ export function SeoRunCalendar({
           }}
           classNames={{ today: "" }}
           labels={{
+            labelNext: () => t("nextMonth"),
+            labelPrevious: () => t("previousMonth"),
             // The dot said in words too.
             labelDayButton: (date, modifiers, options, dateLib) => {
               const label = labelDayButton(date, modifiers, options, dateLib);

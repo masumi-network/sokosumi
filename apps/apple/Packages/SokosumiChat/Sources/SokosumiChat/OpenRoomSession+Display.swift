@@ -7,7 +7,7 @@ public extension OpenRoomSession {
   /// Confirmed history plus unresolved outbound shells (sticky at the end), with Pending reactions on top.
   var displayedTranscript: [Components.Schemas.ChatRoomMessage] {
     let rows = loaded.pendingReactions.overlaying(roomRows, viewer: reactionViewer)
-    // Once the room's unread-thread read has answered it owns every reply bar's count (web, SOK-1151).
+    // Once the room's unread-thread read has answered it owns every reply bar's count (web).
     return threadOverview.unreadReplyCounts.map { applyThreadUnreadReplyCounts(rows, counts: $0) } ?? rows
   }
 
@@ -22,7 +22,7 @@ public extension OpenRoomSession {
   }
 
   /// Web's `clearThreadUnreadReplies`: a Look or Mark all settles the Threads trigger and the room's reply bars
-  /// without waiting for the re-read the caller also starts (row 24h, SOK-1151).
+  /// without waiting for the re-read the caller also starts.
   func clearThreadUnreadReplies(where isCleared: (String) -> Bool) {
     threadOverview.clearUnreadReplies(where: isCleared)
     room.timeline.messages = clearingThreadUnreadReplies(room.timeline.messages, where: isCleared)

@@ -225,6 +225,22 @@ export async function resolveSeoStatisticsIntegration(
     : null;
 }
 
+/** A CMO audit can use only its approved project account, including when collecting its report. */
+export async function resolveAuditSearchConsole(
+  actor: SeoActor,
+  access: { cmo?: true; propertyId: string; connectionVersion: string },
+  tx: Prisma.TransactionClient = prisma,
+) {
+  if (access.cmo)
+    return (await import("./cmo-audit-access")).approvedCmoAccount(
+      actor,
+      "search_console",
+      access,
+      tx,
+    );
+  return resolveSeoStatisticsIntegration(actor, "search_console", tx);
+}
+
 export function lockSeoSearchConsoleIntegration(
   actor: SeoConnectionOwner,
   tx: Prisma.TransactionClient,
@@ -364,8 +380,10 @@ export async function getSeoConnection(
 export async function recordSeoConnectionFailure(
   owner: SeoConnectionOwner,
   provider: SeoConnectionProvider,
-  integration: ComposioIntegrationAccount,
+  integration: ComposioIntegrationAccount & { connectionRevision?: string },
 ) {
+  // A project account failure must never mark a member's workspace connection as revoked.
+  if (integration.connectionRevision?.startsWith("cmo:")) return;
   try {
     const account = await getComposioConnectedAccount(
       integration.composioAccountId,

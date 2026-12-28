@@ -3,16 +3,16 @@ import SokosumiChat
 import SwiftUI
 
 let resultCardMaxWidth: CGFloat = 576
-/// For a result drawn as a Task card (row 38f).
+/// For a result drawn as a Task card.
 private let taskResultCardMaxWidth: CGFloat = 384
 
 /// Web `ResultPreviewCard`: the project picker, the decision card, the social post preview, the generic card, or the
 /// locked one for a result this viewer may not see.
 struct ResultPreviewCardView: View {
   let item: ResultPreviewItem
-  /// Answers a `project_selection` card: the card's id and the picked project's (row 38h1).
+  /// Answers a `project_selection` card: the card's id and the picked project's.
   var select: ((String, String) async throws -> Void)?
-  /// Accepts or rejects a card's decision: the decision's id and the resolution (row 38h2).
+  /// Accepts or rejects a card's decision: the decision's id and the resolution.
   var resolveDecision: ((String, SokoBotDecision.Resolution) async throws -> Void)?
 
   var body: some View {
@@ -25,7 +25,7 @@ struct ResultPreviewCardView: View {
         DecisionCardView(decision: decision, resolve: resolveDecision.map { resolve in { try await resolve(decision.id, $0) } })
       } else if let social = card.social {
         // Web draws the post as its network shows it in place of the whole card: no header, status, question, outputs,
-        // recorded time or source link (row 38g).
+        // recorded time or source link.
         ResultSocialPostView(post: social)
       } else {
         GenericResultCard(card: card)
@@ -141,7 +141,7 @@ private struct GenericResultCard: View {
       HStack(spacing: 8) {
         if let actor = card.actor {
           // Web `AssigneeAvatar`; its image is named like web's `alt`. A Soko Bot without an image gets
-          // initials, not web's orb (excluded since row 38).
+          // initials, not web's orb (deliberately excluded).
           ParticipantAvatar(imageURL: actor.imageURL, name: actor.name, size: 32)
             .accessibilityElement()
             .accessibilityLabel(actor.name)

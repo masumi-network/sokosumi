@@ -24,12 +24,11 @@ import {
   Checklist,
   type ChecklistItem,
   EXAMPLE_PLANNING_PHASES,
-  INITIAL_PLANNING_PHASES,
   PLANNING_PHASES,
   useElapsed,
   workNow,
 } from "./checklist";
-import { CusoScene } from "./cuso-scene";
+import { CusoScene, ONBOARDING_CUSO_SIZE } from "./cuso-scene";
 import {
   MonthPanel,
   PlanPanel,
@@ -170,9 +169,8 @@ export function planningChecklist(
   strategyShort: CmoOverview["strategyShort"] = null,
   calendarIncomplete?: boolean,
 ): ChecklistItem[] {
-  const phases = !strategy
-    ? INITIAL_PLANNING_PHASES
-    : calendarIsExamples(strategy)
+  const phases =
+    !strategy || calendarIsExamples(strategy)
       ? EXAMPLE_PLANNING_PHASES
       : PLANNING_PHASES;
   const hasCalendarDone = calendarComplete(
@@ -217,7 +215,7 @@ interface PlanStepProps {
   /** Cuso writes or changes the plan; a refusal comes back as text. */
   onRequest: (note?: string) => Promise<string | null>;
   /** The owner's own monthly ad budget; a refusal comes back as text. */
-  onSetAds: (monthly: number, currency: string) => Promise<string | null>;
+  onSetAds: (monthly: number) => Promise<string | null>;
   onAnswer: (
     questionId: string,
     answer: Answer,
@@ -329,7 +327,7 @@ function Planning({
             clip="confused"
             fallback="confused"
             alt={`${AGENT_NAME} stopped`}
-            size={176}
+            size={ONBOARDING_CUSO_SIZE}
           />
         )}
         <h1 className="ob-h1">
@@ -621,16 +619,16 @@ export function PlanReview({
 
   const ads = strategy.ads;
   // A no the plan already follows is only kept; anything else re-plans.
-  async function setAds(monthly: number, currency: string) {
+  async function setAds(monthly: number) {
     if (monthly === 0 && ads?.monthly === 0) {
-      const refused = await onSetAds(0, currency);
+      const refused = await onSetAds(0);
       setRefusal(refused);
       if (refused) throw new Error(refused);
       return;
     }
     await send(
-      monthly > 0 ? `Ad budget: ${currency} ${monthly} a month` : "No ads",
-      () => onSetAds(monthly, currency),
+      monthly > 0 ? `Ad budget: USD ${monthly} a month` : "No ads",
+      () => onSetAds(monthly),
     );
   }
   // An approval covers what the owner said yes or no to, not what stayed open.
@@ -860,6 +858,7 @@ export function PlanReview({
                   question={currentQuestion}
                   index={questionIndex}
                   answered={answered}
+                  sizeTo={questions.map((item) => item.question)}
                   onAnswer={async (value, text) => {
                     const editing = atIndex !== -1;
                     if (editing) {
@@ -891,7 +890,7 @@ export function PlanReview({
                   </div>
                   {unfitted ? (
                     <div className="ob-unfitted" role="status">
-                      <p>This strategy still shows your old answer.</p>
+                      <p>This strategy does not show your latest answer yet.</p>
                       <button
                         type="button"
                         className="button button-secondary button-small"
@@ -908,7 +907,7 @@ export function PlanReview({
             {askingQuestion && currentQuestion && unfitted ? (
               <div className="card ob-checks">
                 <div className="ob-unfitted" role="status">
-                  <p>This strategy still shows your old answer.</p>
+                  <p>This strategy does not show your latest answer yet.</p>
                   <button
                     type="button"
                     className="button button-secondary button-small"
@@ -1050,6 +1049,9 @@ export function PlanReview({
 
       {locked && !primary && (!onShare || readOnly) ? null : (
         <div className="ob-bar">
+          {onShare && !readOnly ? (
+            <ShareStrategyButton onShare={onShare} disabled={busy} />
+          ) : null}
           {locked ? null : (
             <button
               type="button"
@@ -1064,9 +1066,6 @@ export function PlanReview({
               Ask for a change
             </button>
           )}
-          {onShare && !readOnly ? (
-            <ShareStrategyButton onShare={onShare} disabled={busy} />
-          ) : null}
           {primary}
         </div>
       )}

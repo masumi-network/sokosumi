@@ -55,12 +55,27 @@ export async function requireSeoTaskAuditContext(
   taskId: string,
   expected: TaskWorkerContext,
   tx: Prisma.TransactionClient,
+  use?: "report_comparison" | "report_publication",
 ) {
   const coworker = requireCoworkerAuthContext(auth);
   if (coworker.context)
     throw forbidden("Use the assigned Coworker's standalone Task key");
   const task = await requireTaskWorkerContext(auth, taskId, expected, tx);
-  if (!["RUNNING", "COMPLETED"].includes(task.status))
+  // A payment retry can finish an already measured report. It grants no
+  // additional provider reads, indexing access or scope changes.
+  if (
+    use === "report_comparison" &&
+    !["RUNNING", "CREDITS_TOPPED_UP"].includes(task.status)
+  )
+    throw forbidden("Only an audit awaiting delivery can request a comparison");
+  if (
+    use === "report_publication" &&
+    !["RUNNING", "CREDITS_TOPPED_UP", "COMPLETED"].includes(task.status)
+  )
+    throw forbidden(
+      "Only an audit awaiting publication can recheck a comparison",
+    );
+  if (!use && !["RUNNING", "COMPLETED"].includes(task.status))
     throw conflict("Indexing checks require a running or completed audit Task");
   const readAnalysis = async () => {
     const row = await tx.projectSeoAnalysis.findUnique({ where: { taskId } });

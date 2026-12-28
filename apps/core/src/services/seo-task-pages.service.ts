@@ -1,3 +1,4 @@
+import type { Prisma } from "@sokosumi/database";
 import { z } from "zod";
 import { conflict } from "@/helpers/error";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -19,8 +20,9 @@ import {
   seoRelatedIndexingSelectionSchema,
 } from "@/schemas/seo-task-pages.schema";
 import type { TaskWorkerContext } from "@/schemas/task-worker-context.schema";
-import { seoOwnerData, sha256 } from "./project-seo-store";
+import { seoOwnerData, seoOwnerUnique, sha256 } from "./project-seo-store";
 import { seoAuditInspectionPages } from "./seo-audit-related-pages";
+import { queueSavedSiteEvidenceDerivation } from "./seo-derived-site-evidence";
 import { requireSeoTaskAuditContext } from "./seo-task-audit-context";
 
 const indexingRequest = z.object({
@@ -100,14 +102,19 @@ export function readSeoDeferredDiscovery(
 }
 
 /** Freeze only the private inspection targets. The original audit page IDs, URLs and price never change. */
-export function freezeSeoTaskRelatedIndexing(
+export async function freezeSeoTaskRelatedIndexing(
   auth: AuthenticationContext,
   taskId: string,
   input: SeoTaskRelatedPagesRequest,
 ) {
-  return serializableTransaction(async (tx) => {
+  let evidence: Prisma.ProjectSeoObservationWhereUniqueInput | undefined;
+  const frozen = await serializableTransaction(async (tx) => {
     const { actor, analysis, task, pageUrls } =
       await requireSeoTaskAuditContext(auth, taskId, input.expectedContext, tx);
+    // A retried freeze queues a saved evidence again: queueing is idempotent.
+    evidence = seoOwnerUnique(actor, "sourceKey", {
+      sourceKey: `task-site-evidence:${taskId}`,
+    });
     if (task.status !== "RUNNING")
       throw conflict("Related indexing checks require a running audit Task");
     const original = originalSeoAuditPacket(analysis.request);
@@ -155,8 +162,15 @@ export function freezeSeoTaskRelatedIndexing(
       ),
       stored.searchConsoleAccess,
     );
+    // Only index inspection evidence depends on these targets. Search Console
+    // rows the running audit collects come from the approved pages.
     if (
-      await tx.projectSeoObservation.count({ where: { sourceTaskId: taskId } })
+      await tx.projectSeoObservation.count({
+        where: {
+          sourceTaskId: taskId,
+          kind: { in: ["index_inspection", "index_triage"] },
+        },
+      })
     )
       throw conflict(
         "An audit with saved evidence cannot change its indexing targets",
@@ -225,4 +239,6 @@ export function freezeSeoTaskRelatedIndexing(
       inspectionPageUrls,
     };
   }, "The audit indexing selection changed. Please retry.");
+  if (evidence) await queueSavedSiteEvidenceDerivation(evidence);
+  return frozen;
 }

@@ -59,7 +59,10 @@ export function SeoKeywordTrendToggle({
       ) : null}
       {t(labelKey)}
       <ChevronDown
-        className={cn("size-3 transition-transform", open && "rotate-180")}
+        className={cn(
+          "size-3 transition-transform duration-150 ease-out motion-reduce:transition-none",
+          open && "rotate-180",
+        )}
         aria-hidden
       />
     </button>

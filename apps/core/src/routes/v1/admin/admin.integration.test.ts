@@ -22,6 +22,7 @@ type SeoAlertQueryRow = Omit<
  */
 
 const {
+  taskMock,
   getSessionMock,
   verifyApiKeyMock,
   searchUsersMock,
@@ -34,6 +35,7 @@ const {
   reopenMock,
   markHandledMock,
 } = vi.hoisted(() => ({
+  taskMock: vi.fn(),
   reopenMock: vi.fn(),
   markHandledMock: vi.fn(),
   getSessionMock: vi.fn(),
@@ -65,6 +67,7 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: vi.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
     $queryRaw: queryRawMock,
+    task: { findFirst: taskMock },
     user: { findMany: searchUsersMock },
     organization: { findMany: searchOrganizationsMock },
     projectSeoObservation: { groupBy: projectSeoObservationGroupByMock },
@@ -125,6 +128,210 @@ describe("admin router (real mount, real auth + admin guard)", () => {
     searchUsersMock.mockResolvedValue([]);
     searchOrganizationsMock.mockResolvedValue([]);
     getOrgBySlugMock.mockResolvedValue(null);
+  });
+
+  it("only lets an admin retrieve the selected run's recorded timeline", async () => {
+    const url =
+      "http://localhost/seo-alerts/01960001-0001-7001-8001-000000000002/timeline";
+    getSessionMock.mockResolvedValue(null);
+    expect((await adminRouter.request(url)).status).toBe(401);
+    mockSession("user");
+    expect((await adminRouter.request(url)).status).toBe(403);
+    expect(queryRawMock).not.toHaveBeenCalled();
+    mockSession("admin");
+    const timeline = {
+      spans: [{ step: "vendor", page: 8, startMs: 10, endMs: 90, records: 2 }],
+      omitted: 0,
+    };
+    queryRawMock
+      .mockResolvedValueOnce([{ timeline }])
+      .mockResolvedValueOnce([]);
+    const response = await adminRouter.request(url);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual(timeline);
+    expect((await adminRouter.request(url)).status).toBe(404);
+  });
+
+  it("streams only a delivered report from the assigned worker for this run, even without a timeline", async () => {
+    const url =
+      "http://localhost/seo-alerts/01960001-0001-7001-8001-000000000002/report/";
+    getSessionMock.mockResolvedValue(null);
+    expect((await adminRouter.request(url + "json")).status).toBe(401);
+    mockSession("user");
+    expect((await adminRouter.request(url + "pdf")).status).toBe(403);
+    expect(queryRawMock).not.toHaveBeenCalled();
+    mockSession("admin");
+    const row = {
+      taskId: "job_9",
+      workspaceId: "workspace",
+      artifactAccess: true,
+      timeline: null,
+    };
+    queryRawMock
+      .mockResolvedValueOnce([{ ...row, artifactAccess: false }])
+      .mockResolvedValue([row]);
+    const file = {
+      name: "seo-report-job_9.data.json",
+      mimeType: "application/json",
+      size: 2n,
+      fileUrl:
+        "https://site.public.blob.vercel-storage.com/tasks/job_9/body.json",
+      uploadedByCoworkerId: "seo",
+    };
+    const storage = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response("{}"));
+    try {
+      expect((await adminRouter.request(url + "json")).status).toBe(404);
+      expect(taskMock).not.toHaveBeenCalled();
+      for (const bad of [
+        { uploadedByCoworkerId: "other" },
+        { name: "seo-report-other.json" },
+        { fileUrl: file.fileUrl.replace("job_9", "other") },
+        {
+          fileUrl: file.fileUrl.replace(
+            "public.blob.vercel-storage.com",
+            "example.org",
+          ),
+        },
+      ]) {
+        taskMock.mockResolvedValueOnce({
+          assigneeId: "seo",
+          files: [{ ...file, ...bad }],
+        });
+        expect((await adminRouter.request(url + "json")).status).toBe(404);
+      }
+      expect(storage).not.toHaveBeenCalled();
+      for (const [format, ext, mimeType] of [
+        ["json", "data.json", "application/json"],
+        ["pdf", "pdf", "application/pdf"],
+        ["markdown", "md", "text/markdown"],
+      ]) {
+        taskMock.mockResolvedValueOnce({
+          assigneeId: "seo",
+          files: [{ ...file, name: "seo-report-job_9." + ext, mimeType }],
+        });
+        const resp = await adminRouter.request(url + format);
+        expect(taskMock.mock.lastCall?.[0].select.files.orderBy).toEqual([
+          { createdAt: "desc" },
+          { id: "desc" },
+        ]);
+        expect(resp.status).toBe(200);
+        expect(resp.headers.get("cache-control")).toContain("no-store");
+        expect(resp.headers.get("content-disposition")).toContain("attachment");
+        expect(resp.headers.get("content-type")).toContain(mimeType);
+        expect(await resp.text()).toBe("{}");
+      }
+      expect(storage.mock.calls[0][1]).toMatchObject({
+        redirect: "error",
+        cache: "no-store",
+      });
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
+  it("allows a platform admin outside the workspace to read only the exact recorded page", async () => {
+    const url =
+      "http://localhost/seo-alerts/01960001-0001-7001-8001-000000000002/timeline/0";
+    getSessionMock.mockResolvedValue(null);
+    expect((await adminRouter.request(url)).status).toBe(401);
+    mockSession("user");
+    expect((await adminRouter.request(url)).status).toBe(403);
+    expect(queryRawMock).not.toHaveBeenCalled();
+    mockSession("admin");
+    const span = {
+      step: "vendor",
+      page: 8,
+      startMs: 10,
+      endMs: 90,
+      snapshot: "2",
+    };
+    const row = {
+      artifactAccess: true,
+      taskId: "task_8",
+      workspaceId: "workspace",
+      organizationId: null,
+      auditId: "audit",
+      timeline: { spans: [span], omitted: 0 },
+    };
+    queryRawMock
+      .mockResolvedValueOnce([{ ...row, artifactAccess: false }])
+      .mockResolvedValue([row]);
+    const env = await import("@/config/env");
+    const key = "x".repeat(40);
+    const config = vi.spyOn(env, "getEnv").mockReturnValue({
+      ...env.getEnv(),
+      SEO_AUDIT_SNAPSHOT_ENDPOINT: "https://worker.test/audit-snapshots/",
+      SEO_AUDIT_SNAPSHOT_KEY: key,
+    });
+    const body = {
+      schema: "seo-audit-step/1",
+      index: 0,
+      span,
+      output: { title: "Example", copy: "ü".repeat(8_000_000) },
+    };
+    const worker = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({ ...body, span: { ...span, page: 9 } }),
+      )
+      .mockResolvedValueOnce(Response.json(body));
+    try {
+      expect((await adminRouter.request(url)).status).toBe(404);
+      expect(worker).not.toHaveBeenCalled();
+      expect((await adminRouter.request(url)).status).toBe(404);
+      expect(String(worker.mock.calls[0][0])).toBe(
+        "https://worker.test/audit-snapshots/task_8/0",
+      );
+      expect(worker.mock.calls[0][1]).toMatchObject({
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          authorization: "Bearer " + key,
+          "x-seo-step-download": "full-v1",
+        },
+      });
+      const response = await adminRouter.request(url);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(JSON.parse((await response.json()).data.json)).toEqual(body);
+      expect((await adminRouter.request(url.slice(0, -1) + "1")).status).toBe(
+        404,
+      );
+      const continuation = { headers: { "x-seo-step-offset": "77" } };
+      expect(
+        (
+          await adminRouter.request(url, {
+            headers: { "x-seo-step-offset": "-1" },
+          })
+        ).status,
+      ).toBe(404);
+      worker.mockResolvedValueOnce(
+        Response.json({ ...body, output: null, offset: 78 }),
+      );
+      expect((await adminRouter.request(url, continuation)).status).toBe(404);
+      const part = {
+        schema: body.schema,
+        index: 0,
+        span,
+        offset: 77,
+        records: [
+          { port: "search.console", output: { rows: [{ keys: ["[2026]"] }] } },
+        ],
+      };
+      worker.mockResolvedValueOnce(Response.json(part));
+      const next = await adminRouter.request(url, continuation);
+      expect(next.status).toBe(200);
+      expect(JSON.parse((await next.json()).data.json)).toEqual(part);
+      expect(worker.mock.calls.at(-1)?.[1]?.headers).toMatchObject({
+        "x-seo-step-offset": "77",
+      });
+      expect(worker).toHaveBeenCalledTimes(4);
+    } finally {
+      worker.mockRestore();
+      config.mockRestore();
+    }
   });
 
   it("serves SEO alert counts only to an authenticated admin", async () => {

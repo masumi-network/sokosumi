@@ -8,7 +8,6 @@ import {
   type RefObject,
   Suspense,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -18,6 +17,7 @@ import { PageListSearchContext } from "@/components/page-list-search";
 import { PageSearchActions } from "@/components/page-search-actions";
 import { PageSearchField } from "@/components/page-search-field";
 import { Button } from "@/components/ui/button";
+import { usePageSearchToolbarReset } from "@/hooks/effects/use-page-search-toolbar-reset";
 import { usePageTextFind } from "@/hooks/effects/use-page-text-find";
 import { cn } from "@/lib/utils";
 
@@ -48,8 +48,14 @@ export function SearchablePageContent({
     return () => update(-1);
   }, []);
   const context = useMemo(
-    () => ({ query, setQuery, register }),
-    [query, register],
+    () => ({
+      query,
+      setQuery,
+      register,
+      hits: totals.hits,
+      partial: totals.partial > 0,
+    }),
+    [query, register, totals.hits, totals.partial],
   );
   const props = { content, query, setQuery, ...totals };
   return (
@@ -81,42 +87,25 @@ interface ToolbarProps {
   lists: number;
   hits: number;
   partial: number;
-  /** Below md, out of sight until focused or holding a query: a page's own icon opens it. */
-  collapsed?: boolean;
   heading?: ReactNode;
   renderHeader?: (search: ReactNode) => ReactNode;
 }
 
-const DASHBOARD_PATHS = ["/studio", "/tiktok-studio", "/competitors", "/admin"];
-const SECTION_PATHS = [
-  "/soko-bots",
-  "/personal-assistant",
-  "/account",
-  "/organization",
-  "/billing",
-  "/developer",
-];
+const DASHBOARD_PATHS = ["/admin"];
+const SECTION_PATHS = ["/account", "/organization", "/billing", "/developer"];
 
 /** List pages with their own data-backed field and chat rooms own their shortcuts. */
 function SidebarSearchToolbar(props: ToolbarProps) {
   const pathname = useChromePathname();
   const params = useSearchParams();
-  // A project's title row has the phone's Find icon (ProjectFindButton).
-  const projectOverview = /^\/projects\/[^/]+$/.test(pathname);
-  const newsletterDashboard =
-    pathname.startsWith("/newsletter/") &&
-    pathname !== "/newsletter/issues" &&
-    pathname !== "/newsletter/subscribers";
   const scoped =
     DASHBOARD_PATHS.includes(pathname) ||
     SECTION_PATHS.some(
       (section) => pathname === section || pathname.startsWith(section + "/"),
-    ) ||
-    projectOverview ||
-    newsletterDashboard;
+    );
   const key = JSON.stringify([pathname, params?.get("projectId")]);
   if (!scoped) return null;
-  return <SearchToolbar key={key} {...props} collapsed={projectOverview} />;
+  return <SearchToolbar key={key} {...props} />;
 }
 
 function SearchToolbar({
@@ -126,34 +115,36 @@ function SearchToolbar({
   lists,
   hits,
   partial,
-  collapsed,
   heading,
   renderHeader,
 }: ToolbarProps) {
   const t = useTranslations("App.PageSearch");
   // The toolbar resets on navigation. Keep the route children mounted for the persistent chat shell.
-  useEffect(() => () => setQuery(""), [setQuery]);
+  usePageSearchToolbarReset(() => setQuery(""));
   const find = usePageTextFind(content, lists ? "" : query);
   const finding = !lists && Boolean(query.trim());
   const controls = (
     <>
+      {lists > 0 && query.trim() && (
+        <span role="status" className="text-muted-foreground text-sm">
+          {t(partial ? "loadedResults" : "results", { count: hits })}
+        </span>
+      )}
       <PageSearchField
         inHeader
         placeholder={t(lists ? "filter" : "find")}
         value={query}
         onValueChange={setQuery}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            return;
+          }
           if (finding && event.key === "Enter") {
             event.preventDefault();
             find.step(event.shiftKey ? -1 : 1);
           }
         }}
       />
-      {lists > 0 && query.trim() && (
-        <span role="status" className="text-muted-foreground text-sm">
-          {t(partial ? "loadedResults" : "results", { count: hits })}
-        </span>
-      )}
       {finding && (
         <>
           <span
@@ -202,10 +193,6 @@ function SearchToolbar({
       className={cn(
         "@container/page-toolbar flex flex-wrap items-center gap-2 py-2",
         sticky,
-        // sr-only, not hidden: the icon focuses the field inside its tap, so
-        // a phone opens the keyboard.
-        collapsed &&
-          "max-md:not-focus-within:has-[input:placeholder-shown]:sr-only",
       )}
     >
       {heading}

@@ -144,6 +144,10 @@
     "taskEventComment": null,
     "coworkerId": null,
     "coworkerName": null,
+    "coworkerImage": null,
+    "claimStatus": null,
+    "claimPurchasePayload": null,
+    "claimDisputeRequestedAt": null,
     "sokoBotId": null,
     "sokoBotName": null,
     "sokoBotTurnSource": null,
@@ -173,6 +177,7 @@
     "consumedAt": "2026-11-27T22:13:57.065Z",
     "projectId": "ad4e7db1-0865-460d-952f-a1b92d3aa339",
     "owner": null,
+    "coworker": null,
     "kind": "unattributed",
     "title": "Credit consumption",
     "description": null,
@@ -190,7 +195,7 @@
   "csv": "date,source,label,credits\r\n2026-11-27T22:13:57.065Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.060Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.053Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.049Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.045Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.039Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.034Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.029Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.025Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.020Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.016Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.011Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.006Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.002Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.996Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.991Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.985Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.980Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.972Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.967Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.963Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.958Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.951Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.945Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.940Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.930Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.923Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.917Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.909Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.895Z,unattributed,Credit consumption,-3\r\n,total,Spent,-90\r\n,total,Top ups,0\r\n,total,Net,-90\r\n",
   "balanceQueries": [
     {
-      "sha256": "0b14b814f083df3788b9e877dda8c6b834a15de7c16e541a7d3dc2705286ad95",
+      "sha256": "5e225d1dddf42776e98ef1a36b55b9018da4a337e95ff3dd06af7c7fae5d76d2",
       "bindings": ["$userId", "$readTime", "$readTime"]
     },
     {
@@ -224,7 +229,7 @@
       ]
     },
     {
-      "sha256": "d8ffc4357b38adeb657e2947bcc29dbf07ab0249fd971a7f82e6f721a07cca80",
+      "sha256": "5506c21d3d1e055a500479ecb110152039f1ee6d5275c3bca2d50d57aa45719d",
       "bindings": [
         "$organizationId",
         "$projectId",
@@ -267,7 +272,7 @@
       ]
     },
     {
-      "sha256": "0b9c6d1af0f093ea7d94e16817fffe537dd23452f226d6ea8b83b6358d5ed4d0",
+      "sha256": "886c801122e7b4f6e896ae2986163f9d514a5f19b9da801de2c2709489227bc6",
       "bindings": [
         "$organizationId",
         "STRIPE_SUBSCRIPTION_PERIOD",
@@ -309,7 +314,7 @@
       ]
     },
     {
-      "sha256": "0b9c6d1af0f093ea7d94e16817fffe537dd23452f226d6ea8b83b6358d5ed4d0",
+      "sha256": "886c801122e7b4f6e896ae2986163f9d514a5f19b9da801de2c2709489227bc6",
       "bindings": [
         "$organizationId",
         "STRIPE_SUBSCRIPTION_PERIOD",
@@ -323,7 +328,7 @@
   ],
   "historyQueries": [
     {
-      "sha256": "e3d5f4848217ffc22f1f5e18ed24013142b16a959796640ab0b4d8889cdabf30",
+      "sha256": "1f52ca21adb5aaebbacb8333ab8d7a6da729abf3c6a1ee3d564a03ce78bf203f",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -333,7 +338,7 @@
       ]
     },
     {
-      "sha256": "ade98b2ba69c0538e3f43b1814830af2d0ed02e9377c666e2034828de17a1ec4",
+      "sha256": "44fb33c1efe7a6b313de06c77444ec6cd3b57fc9219908c2718580c77bef5079",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -344,7 +349,7 @@
       ]
     },
     {
-      "sha256": "ade98b2ba69c0538e3f43b1814830af2d0ed02e9377c666e2034828de17a1ec4",
+      "sha256": "44fb33c1efe7a6b313de06c77444ec6cd3b57fc9219908c2718580c77bef5079",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -355,7 +360,7 @@
       ]
     },
     {
-      "sha256": "ade98b2ba69c0538e3f43b1814830af2d0ed02e9377c666e2034828de17a1ec4",
+      "sha256": "44fb33c1efe7a6b313de06c77444ec6cd3b57fc9219908c2718580c77bef5079",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -366,7 +371,7 @@
       ]
     },
     {
-      "sha256": "ade98b2ba69c0538e3f43b1814830af2d0ed02e9377c666e2034828de17a1ec4",
+      "sha256": "44fb33c1efe7a6b313de06c77444ec6cd3b57fc9219908c2718580c77bef5079",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -377,7 +382,7 @@
       ]
     },
     {
-      "sha256": "29cd62137ea9c07bc4df084685db6e0331a1831b38c5706550a52d56cfd645e1",
+      "sha256": "6082e1a5d3eedca14d03d996389d44e19cb2038c33042d87b68e205eff0ffe1d",
       "bindings": [
         "$projectId",
         "$projectId",
@@ -398,11 +403,11 @@
       ]
     },
     {
-      "sha256": "583bab6022a3aaffd5eadf212c8efb46e02498a414e9b56172caf6268db7af82",
+      "sha256": "a4999f7b69b7637159965367793e67428e200af1a933666305bfe501ba2cc35b",
       "bindings": ["mainnet", "$organizationId", ["unattributed"], "$projectId"]
     },
     {
-      "sha256": "e3d5f4848217ffc22f1f5e18ed24013142b16a959796640ab0b4d8889cdabf30",
+      "sha256": "1f52ca21adb5aaebbacb8333ab8d7a6da729abf3c6a1ee3d564a03ce78bf203f",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -417,17 +422,17 @@
     "emails": 1,
     "statements": [
       "75739249fe90eaf8869ff42c6f73503e34596fa07ff7c08fb332ed5852fb3d88",
-      "0b14b814f083df3788b9e877dda8c6b834a15de7c16e541a7d3dc2705286ad95",
+      "5e225d1dddf42776e98ef1a36b55b9018da4a337e95ff3dd06af7c7fae5d76d2",
       "e7985c5660f94ef2e707c2fbeda63ad3b6fad9d9f58cffde766acea16ca2f29f",
       "7e56a7cb5247b15fa3435d77a233d0337fd4570deeecd4aa4136fd9d16b66239",
       "52d3af0a3d315bee3a05c10418d247dd9e90bb6d3b7a14ff56af5f7be8f0651e",
-      "275475385f93222b774c2e281a932711972d8446b5f4c810fe30ff939364d8c2",
+      "25b61330f9e19577bdad94c4016b19cee933a0e6678ec9ec6bba85dcf9435eeb",
       "75739249fe90eaf8869ff42c6f73503e34596fa07ff7c08fb332ed5852fb3d88",
-      "0b14b814f083df3788b9e877dda8c6b834a15de7c16e541a7d3dc2705286ad95",
+      "5e225d1dddf42776e98ef1a36b55b9018da4a337e95ff3dd06af7c7fae5d76d2",
       "e7985c5660f94ef2e707c2fbeda63ad3b6fad9d9f58cffde766acea16ca2f29f",
       "7e56a7cb5247b15fa3435d77a233d0337fd4570deeecd4aa4136fd9d16b66239",
       "52d3af0a3d315bee3a05c10418d247dd9e90bb6d3b7a14ff56af5f7be8f0651e",
-      "275475385f93222b774c2e281a932711972d8446b5f4c810fe30ff939364d8c2",
+      "25b61330f9e19577bdad94c4016b19cee933a0e6678ec9ec6bba85dcf9435eeb",
       "d2d265a86878633ce38209c4ac4804ce540e5e69348a89e0e70dcbac32eb0c5c"
     ]
   },

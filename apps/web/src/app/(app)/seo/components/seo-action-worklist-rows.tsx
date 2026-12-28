@@ -3,9 +3,8 @@
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDismissalReason } from "./seo-dismissal-reason";
 import {
@@ -18,7 +17,10 @@ import {
   type SeoActionBucket,
   type SeoIssueSeverity,
 } from "./seo-overview-model";
-import type { SeoPlanPriority } from "./seo-plan-message-model";
+import type {
+  SeoPlanPriority,
+  seoActionHeldReason,
+} from "./seo-plan-message-model";
 import { SeoPropertyPageFacts } from "./seo-property-page-discovery";
 import { seoReviewDismissals } from "./seo-review-dismissals";
 import {
@@ -67,6 +69,7 @@ export function SeoWorklistRow({
   aside,
   severity,
   priority = null,
+  heldReason = null,
   recommendedTest = false,
   rail,
   model,
@@ -82,17 +85,19 @@ export function SeoWorklistRow({
   severity: SeoIssueSeverity | null;
   /** The worker's rating of the plan step the action belongs to; null where the plan rated none. */
   priority?: SeoPlanPriority | null;
+  /** The worker's reason for leaving the action's focus area out of the plan for now; null where it gave none. */
+  heldReason?: ReturnType<typeof seoActionHeldReason>;
   recommendedTest?: boolean;
   rail: string;
   model: SeoWorkspaceModel;
   onOpen: () => void;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const tooltips = useTranslations("App.Seo.tooltips");
   const effortKey = effortTooltipKey(action.effort);
   const statusKey = statusTooltipKey(action.status);
   const tip = (text: string, hint: string | undefined) => (
-    <SeoTooltip content={hint}>
+    <SeoTooltip content={hint} nested>
       <span>{text}</span>
     </SeoTooltip>
   );
@@ -127,21 +132,24 @@ export function SeoWorklistRow({
         />
         {/* One shape for every row of the list: the title, then one quiet line with the page and the labels. */}
         <span className="min-w-0 flex-1 space-y-0.5 self-center">
-          <span id={titleId} className="block text-sm font-medium break-words">
+          <span
+            id={titleId}
+            lang="en"
+            className="block text-sm font-medium break-words"
+          >
             {action.title}
           </span>
           {/* The page, the severity or the plan's rating, the state and the effort describe the title. A dot
               between two labels never ends or starts a line. */}
           <span
             id={labelsId}
-            lang="en"
             className={cn(
               SEO_LABEL_LINE_CLASS,
               "text-muted-foreground gap-y-1 text-xs",
             )}
           >
             {[
-              <span key="page" className="break-words">
+              <span key="page" className="wrap-anywhere">
                 {page}
               </span>,
               // Dismissed is not verified: the words stand apart from the state a check confirms.
@@ -162,12 +170,16 @@ export function SeoWorklistRow({
               // One priority label per row: the plan's own rating of the step where it gave one, else the severity
               // of the issue the check found, else the kind of action.
               priority ? (
-                <SeoPriority priority={priority} labelled />
+                <SeoPriority priority={priority} nested />
               ) : severity ? (
-                <SeoSeverity severity={severity} labelled />
+                <SeoSeverity severity={severity} labelled nested />
               ) : (
                 tip(
-                  t(`actions.kind.${action.kind}`),
+                  t(
+                    action.id.startsWith("gsc:query:")
+                      ? "actions.querySuggestion"
+                      : `actions.kind.${action.kind}`,
+                  ),
                   action.kind === "fix"
                     ? tooltips("actionKindFix")
                     : action.kind === "opportunity"
@@ -175,11 +187,20 @@ export function SeoWorklistRow({
                       : undefined,
                 )
               ),
+              // Why the plan does not hold the action: the worker's own reason opens on the label.
+              !dismissed && heldReason
+                ? heldReason.kind === "area"
+                  ? tip(t("actions.heldArea"), heldReason.why)
+                  : tip(
+                      t("actions.heldLater"),
+                      t("actions.heldLaterHint", { count: heldReason.steps }),
+                    )
+                : null,
               // Once a Task exists its state counts more than the effort.
               !dismissed &&
                 (action.status === "recommended" && action.effort !== "unknown"
                   ? tip(
-                      `${t("actions.effort")}: ${t(`priority.${action.effort}`)}`,
+                      `${t("actions.effort")}: ${t(`actions.effortLevel.${action.effort}`)}`,
                       effortKey ? tooltips(effortKey) : undefined,
                     )
                   : tip(
@@ -189,7 +210,10 @@ export function SeoWorklistRow({
             ]
               .filter(Boolean)
               .map((label, at) => (
-                <span key={at} className={SEO_LABEL_ITEM_CLASS}>
+                <span
+                  key={at}
+                  className={cn(SEO_LABEL_ITEM_CLASS, "min-w-0 wrap-anywhere")}
+                >
                   {at > 0 ? <SeoLabelDot /> : null}
                   {label}
                 </span>
@@ -199,7 +223,6 @@ export function SeoWorklistRow({
           {dismissed && action.dismissedReason ? (
             <span
               id={reasonId}
-              lang="en"
               className="text-muted-foreground line-clamp-2 block text-xs break-words"
             >
               {t("actions.dismissed.reasonPrefix")} {action.dismissedReason}
@@ -222,7 +245,8 @@ export function EvidenceRow({
   model: SeoWorkspaceModel;
   startOpen: boolean;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
+  const [dismissing, setDismissing] = useState(false);
   const place = action.place;
   const { review } = action;
   const { canEdit } = model.data.availableActions;
@@ -235,6 +259,7 @@ export function EvidenceRow({
           review={action.review}
           model={model}
           startOpen={startOpen}
+          rail={WORKLIST_RAIL[action.bucket]}
           page={place?.page}
           meta={
             place &&
@@ -250,8 +275,8 @@ export function EvidenceRow({
       </li>
     );
   return (
-    <li lang="en">
-      <details>
+    <li>
+      <details open={startOpen}>
         {/* The same shape as every other row: the title, then its label on a quiet line under it. */}
         <SeoFoldSummary className="min-h-12 gap-3 px-3 py-2.5 text-sm [&>svg]:self-center">
           <span
@@ -262,7 +287,7 @@ export function EvidenceRow({
             )}
           />
           <span className="min-w-0 flex-1 space-y-0.5 self-center">
-            <span className="block font-medium break-words">
+            <span lang="en" className="block font-medium break-words">
               {action.title}
             </span>
             <span className="text-muted-foreground block text-xs">
@@ -284,8 +309,14 @@ export function EvidenceRow({
               size="sm"
               variant="link"
               className="text-muted-foreground px-0"
-              loading={model.pending}
-              onClick={() => void model.setReviewDismissed(review, true)}
+              loading={dismissing}
+              disabled={model.pending && !dismissing}
+              onClick={() => {
+                setDismissing(true);
+                void Promise.resolve(
+                  model.setReviewDismissed(review, true),
+                ).finally(() => setDismissing(false));
+              }}
             >
               {t("actions.dismiss")}
             </Button>
@@ -304,8 +335,9 @@ export function DismissedEvidenceRow({
   action: SeoEvidenceAction;
   model: SeoWorkspaceModel;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const tooltips = useTranslations("App.Seo.tooltips");
+  const [restoring, setRestoring] = useState(false);
   const { review } = action;
   const { canEdit } = model.data.availableActions;
   return (
@@ -335,7 +367,6 @@ export function DismissedEvidenceRow({
           )}
         </span>
         <span
-          lang="en"
           className={cn(
             SEO_LABEL_LINE_CLASS,
             "text-muted-foreground gap-y-1 text-xs max-sm:mt-1",
@@ -345,12 +376,16 @@ export function DismissedEvidenceRow({
             <SeoTooltip
               key="dismissed"
               content={tooltips("actionStatusDismissed")}
+              nested
             >
               <span>{t("actions.dismissed.chip")}</span>
             </SeoTooltip>,
             t(SEO_ACTION_FILTER_LABEL[action.bucket]),
           ].map((label, at) => (
-            <span key={at} className={SEO_LABEL_ITEM_CLASS}>
+            <span
+              key={at}
+              className={cn(SEO_LABEL_ITEM_CLASS, "min-w-0 wrap-anywhere")}
+            >
               {at > 0 ? <SeoLabelDot /> : null}
               {label}
             </span>
@@ -363,8 +398,14 @@ export function DismissedEvidenceRow({
           size="sm"
           variant="link"
           className="text-muted-foreground shrink-0 pe-3"
-          loading={model.pending}
-          onClick={() => void model.setReviewDismissed(review, false)}
+          loading={restoring}
+          disabled={model.pending && !restoring}
+          onClick={() => {
+            setRestoring(true);
+            void Promise.resolve(
+              model.setReviewDismissed(review, false),
+            ).finally(() => setRestoring(false));
+          }}
         >
           {t("actions.dismissed.restore")}
         </Button>

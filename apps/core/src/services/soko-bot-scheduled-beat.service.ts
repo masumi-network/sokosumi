@@ -2,6 +2,7 @@ import {
   getSokoBotVersion,
   SOKO_BOT_CMO_RHYTHMS,
   SOKO_BOT_SYSTEM_SCHEDULES,
+  sokoBotCheckedDreamPrompt,
   sokoBotSystemSchedulePrompt,
 } from "@sokosumi/soko-bot";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
@@ -10,6 +11,23 @@ import {
   buildSystemBeatMessage,
   isIdleSokoBot,
 } from "@/services/soko-bot-proactive.service";
+
+/**
+ * The dream of a bot whose version checks saved rules (`dreamChecks`), or
+ * null for the registry's dream. Cuso is a team's bot, so his reads as one.
+ */
+export function checkedDreamPrompt(bot: {
+  versionId: string | null;
+  userId: string | null;
+}): string | null {
+  const version = getSokoBotVersion(bot.versionId);
+  if (!version.dreamChecks) return null;
+  const cmo = version.profile === "cmo";
+  return sokoBotCheckedDreamPrompt({
+    shared: cmo || isSharedSokoBot(bot),
+    cmo,
+  });
+}
 
 export async function buildScheduledSystemBeat(
   bot: Parameters<typeof buildSystemBeatMessage>[0]["bot"] & {
@@ -32,14 +50,16 @@ export async function buildScheduledSystemBeat(
     ? SOKO_BOT_CMO_RHYTHMS.find((candidate) => candidate.key === key)
     : undefined;
   // Registry prompt wins so wording changes ship without a migration.
+  const checkedDream = key === "dreaming" ? checkedDreamPrompt(bot) : null;
   const prompt =
-    key === "meeting-prep"
+    checkedDream ??
+    (key === "meeting-prep"
       ? rhythm?.prompt
       : cmo
         ? (cmoRhythm?.prompt ?? schedulePrompt)
         : ((rhythm &&
             sokoBotSystemSchedulePrompt(rhythm, isSharedSokoBot(bot))) ??
-          schedulePrompt);
+          schedulePrompt));
   if (!prompt && key === "meeting-prep")
     return { message: "", nudgeKeys: [], skip: true };
   return buildSystemBeatMessage({

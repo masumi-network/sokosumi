@@ -86,7 +86,19 @@ export const categorySchema = z
 
 export type Category = z.infer<typeof categorySchema>;
 
-export function mapCategoryForApi(category: DatabaseCategory): Category {
+export function mapCategoryForApi(
+  category: Pick<
+    DatabaseCategory,
+    | "id"
+    | "name"
+    | "slug"
+    | "description"
+    | "image"
+    | "icon"
+    | "priority"
+    | "styles"
+  >,
+): Category {
   return categorySchema.parse({
     id: category.id,
     name: category.name,

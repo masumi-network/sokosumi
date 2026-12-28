@@ -4,7 +4,7 @@ import Foundation
 /// Web's `THREAD_REPLY_FACE_CAP`: faces on a reply bar. Core caps `threadRepliers` at the same.
 private let threadReplyFaceCap = 3
 
-/// The bar under a thread parent in the room transcript (row 24h; web `ThreadReplyBar`, ADR 0037): who
+/// The bar under a thread parent in the room transcript (web `ThreadReplyBar`, ADR 0037): who
 /// replied, how many replies or how many are new to this reader, and when the last one landed.
 public struct ThreadReplyBar: Equatable, Sendable {
   /// One replier's face, decoration beside the count.

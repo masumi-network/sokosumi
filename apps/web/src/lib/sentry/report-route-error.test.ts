@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const captureException = vi.fn();
@@ -38,5 +39,15 @@ describe("reportRouteError", () => {
 
     expect(reportRouteError(error)).toBe(false);
     expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it("reports a lazy element error that the one refresh did not fix", () => {
+    const error = new Error("Minified React error #306; visit react.dev");
+
+    expect(reportRouteError(error)).toBe(false);
+    sessionStorage.setItem("deployment-refresh-retry", "true");
+    expect(reportRouteError(error)).toBe(true);
+    expect(captureException).toHaveBeenCalledOnce();
+    sessionStorage.clear();
   });
 });

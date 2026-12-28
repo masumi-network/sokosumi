@@ -112,7 +112,7 @@ describe("NetworkNotFoundOffer", () => {
     pushMock.mockReset();
     replaceMock.mockReset();
     refreshMock.mockReset();
-    document.cookie = `${NETWORK_COOKIE_NAME}=; Path=/; Max-Age=0`;
+    document.cookie = `${NETWORK_COOKIE_NAME}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
     window.history.replaceState({}, "", "/agents/agent-1");
   });
 

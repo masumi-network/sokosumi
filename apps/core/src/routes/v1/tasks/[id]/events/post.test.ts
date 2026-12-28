@@ -3,6 +3,7 @@ import {
   NotificationKind,
   TaskStatus,
   TaskVisibility,
+  VendorTrustTier,
 } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS, convertCreditsToCents } from "@sokosumi/utils";
 import { expectConsole } from "@sokosumi/utils/test-console";
@@ -61,6 +62,7 @@ const {
   requireTaskCollaborationMock,
   requireTaskStatusWriteAccessMock,
   requireTaskWorkerContextMock,
+  verifyMasumiTaskPaymentCatalogMock,
   waitUntilCapturedPromises,
 } = vi.hoisted(() => ({
   calculateCentsFromMasumiAmountStringsMock: vi.fn(),
@@ -83,6 +85,7 @@ const {
   requireTaskCollaborationMock: vi.fn(),
   requireTaskStatusWriteAccessMock: vi.fn(),
   requireTaskWorkerContextMock: vi.fn(),
+  verifyMasumiTaskPaymentCatalogMock: vi.fn(),
   waitUntilCapturedPromises: [] as Promise<unknown>[],
 }));
 
@@ -172,6 +175,10 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
+vi.mock("@/lib/agent-catalog/masumi-task-payment", () => ({
+  verifyMasumiTaskPaymentCatalog: verifyMasumiTaskPaymentCatalogMock,
+}));
+
 vi.mock("@/lib/agent-catalog/availability", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/lib/agent-catalog/availability")>();
@@ -251,6 +258,7 @@ const validV2MasumiPaymentBody = {
 } as const;
 
 interface TaskEventRecord {
+  agentName?: string | null;
   id: string;
   taskId: string;
   createdAt: Date;
@@ -372,7 +380,16 @@ function createApp(
   app.use("*", async (c, next) => {
     c.set("requestId", "req_task_events_test");
     c.set("isAuthenticated", true);
-    c.set("authContext", authContext);
+    c.set(
+      "authContext",
+      authContext.actor === "coworker" && authContext.trustTier === undefined
+        ? {
+            ...authContext,
+            trustTier: VendorTrustTier.FIRST_PARTY,
+            legacyUnrestricted: true,
+          }
+        : authContext,
+    );
     // A scope the middleware keeps: Preprod itself is off on this layout.
     if (network)
       c.set(
@@ -487,6 +504,9 @@ beforeEach(() => {
   });
   notifyLowBalanceAfterChargeMock.mockResolvedValue(undefined);
   requireAssignedOrganizationSeatMock.mockResolvedValue(undefined);
+  verifyMasumiTaskPaymentCatalogMock.mockResolvedValue({
+    agentId: "agent_verified_1",
+  });
 });
 
 beforeEach(async () => {
@@ -525,6 +545,9 @@ describe("POST /{id}/events", () => {
     calculateCentsFromMasumiAmountStringsMock.mockReturnValue(
       convertCreditsToCents(5),
     );
+    verifyMasumiTaskPaymentCatalogMock.mockResolvedValue({
+      agentId: "agent_verified_1",
+    });
     processTaskPaymentClaimMock.mockResolvedValue({
       status: "purchased",
       purchaseId: "pur_task_1",
@@ -670,7 +693,7 @@ describe("POST /{id}/events", () => {
     });
 
     expect(response.status).toBe(201);
-    expect(waitUntilCapturedPromises).toHaveLength(1);
+    expect(waitUntilCapturedPromises).toHaveLength(2);
     await waitUntilCapturedPromises[0];
 
     // A status change takes no credits, so it never checks the balance.
@@ -1258,7 +1281,7 @@ describe("POST /{id}/events", () => {
     expect(tx.task.updateMany).not.toHaveBeenCalled();
     // Each committed charge checks the wallet it came out of, after the
     // response, on the task owner's wallet rather than the caller's.
-    expect(waitUntilCapturedPromises).toHaveLength(2);
+    expect(waitUntilCapturedPromises).toHaveLength(4);
     await Promise.all(waitUntilCapturedPromises);
     expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledTimes(2);
     expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
@@ -2344,6 +2367,7 @@ describe("POST /{id}/events", () => {
       }),
       taskEventId: "evt_running_masumi",
       transactionId: "txn_masumi_running",
+      agentId: null,
       tx,
     });
     await Promise.all(waitUntilCapturedPromises);
@@ -4178,44 +4202,63 @@ describe("POST /{id}/events", () => {
       });
     });
 
-    it("accepts a comment without touching the Task", async () => {
-      requireTaskCommentAccessMock.mockResolvedValue(
-        createTask(QUEUED_WITH_RUN_AT),
-      );
-      const tx: TransactionMock = {
-        taskEvent: {
-          create: vi.fn().mockResolvedValue(
-            createTaskEvent({
-              status: null,
-              comment: "Queued note",
-              userId: USER_ID,
-              coworkerId: null,
-            }),
-          ),
-        },
-        task: { updateMany: vi.fn() },
-      };
-      mockTransaction(tx);
+    it.each([undefined, "Claude Code"])(
+      "accepts a comment from optional agent %s without touching the Task",
+      async (agentName) => {
+        requireTaskCommentAccessMock.mockResolvedValue(
+          createTask(QUEUED_WITH_RUN_AT),
+        );
+        const tx: TransactionMock = {
+          taskEvent: {
+            create: vi.fn().mockResolvedValue(
+              createTaskEvent({
+                status: null,
+                comment: "Queued note",
+                agentName: agentName ?? null,
+                userId: USER_ID,
+                coworkerId: null,
+              }),
+            ),
+          },
+          task: { updateMany: vi.fn() },
+        };
+        mockTransaction(tx);
 
-      const response = await createPersonApp().request(
-        `http://localhost/${TASK_ID}/events`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ comment: "Queued note" }),
-        },
-      );
+        const response = await createPersonApp().request(
+          `http://localhost/${TASK_ID}/events`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(agentName && { "X-Sokosumi-Agent-Name": agentName }),
+            },
+            body: JSON.stringify({ comment: "Queued note" }),
+          },
+        );
 
-      expect(response.status).toBe(201);
-      expect(tx.taskEvent.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          taskId: TASK_ID,
-          status: null,
-          comment: "Queued note",
-        }),
-      });
-      expect(tx.task.updateMany).not.toHaveBeenCalled();
-    });
+        expect(response.status).toBe(201);
+        expect(await response.json()).toMatchObject({
+          data: {
+            agentName: agentName ?? null,
+            actor: { type: "user", user: { id: USER_ID } },
+          },
+        });
+        expect(tx.taskEvent.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            taskId: TASK_ID,
+            ...(agentName && { agentName }),
+            userId: USER_ID,
+            status: null,
+            comment: "Queued note",
+          }),
+        });
+        if (!agentName)
+          expect(tx.taskEvent.create.mock.calls[0]![0].data).not.toHaveProperty(
+            "agentName",
+          );
+        expect(tx.task.updateMany).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it("cancels a Task created by a Task Schedule like any other Task", async () => {
@@ -4981,5 +5024,315 @@ describe("POST /{id}/events charges the Owner (ADR 0057)", () => {
 
     expect(response.status).toBe(403);
     expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /{id}/events expectedStatus precondition", () => {
+  const EXPECTED_CONTEXT = {
+    ownerId: USER_ID,
+    organizationId: null,
+    workspaceId: "00000000-0000-4000-8000-000000000001",
+  } as const;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    waitUntilCapturedPromises.length = 0;
+    createTaskEventTransactionMock.mockResolvedValue("txn_expected_status");
+  });
+
+  function createCoworkerApp() {
+    const app = createApp({
+      actor: "coworker",
+      coworkerId: COWORKER_ID,
+      vendorId: TEST_VENDOR_ID,
+    });
+    app.onError(errorHandler);
+    return app;
+  }
+
+  it("commits with guarded status update when expectedStatus matches on standard route", async () => {
+    const task = createTask({ status: TaskStatus.RUNNING });
+    requireTaskStatusWriteAccessMock.mockResolvedValue(task);
+    const queryRaw = vi.fn().mockResolvedValue([{ id: TASK_ID }]);
+    const tx: TransactionMock = {
+      $queryRaw: queryRaw,
+      taskEvent: {
+        create: vi.fn().mockResolvedValue(
+          createTaskEvent({
+            status: TaskStatus.FAILED,
+            comment: "Failed cleanly",
+          }),
+        ),
+      },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    };
+    mockTransaction(tx);
+
+    const response = await createCoworkerApp().request(
+      `http://localhost/${TASK_ID}/events`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: TaskStatus.FAILED,
+          expectedStatus: TaskStatus.RUNNING,
+          comment: "Failed cleanly",
+        }),
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(queryRaw).not.toHaveBeenCalled();
+    expect(tx.task.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: TASK_ID, status: TaskStatus.RUNNING },
+      }),
+    );
+  });
+
+  it.each([TaskStatus.COMPLETED, TaskStatus.CANCELED])(
+    "returns 409 task_status_conflict without charging or writing when task already moved to %s",
+    async (actualStatus) => {
+      const task = createTask({ status: actualStatus });
+      requireTaskStatusWriteAccessMock.mockResolvedValue(task);
+      const tx: TransactionMock = {
+        $queryRaw: vi.fn().mockResolvedValue([{ id: TASK_ID }]),
+        taskEvent: { create: vi.fn() },
+        task: { updateMany: vi.fn() },
+      };
+      mockTransaction(tx);
+
+      const response = await createCoworkerApp().request(
+        `http://localhost/${TASK_ID}/events`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            status: TaskStatus.FAILED,
+            expectedStatus: TaskStatus.RUNNING,
+            credits: 5,
+            comment: "Late failure",
+          }),
+        },
+      );
+
+      expect(response.status).toBe(409);
+      const payload = (await response.json()) as { kind?: string };
+      expect(payload.kind).toBe(CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT);
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+      expect(tx.taskEvent.create).not.toHaveBeenCalled();
+      expect(tx.task.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects context-v1 with 409 task_status_conflict without re-locking or charging", async () => {
+    const task = createTask({ status: TaskStatus.COMPLETED });
+    requireTaskWorkerContextMock.mockResolvedValue(task);
+    requireTaskStatusWriteAccessMock.mockResolvedValue(task);
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const tx: TransactionMock = {
+      $queryRaw: queryRaw,
+      taskEvent: { create: vi.fn() },
+      task: { updateMany: vi.fn() },
+    };
+    mockTransaction(tx);
+
+    const response = await createCoworkerApp().request(
+      `http://localhost/${TASK_ID}/events/context-v1`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: TaskStatus.FAILED,
+          expectedStatus: TaskStatus.RUNNING,
+          expectedContext: EXPECTED_CONTEXT,
+          comment: "Late gate failure",
+        }),
+      },
+    );
+
+    expect(response.status).toBe(409);
+    const payload = (await response.json()) as { kind?: string };
+    expect(payload.kind).toBe(CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT);
+    expect(queryRaw).not.toHaveBeenCalled();
+    expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+    expect(tx.taskEvent.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects seo-settlement-v1 with 409 task_status_conflict before audit settlement or charge", async () => {
+    const task = createTask({ status: TaskStatus.FAILED });
+    requireTaskWorkerContextMock.mockResolvedValue(task);
+    requireTaskStatusWriteAccessMock.mockResolvedValue(task);
+    const findAnalysis = vi.fn();
+    const tx: TransactionMock = {
+      projectSeoAnalysis: { findUnique: findAnalysis },
+      taskEvent: { create: vi.fn() },
+      task: { updateMany: vi.fn() },
+    };
+    mockTransaction(tx);
+
+    const response = await createCoworkerApp().request(
+      `http://localhost/${TASK_ID}/events/seo-settlement-v1`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: TaskStatus.COMPLETED,
+          expectedStatus: TaskStatus.RUNNING,
+          credits: 750,
+          expectedContext: EXPECTED_CONTEXT,
+          fullAuditCost: {
+            version: 1,
+            gatewayMicroUsd: 100,
+            directModelMicroUsd: 0,
+            dataForSeoMicroUsd: 200,
+            otherApiMicroUsd: 0,
+          },
+        }),
+      },
+    );
+
+    expect(response.status).toBe(409);
+    const payload = (await response.json()) as { kind?: string };
+    expect(payload.kind).toBe(CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT);
+    expect(findAnalysis).not.toHaveBeenCalled();
+    expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+    expect(tx.taskEvent.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects comment-only events when expectedStatus does not match and locks when it matches", async () => {
+    const canceledTask = createTask({ status: TaskStatus.CANCELED });
+    requireTaskCommentAccessMock.mockResolvedValueOnce(canceledTask);
+    const mismatchQueryRaw = vi.fn().mockResolvedValue([{ id: TASK_ID }]);
+    const mismatchTx: TransactionMock = {
+      $queryRaw: mismatchQueryRaw,
+      taskEvent: { create: vi.fn() },
+      task: { updateMany: vi.fn() },
+    };
+    mockTransaction(mismatchTx);
+
+    const mismatch = await createCoworkerApp().request(
+      `http://localhost/${TASK_ID}/events`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          comment: "Progress update",
+          expectedStatus: TaskStatus.RUNNING,
+        }),
+      },
+    );
+
+    expect(mismatch.status).toBe(409);
+    const payload = (await mismatch.json()) as { kind?: string };
+    expect(payload.kind).toBe(CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT);
+    expect(mismatchQueryRaw).not.toHaveBeenCalled();
+    expect(mismatchTx.taskEvent.create).not.toHaveBeenCalled();
+
+    const runningTask = createTask({ status: TaskStatus.RUNNING });
+    requireTaskCommentAccessMock.mockResolvedValueOnce(runningTask);
+    const matchQueryRaw = vi.fn().mockResolvedValue([{ id: TASK_ID }]);
+    const matchTx: TransactionMock = {
+      $queryRaw: matchQueryRaw,
+      taskEvent: {
+        create: vi.fn().mockResolvedValue(
+          createTaskEvent({
+            status: null,
+            comment: "Progress update",
+          }),
+        ),
+      },
+      task: { updateMany: vi.fn() },
+    };
+    mockTransaction(matchTx);
+
+    const match = await createCoworkerApp().request(
+      `http://localhost/${TASK_ID}/events`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          comment: "Progress update",
+          expectedStatus: TaskStatus.RUNNING,
+        }),
+      },
+    );
+
+    expect(match.status).toBe(201);
+    expect(matchQueryRaw).toHaveBeenCalledTimes(1);
+    expect(matchTx.taskEvent.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries comment-only expectedStatus on NOWAIT 55P03 contention and returns 409 after concurrent status move", async () => {
+    requireTaskCommentAccessMock
+      .mockResolvedValueOnce(createTask({ status: TaskStatus.OUT_OF_CREDITS }))
+      .mockResolvedValueOnce(
+        createTask({ status: TaskStatus.CREDITS_TOPPED_UP }),
+      );
+    const lockContention = Object.assign(
+      new Error('could not obtain lock on row in relation "task"'),
+      { code: "55P03" },
+    );
+    const queryRaw = vi.fn().mockRejectedValueOnce(lockContention);
+    const tx: TransactionMock = {
+      $queryRaw: queryRaw,
+      taskEvent: {
+        create: vi.fn().mockResolvedValue(
+          createTaskEvent({
+            status: null,
+            comment: "Still waiting",
+          }),
+        ),
+      },
+      task: { updateMany: vi.fn() },
+    };
+    mockTransaction(tx);
+
+    const response = await createCoworkerApp().request(
+      `http://localhost/${TASK_ID}/events`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          comment: "Still waiting",
+          expectedStatus: TaskStatus.OUT_OF_CREDITS,
+        }),
+      },
+    );
+
+    expect(response.status).toBe(409);
+    const payload = (await response.json()) as { kind?: string };
+    expect(payload.kind).toBe(CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT);
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(prismaTransactionMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns 403 before locking or checking expectedStatus for unauthorized callers", async () => {
+    requireTaskStatusWriteAccessMock.mockRejectedValue(
+      forbidden("Not assigned to this task"),
+    );
+    const queryRaw = vi.fn();
+    const tx: TransactionMock = {
+      $queryRaw: queryRaw,
+      taskEvent: { create: vi.fn() },
+      task: { updateMany: vi.fn() },
+    };
+    mockTransaction(tx);
+
+    const response = await createCoworkerApp().request(
+      `http://localhost/${TASK_ID}/events`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: TaskStatus.FAILED,
+          expectedStatus: TaskStatus.RUNNING,
+        }),
+      },
+    );
+
+    expect(response.status).toBe(403);
+    expect(queryRaw).not.toHaveBeenCalled();
+    expect(tx.taskEvent.create).not.toHaveBeenCalled();
   });
 });

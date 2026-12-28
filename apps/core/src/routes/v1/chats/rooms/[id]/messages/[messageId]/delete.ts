@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { Prisma } from "@sokosumi/database";
 import { extractFileLikeLinks, extractHttpLinks } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
@@ -34,23 +34,7 @@ import {
   withChatRoomReplyCount,
 } from "../../../helpers";
 import { assertChatRoomContentMessage } from "../../../membership-status";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-  messageId: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "messageId", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomMessageParamsSchema } from "../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -60,7 +44,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Soft-delete a room message the current user authored. Idempotent for already-deleted messages.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomMessageParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(
@@ -214,9 +198,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // Soft-deleted replies drop out of parent threadReplyCount — re-publish
     // the parent so room timeline / open-thread header stay in sync.
     // Independent of the reply delete event; publish in parallel to cut DELETE latency.
+    // awaited-publish: Full-DTO events are incoming-wins on the client; a detached copy that lands after
+    // awaited-publish: a later edit or delete of this message would overwrite it. Keep them in request order.
     const publishes: Array<Promise<void>> = [
       publishChatRoomMessageRealtime(message, "delete"),
     ];
+    // awaited-publish: same reason, the parent update is a full message event.
     if (newlySoftDeleted && message.parentMessageId != null) {
       publishes.push(
         publishChatRoomMessageRealtimeById(message.parentMessageId, "update"),
@@ -235,6 +222,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     if (unpinned) {
+      // awaited-publish: A pin then unpin in quick succession must reach clients in that order;
+      // awaited-publish: a detached pin that lands after the unpin shows a stale pinned count.
       await publishChatRoomPinnedMessageRealtime({
         action: "unpin",
         roomId: id,

@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   readSeasonalInsight,
   seasonalIdeaAction,
+  seasonalIdeaHasPassed,
 } from "./project-seo-seasonal";
 
 const page = "https://example.com/storage";
@@ -331,6 +332,31 @@ it("keeps a checked editorial instruction in the task, and a keep decision never
   ).toBeNull();
 });
 
+it("keeps an idea whose plan sentences are as long as the SEO bot writes them", () => {
+  const sentence = (length: number) =>
+    "Add a drying step. ".repeat(40).slice(0, length).trim();
+  const plan = {
+    disposition: "clarify" as const,
+    readerTask: sentence(200),
+    passage: sentence(400),
+    nextStep: sentence(500),
+    experiment: {
+      hypothesis: sentence(300),
+      targetQueries: ["sail storage"],
+      successCheck: sentence(500),
+    },
+  };
+  const read = (contentPlan: unknown) =>
+    readSeasonalInsight({
+      ...insight,
+      ...supported,
+      contentPlan,
+      demand: insight.demand,
+    });
+  expect(read(plan)?.contentPlan).toEqual(plan);
+  expect(read({ ...plan, readerTask: sentence(501) })).toBeNull();
+});
+
 it("imports a first March peak after two quiet winters and requires its underlying observations for a test", () => {
   const months = Array.from({ length: 36 }, (_, i) => {
     const d = new Date(Date.UTC(2023, 10 + i, 1));
@@ -420,4 +446,104 @@ it("requires a measured baseline before promoting a calendar hypothesis", () => 
       })!,
     ),
   ).toBeNull();
+});
+
+const plannedWindow = {
+  targetPeriod: "2027-06",
+  historicalPeriod: "2026-06",
+  historicalVolume: 500,
+  baselineMedian: 20,
+  prepareFrom: "2027-05",
+  startsAt: "2027-05-31T22:00:00.000Z",
+  endsAt: "2027-06-30T22:00:00.000Z",
+  planningSignal: {
+    key: "singleSignal",
+    rise: 2400,
+    count: 500,
+    months: ["2026-06"],
+    trends: [],
+  },
+};
+
+it("keeps seo-bot's rechecked windows of a planned idea, and rechecks an idea from before it", () => {
+  const raw = {
+    ...insight,
+    action: "improve_existing_page",
+    windows: [plannedWindow],
+  };
+  // The underlying history has no June, so Core's own recheck drops the window.
+  expect(readSeasonalInsight(raw)?.windows).toEqual([]);
+  const planned = readSeasonalInsight({
+    ...raw,
+    passedAt: plannedWindow.endsAt,
+    draftableUntil: plannedWindow.endsAt,
+    seasonalAction: null,
+  });
+  expect(planned?.windows).toEqual([plannedWindow]);
+  expect(planned).toMatchObject({
+    passedAt: plannedWindow.endsAt,
+    draftableUntil: plannedWindow.endsAt,
+  });
+});
+
+it("takes the seasonal Action from seo-bot with the id Core gave the same idea", () => {
+  const legacy = seasonalIdeaAction(supported)!;
+  const { pageUrl: _p, edit: _e, findingIds: _f, ...fromSeoBot } = legacy;
+  const planned = readSeasonalInsight({
+    ...insight,
+    action: "improve_existing_page",
+    windows: supported.windows,
+    passedAt: "2026-12-31T23:00:00.000Z",
+    draftableUntil: "2026-12-31T23:00:00.000Z",
+    seasonalAction: fromSeoBot,
+  })!;
+  expect(seasonalIdeaAction(planned)).toEqual(legacy);
+  // seo-bot decided there is no Action: Core does not build one.
+  expect(seasonalIdeaAction({ ...planned, seasonalAction: null })).toBeNull();
+});
+
+it("ends a planned idea's draft window exactly at draftableUntil, never when it is null", () => {
+  const planned = {
+    ...supported,
+    passedAt: "2026-12-31T23:00:00.000Z",
+    draftableUntil: "2026-12-31T23:00:00.000Z",
+  };
+  const until = Date.parse(planned.draftableUntil);
+  expect(seasonalIdeaHasPassed(planned, new Date(until - 1))).toBe(false);
+  expect(seasonalIdeaHasPassed(planned, new Date(until))).toBe(true);
+  expect(
+    seasonalIdeaHasPassed(
+      { ...planned, draftableUntil: null },
+      new Date("2030-01-01T00:00:00Z"),
+    ),
+  ).toBe(false);
+  // Legacy: the market clock of the idea decides. Berlin reaches 2027 at 23:00 UTC.
+  expect(
+    seasonalIdeaHasPassed(supported, new Date("2026-12-31T22:59:00Z")),
+  ).toBe(false);
+  expect(
+    seasonalIdeaHasPassed(supported, new Date("2026-12-31T23:00:00Z")),
+  ).toBe(true);
+});
+
+it("keeps a planned idea whose rise is beyond the safe-integer range", () => {
+  const huge = {
+    ...plannedWindow,
+    historicalVolume: Number.MAX_SAFE_INTEGER,
+    baselineMedian: 1,
+    planningSignal: {
+      ...plannedWindow.planningSignal,
+      rise: Math.round(100 * (Number.MAX_SAFE_INTEGER - 1)),
+      count: Number.MAX_SAFE_INTEGER,
+    },
+  };
+  expect(
+    readSeasonalInsight({
+      ...insight,
+      windows: [huge],
+      passedAt: huge.endsAt,
+      draftableUntil: huge.endsAt,
+      seasonalAction: null,
+    })?.windows,
+  ).toEqual([huge]);
 });

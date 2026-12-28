@@ -4,7 +4,8 @@ import { ArrowUpRight, CalendarOff, Download, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
+import { type ListColumn, ListRow, ListTable } from "@/components/list-table";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +37,8 @@ import { Field } from "./field";
 
 const KINDS: CompanyLeaveKind[] = ["HOLIDAY", "SICK", "OTHER"];
 
+type LeaveColumn = "from" | "to" | "kind" | "days" | "note";
+
 /** Days away per person, with the year's allowance, and the Calendar filtered to them. */
 export function HolidaysPanel({
   company: initialData,
@@ -56,6 +59,32 @@ export function HolidaysPanel({
       dateStyle: "medium",
       timeZone: "UTC",
     });
+
+  const range = (from: string, to: string) =>
+    from === to ? date(from) : `${date(from)} – ${date(to)}`;
+  const columns: ListColumn<LeaveColumn>[] = [
+    {
+      id: "from",
+      label: t("columns.from"),
+      className: "hidden w-32 @xl/list:table-cell",
+    },
+    {
+      id: "to",
+      label: t("columns.to"),
+      className: "hidden w-32 @xl/list:table-cell",
+    },
+    {
+      id: "kind",
+      label: t("columns.kind"),
+      className: "hidden w-28 @4xl/list:table-cell",
+    },
+    { id: "days", label: t("columns.days"), className: "w-20" },
+    {
+      id: "note",
+      label: t("columns.note"),
+      className: "hidden w-56 @4xl/list:table-cell",
+    },
+  ];
 
   async function exportCsv() {
     const csv = await run(() => companyService.leaveCsv());
@@ -126,41 +155,43 @@ export function HolidaysPanel({
         </div>
       ) : null}
 
-      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
-        {company.leave.length === 0 ? (
-          <EmptyState
-            icon={CalendarOff}
-            title={t("emptyTitle")}
-            description={t("empty")}
-          />
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {company.leave.map((row) => (
-              <li
-                key={row.id}
-                className={cn(
-                  HOLDER_ITEM_CLASS,
-                  "flex min-h-14 items-center gap-3 px-3 py-2",
-                )}
-              >
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium">
-                    {personNameOf(company.people, row.personId)}
+      {company.leave.length === 0 ? (
+        <PageEmpty
+          kind="first"
+          icon={CalendarOff}
+          title={t("emptyTitle")}
+          description={t("empty")}
+        />
+      ) : (
+        <ListTable
+          label={tc("tabs.holidays")}
+          title={t("columns.person")}
+          columns={columns}
+          actionsLabel={tc("remove")}
+        >
+          {company.leave.map((row) => (
+            <ListRow
+              key={row.id}
+              columns={columns}
+              title={personNameOf(company.people, row.personId)}
+              // The columns a narrow list has no room for.
+              below={
+                <p className="text-muted-foreground truncate @4xl/list:hidden">
+                  <span className="@xl/list:hidden">
+                    {range(row.from, row.to)} ·{" "}
                   </span>
-                  <span className="text-muted-foreground truncate text-xs">
-                    {t(`kinds.${row.kind}`)}
-                    {row.note ? ` · ${row.note}` : ""}
-                  </span>
-                </span>
-                <span className="flex shrink-0 flex-col items-end text-xs tabular-nums">
-                  <span>
-                    {date(row.from)}
-                    {row.from !== row.to ? ` – ${date(row.to)}` : ""}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {t("days", { count: row.days })}
-                  </span>
-                </span>
+                  {t(`kinds.${row.kind}`)}
+                  {row.note ? ` · ${row.note}` : ""}
+                </p>
+              }
+              cells={{
+                from: date(row.from),
+                to: date(row.to),
+                kind: t(`kinds.${row.kind}`),
+                days: t("days", { count: row.days }),
+                note: row.note,
+              }}
+              actions={
                 <Button
                   size="icon"
                   variant="ghost"
@@ -172,19 +203,17 @@ export function HolidaysPanel({
                 >
                   <X aria-hidden className="size-4" />
                 </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+              }
+            />
+          ))}
+        </ListTable>
+      )}
 
       {calendar ? (
-        <div className={cn(HOLDER_CLASS, "p-2")}>
-          <h3 className="px-1 pt-1 pb-2 text-sm font-semibold">
-            {t("calendarTitle")}
-          </h3>
+        <section className="flex min-w-0 flex-col gap-2">
+          <h2 className="text-sm font-semibold">{t("calendarTitle")}</h2>
           {calendar}
-        </div>
+        </section>
       ) : null}
 
       {adding ? (

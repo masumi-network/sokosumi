@@ -29,6 +29,7 @@ import {
   createMetaCampaign,
   deleteMetaCampaign,
   listMetaAdAccounts,
+  listMetaCampaignDailyMetrics,
   listMetaCampaigns,
   updateMetaCampaign,
 } from "./meta-ads";
@@ -300,16 +301,24 @@ describe("listMetaCampaigns", () => {
     expect(deleteSessionMock).toHaveBeenCalled();
   });
 
-  it("converts the budget with the currency's minor units", async () => {
+  // Meta's own offsets, not the currency's decimals: TWD and CRC count
+  // whole units though they have cents, BHD and JOD count hundredths though
+  // they have thousandths.
+  it.each([
+    ["JPY", 5000],
+    ["TWD", 5000],
+    ["CRC", 5000],
+    ["HUF", 5000],
+    ["BHD", 50],
+    ["JOD", 50],
+    ["EUR", 50],
+  ])("converts a %s budget with Meta's units", async (currency, expected) => {
     mockTools(
-      { data: [{ id: "10", name: "Yen", daily_budget: "5000" }] },
+      { data: [{ id: "10", name: "Budget", daily_budget: "5000" }] },
       { data: [] },
     );
-    const [campaign] = await listMetaCampaigns({
-      ...campaignInput,
-      currency: "JPY",
-    });
-    expect(campaign?.dailyBudget).toBe(5000);
+    const [campaign] = await listMetaCampaigns({ ...campaignInput, currency });
+    expect(campaign?.dailyBudget).toBe(expected);
   });
 
   it.each([null, {}, { unexpected: true }])(
@@ -721,5 +730,93 @@ describe("createMetaCampaign", () => {
     await expect(createMetaCampaign(create)).rejects.toThrow(
       /invalid response/,
     );
+  });
+});
+
+describe("listMetaCampaignDailyMetrics", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    createSessionMock.mockResolvedValue("sess_meta_daily");
+  });
+
+  it("queries time_increment=1 over the last 8 complete UTC days and joins daily insights", async () => {
+    executeToolMock.mockImplementation(async ({ toolSlug }) => {
+      if (toolSlug === "METAADS_LIST_CAMPAIGNS") {
+        return {
+          data: [
+            {
+              id: "10",
+              name: "Prospecting",
+              status: "ACTIVE",
+              effective_status: "ACTIVE",
+              daily_budget: "3000",
+            },
+          ],
+        };
+      }
+      return {
+        data: [
+          {
+            campaign_id: "10",
+            campaign_name: "Prospecting",
+            date_start: "2026-12-13",
+            spend: "52.5",
+            impressions: "900",
+            clicks: "15",
+            conversions: [{ value: "2" }],
+          },
+          {
+            campaign_id: "10",
+            campaign_name: "Prospecting",
+            date_start: "2026-12-12",
+            spend: "25.0",
+            impressions: "600",
+            clicks: "12",
+            conversions: "1",
+          },
+        ],
+      };
+    });
+
+    const result = await listMetaCampaignDailyMetrics({
+      ...input,
+      adAccountId: "act_1",
+      currency: "USD",
+      now: new Date("2026-12-14T10:00:00Z"),
+    });
+
+    const insightsCall = executeToolMock.mock.calls.find(
+      ([call]) => call.toolSlug === "METAADS_GET_INSIGHTS",
+    )?.[0];
+    expect(insightsCall?.arguments).toMatchObject({
+      object_id: "act_1",
+      level: "campaign",
+      time_increment: 1,
+      time_range: { since: "2026-12-06", until: "2026-12-13" },
+    });
+    expect(result).toEqual([
+      {
+        campaignId: "10",
+        campaignName: "Prospecting",
+        status: "ACTIVE",
+        dailyBudget: 30,
+        days: [
+          {
+            date: "2026-12-12",
+            spend: 25,
+            impressions: 600,
+            clicks: 12,
+            conversions: 1,
+          },
+          {
+            date: "2026-12-13",
+            spend: 52.5,
+            impressions: 900,
+            clicks: 15,
+            conversions: 2,
+          },
+        ],
+      },
+    ]);
   });
 });

@@ -1,5 +1,4 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { seoFullAuditAutoPages } from "@sokosumi/utils";
 import {
   allowedSeoChecks,
   defaultFullAuditSeconds,
@@ -145,8 +144,20 @@ const SEO_AFTER_PAGES_SECONDS = 1200;
 const SEO_RUN_SHARE_MAX = 0.95;
 const MINUTE_MS = 60_000;
 
+// Acknowledge the launch immediately. Do not imply work is underway after a long queue wait.
+export function seoStarting(
+  check: { kind: string; createdAt: Date | string } | null | undefined,
+  now: Date,
+) {
+  return (
+    check?.kind === "audit_full" &&
+    now.getTime() - new Date(check.createdAt).getTime() < 2 * MINUTE_MS
+  );
+}
+
 /**
- * How far the check in flight is, as an estimate. Core reports no progress and no end time, so the usual time
+ * Use completed work from the worker. Before its first checkpoint show no invented percentage.
+ * For older servers without a progress field the usual time
  * is the middle time of the earlier runs of the same kind. A full audit takes at least the time of its pages: the
  * selected pages and the pages it adds. An earlier full audit can be shorter, because it added no page. A first
  * check of another kind has no usual time: no share and no time left.
@@ -164,15 +175,39 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
     0,
     now.getTime() - new Date(check.createdAt).getTime(),
   );
-  if (elapsed >= SEO_CHECK_STALE_MS || queued || needsAttention)
+  if (
+    (!check.progress && elapsed >= SEO_CHECK_STALE_MS) ||
+    queued ||
+    needsAttention
+  )
     return {
       queued,
+      ...(queued && seoStarting(check, now) && { starting: true }),
       needsAttention,
       taskId,
       share: null,
       minutesLeft: null,
       late: !needsAttention && elapsed >= SEO_CHECK_STALE_MS,
     };
+  if (check.progress !== undefined && taskId) {
+    const live = check.progress;
+    // Delivery at 99% means the report is ready but the final cost is still pending.
+    const checkingCost = live?.stage === "delivery" && live.percent === 99;
+    const remaining =
+      live && !checkingCost
+        ? new Date(live.estimatedFinishAt).getTime() - now.getTime()
+        : null;
+    return {
+      queued,
+      needsAttention,
+      taskId,
+      stage: checkingCost ? ("checkingCost" as const) : live?.stage,
+      share: live ? live.percent / 100 : null,
+      minutesLeft:
+        remaining && remaining > 0 ? Math.ceil(remaining / MINUTE_MS) : null,
+      late: remaining !== null && remaining <= 0,
+    };
+  }
   const earlier = (workspace.runs ?? [])
     .flatMap((run) =>
       run.kind === check.kind && run.seconds ? [run.seconds] : [],
@@ -184,7 +219,8 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
   const selected = check.pageIds.length;
   const pagesSeconds =
     check.kind === "audit_full"
-      ? defaultFullAuditSeconds(selected + seoFullAuditAutoPages(selected)) +
+      ? // Only servers predating worker progress reach this legacy estimate.
+        defaultFullAuditSeconds(Math.min(10, selected + 4)) +
         SEO_AFTER_PAGES_SECONDS
       : 0;
   const usualSeconds = Math.max(middle, pagesSeconds);

@@ -4,7 +4,6 @@ import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 
 import {
   calculateAgentRating,
-  calculateAgentRatings,
   doesUserHaveFinishedJobWithAgent,
   getAgentRatingDistribution,
   getRecentAgentReviews,
@@ -40,75 +39,7 @@ describe("calculateAgentRating", () => {
     });
   });
 });
-describe("calculateAgentRatings", () => {
-  it("filters hidden ratings from grouped aggregates", async () => {
-    const groupBy = vi.fn().mockResolvedValue([
-      {
-        agentId: "agent-1",
-        _count: { rating: 3 },
-        _avg: { rating: 4 },
-      },
-    ]);
-    const tx = {
-      userAgentRating: {
-        groupBy,
-      },
-    } as unknown as NetworkDb;
 
-    const result = await calculateAgentRatings(["agent-1", "agent-2"], tx);
-
-    expect(groupBy).toHaveBeenCalledWith({
-      by: ["agentId"],
-      where: {
-        agentId: { in: ["agent-1", "agent-2"] },
-        isHidden: false,
-      },
-      _count: { rating: true },
-      _avg: { rating: true },
-    });
-    expect(result).toEqual(
-      new Map([
-        [
-          "agent-1",
-          {
-            total: 3,
-            average: 4,
-          },
-        ],
-        [
-          "agent-2",
-          {
-            total: 0,
-            average: null,
-          },
-        ],
-      ]),
-    );
-  });
-
-  it("returns zero defaults when only hidden ratings exist", async () => {
-    const groupBy = vi.fn().mockResolvedValue([]);
-    const tx = {
-      userAgentRating: {
-        groupBy,
-      },
-    } as unknown as NetworkDb;
-
-    const result = await calculateAgentRatings(["agent-1"], tx);
-
-    expect(result).toEqual(
-      new Map([
-        [
-          "agent-1",
-          {
-            total: 0,
-            average: null,
-          },
-        ],
-      ]),
-    );
-  });
-});
 describe("getAgentRatingDistribution", () => {
   it("fills every bucket and filters hidden ratings", async () => {
     const groupBy = vi.fn().mockResolvedValue([

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   readPlan: vi.fn(),
   moves: vi.fn(),
   snapshotFind: vi.fn(),
+  metaBudget: vi.fn(),
 }));
 // A Cuso version that reads on demand, whatever versions exist.
 vi.mock("@sokosumi/soko-bot", async (importActual) => {
@@ -33,6 +34,9 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBotTurn: { findUnique: mocks.turnFind },
     sokoBotContextSnapshot: { findUnique: mocks.snapshotFind },
   },
+}));
+vi.mock("@/services/cmo-ad-budget.service", () => ({
+  withCurrentMetaBudget: mocks.metaBudget,
 }));
 vi.mock("@/services/cmo-cuso.service", () => ({
   findCusoForBot: mocks.findCuso,
@@ -106,6 +110,7 @@ function piece(index: number, day: number, channel = "linkedin") {
 describe("executeCmoRead", () => {
   beforeEach(() => {
     for (const mock of Object.values(mocks)) mock.mockReset();
+    mocks.metaBudget.mockImplementation(async (_projectId, plan) => plan);
     mocks.snapshotFind.mockResolvedValue({
       packet: { workspace: { marketing: { core: {} } } },
     });
@@ -268,6 +273,23 @@ describe("executeCmoRead", () => {
       NOW,
     );
     expect(mocks.workingStrategy).toHaveBeenCalledWith("project-1", true);
+  });
+
+  it("reads the plan with the Meta budget the account holds now", async () => {
+    mocks.metaBudget.mockImplementation(async (_projectId, plan) => ({
+      ...plan,
+      goals: ["Stamped"],
+    }));
+    const result = await executeCmoRead(
+      call("read_strategy", { part: "goals" }),
+      authorized(),
+      NOW,
+    );
+    expect(mocks.metaBudget).toHaveBeenCalledWith(
+      "project-1",
+      expect.objectContaining({ month: "2026-12" }),
+    );
+    expect(JSON.stringify(result)).toContain("Stamped");
   });
 
   it("reads a Brand Brain section with every finding", async () => {

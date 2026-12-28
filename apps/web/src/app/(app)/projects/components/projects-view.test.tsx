@@ -5,15 +5,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { loadMoreProjects } from "@/app/projects/actions";
 import { ProjectsView } from "@/app/projects/components/projects-view";
-import {
-  PROJECTS_BROWSE_HEADER_ROW_CLASS,
-  PROJECTS_LIST_CARD_MIN_H_CLASS,
-} from "@/app/projects/constants";
 
 const { queryStateOptions } = vi.hoisted(() => ({
   queryStateOptions: {} as Record<
@@ -22,6 +19,9 @@ const { queryStateOptions } = vi.hoisted(() => ({
   >,
 }));
 
+// The field's text: the URL query the server list was built for, unless a test types ahead of it.
+const typedQuery = vi.hoisted(() => ({ value: "" }));
+
 vi.mock("nuqs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("nuqs")>()),
   useQueryState: (
@@ -29,7 +29,7 @@ vi.mock("nuqs", async (importOriginal) => ({
     options: { startTransition?: (callback: () => Promise<void>) => void },
   ) => {
     queryStateOptions[key] = options;
-    return ["", vi.fn()];
+    return [key === "q" ? typedQuery.value : "", vi.fn()];
   },
 }));
 
@@ -74,7 +74,6 @@ const labels = {
   empty: {
     title: "No projects yet",
     description: "Create one to get started",
-    action: "New project",
   },
   emptyClosed: {
     title: "No closed projects",
@@ -91,7 +90,6 @@ const labels = {
   },
   loadMore: "Load more",
   loadMoreError: "Could not load more",
-  counts: { tasks: "Tasks", jobs: "Jobs" },
   lastActivity: "Last activity",
   created: "Created",
   pinned: "Pinned",
@@ -172,7 +170,9 @@ const project = {
 
 function renderView(
   overrides: Partial<React.ComponentProps<typeof ProjectsView>> = {},
+  typed = overrides.query ?? "",
 ) {
+  typedQuery.value = typed;
   return render(
     <ProjectsView
       projects={[project]}
@@ -187,29 +187,20 @@ function renderView(
   );
 }
 
+function pageHeader() {
+  return screen.getByRole("heading", { level: 1 }).closest("header");
+}
+
 describe("ProjectsView create control", () => {
-  it("sits above the content group beside search", () => {
+  it("sits in the page header beside search", () => {
     renderView();
 
-    const header = screen.getByTestId("projects-toolbar");
-
-    expect(header).toContainElement(
+    expect(pageHeader()).toContainElement(
       screen.getByRole("button", { name: "New project" }),
     );
-    expect(header).toContainElement(screen.getByLabelText("Filter projects"));
-  });
-
-  it("renders the shared header geometry, not just an import of it", () => {
-    renderView();
-
-    // The Instant contract test can only grep for the constant's name, which
-    // an unused import would satisfy. Assert the tokens reach the DOM, as the
-    // skeleton's own test does for its side of the pair.
-    const header = screen.getByTestId("projects-toolbar");
-
-    for (const token of PROJECTS_BROWSE_HEADER_ROW_CLASS.split(/\s+/)) {
-      expect(header.className).toContain(token);
-    }
+    expect(pageHeader()).toContainElement(
+      screen.getByLabelText("Filter projects"),
+    );
   });
 
   it("is the only create button on the browse screen", () => {
@@ -220,13 +211,9 @@ describe("ProjectsView create control", () => {
     );
   });
 
-  it("keeps the toolbar outside the grey content group", () => {
-    const { container } = renderView();
+  it("keeps the header outside the list", () => {
+    renderView();
 
-    const shell = container.firstElementChild as HTMLElement;
-    expect(shell.firstElementChild).toBe(
-      screen.getByTestId("projects-toolbar"),
-    );
     expect(screen.getByTestId("projects-browse")).not.toContainElement(
       screen.getByLabelText("Filter projects"),
     );
@@ -261,57 +248,64 @@ describe("ProjectsView create control", () => {
   });
 });
 
-describe("ProjectsView browse card height", () => {
-  it("ends with its rows instead of holding the empty-state height", () => {
+describe("ProjectsView header", () => {
+  it("holds create, then search, then the Open / Closed control", () => {
     renderView();
 
-    expect(
-      screen.getByTestId("projects-browse").className.split(/\s+/),
-    ).not.toContain(PROJECTS_LIST_CARD_MIN_H_CLASS);
-  });
-
-  it("keeps the empty-state height when a filter matches nothing", () => {
-    renderView({ projects: [], nextCursor: null, query: "zzz" });
-
-    expect(
-      screen.getByTestId("projects-browse").className.split(/\s+/),
-    ).toContain(PROJECTS_LIST_CARD_MIN_H_CLASS);
-  });
-});
-
-describe("ProjectsView toolbar", () => {
-  it("holds search, the Open / Closed control and create in one row", () => {
-    renderView();
-
-    const header = screen.getByTestId("projects-toolbar");
     const toggle = screen.getByRole("radiogroup", { name: "Show projects" });
 
-    expect(header).toContainElement(toggle);
+    expect(pageHeader()).toContainElement(toggle);
     expect(screen.getByRole("radio", { name: "Open" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Closed" })).toBeInTheDocument();
-    // Search and create share the trailing group in reading and keyboard order.
-    const field = screen.getByLabelText("Filter projects").parentElement;
-    expect(field?.nextElementSibling).toBe(
-      screen.getByRole("button", { name: "New project" }),
+    // Reading and keyboard order, the same on every page.
+    const create = screen.getByRole("button", { name: "New project" });
+    const search = screen.getByLabelText("Filter projects");
+    expect(
+      create.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      search.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("names the page", () => {
+    renderView();
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "title",
     );
   });
 
-  it("has no page title", () => {
-    renderView();
+  it("offers nothing to search or switch before the first project", () => {
+    renderView({ projects: [] });
 
-    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Filter projects")).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  });
+
+  it("keeps the switch, without search, in an empty view", () => {
+    renderView({ projects: [], state: "closed" });
+
+    expect(screen.getByRole("radiogroup")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Filter projects")).not.toBeInTheDocument();
+  });
+
+  it("keeps search when it matches nothing, so it can be cleared", () => {
+    renderView({ projects: [], query: "zzz" });
+
+    expect(screen.getByLabelText("Filter projects")).toBeInTheDocument();
   });
 });
 
-describe("ProjectsView grid", () => {
-  it("lays the cards out in the shared responsive grid", () => {
+describe("ProjectsView list", () => {
+  it("lists the projects in one table", () => {
     renderView({
       projects: [project, { ...project, id: "project-2", name: "Redesign" }],
     });
 
-    const grid = screen.getByTestId("projects-browse").firstElementChild;
-    expect(grid).toHaveClass("grid", "grid-cols-1", "@xl:grid-cols-2");
-    expect(grid?.querySelectorAll("article")).toHaveLength(2);
+    const table = screen.getByRole("table", { name: "title" });
+    // The head and one row for each project.
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
   });
 
   it("keeps the order Core returns, so Pins stay first", () => {
@@ -390,20 +384,17 @@ describe("ProjectsView empty states", () => {
     ).toHaveAttribute("href", "/projects?state=closed");
   });
 
-  it("draws empty, closed-empty and no-match states in the grid's own panel", () => {
+  it("draws empty, closed-empty and no-match states where the list stands", () => {
     for (const props of [
       { projects: [] },
       { projects: [], state: "closed" as const },
       { projects: [], query: "zzz" },
     ]) {
       const { unmount } = renderView(props);
-      const panel = screen.getByTestId("projects-browse");
-      expect(panel).toHaveClass(
-        "bg-card-background",
-        "rounded-xl",
-        PROJECTS_LIST_CARD_MIN_H_CLASS,
-      );
-      expect(panel.firstElementChild).toHaveClass("flex-1");
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      expect(
+        within(screen.getByTestId("projects-browse")).getByRole("heading"),
+      ).toBeInTheDocument();
       unmount();
     }
   });
@@ -427,7 +418,9 @@ describe("ProjectsView closing cards", () => {
         },
       ],
     });
-    expect(screen.getByText('remaining {"count":2}')).toBeInTheDocument();
+    expect(
+      screen.getByText('closing.remaining {"count":2}'),
+    ).toBeInTheDocument();
 
     const props = {
       nextCursor: null,
@@ -448,7 +441,9 @@ describe("ProjectsView closing cards", () => {
         ]}
       />,
     );
-    expect(screen.getByText('remaining {"count":1}')).toBeInTheDocument();
+    expect(
+      screen.getByText('closing.remaining {"count":1}'),
+    ).toBeInTheDocument();
 
     rerender(
       <ProjectsView
@@ -461,8 +456,8 @@ describe("ProjectsView closing cards", () => {
         ]}
       />,
     );
-    expect(screen.getByText("failedBadge")).toBeInTheDocument();
-    expect(screen.queryByText("badge")).not.toBeInTheDocument();
+    expect(screen.getByText("closing.failedBadge")).toBeInTheDocument();
+    expect(screen.queryByText("closing.badge")).not.toBeInTheDocument();
 
     // A failed read shows the badge alone; the next good read brings the
     // line back.
@@ -472,8 +467,8 @@ describe("ProjectsView closing cards", () => {
         projects={[{ ...closing, closeStatus: null }]}
       />,
     );
-    expect(screen.getByText("badge")).toBeInTheDocument();
-    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.getByText("closing.badge")).toBeInTheDocument();
+    expect(screen.queryByText("closing.failed")).not.toBeInTheDocument();
     rerender(
       <ProjectsView
         {...props}
@@ -485,7 +480,9 @@ describe("ProjectsView closing cards", () => {
         ]}
       />,
     );
-    expect(screen.getByText('remaining {"count":0}')).toBeInTheDocument();
+    expect(
+      screen.getByText('closing.remaining {"count":0}'),
+    ).toBeInTheDocument();
   });
 });
 
@@ -521,6 +518,16 @@ describe("ProjectsView filter with no matches", () => {
     expect(
       screen.getByRole("link", { name: "Show hidden projects" }),
     ).toHaveAttribute("href", "/projects?state=hidden&q=a+b");
+  });
+
+  it("drops the other-view links while the typed text leads the server list", () => {
+    renderView(
+      { projects: [], query: "SPR", otherMatches: ["hidden"] },
+      "SPRX",
+    );
+
+    expect(screen.getByText("No projects match")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("keeps the plain no-match message when nothing matches anywhere", () => {
@@ -560,9 +567,9 @@ describe("ProjectsView switching views", () => {
     expect(
       panel.querySelector('[data-slot="button-loading-bar"]'),
     ).toBeInTheDocument();
-    expect(screen.getByText("Autumn Launch").closest(".grid")).toHaveClass(
-      "opacity-50",
-    ); // A refetch left pending holds every later transition in this worker.
+    expect(
+      screen.getByText("Autumn Launch").closest("table")?.parentElement,
+    ).toHaveClass("opacity-50"); // A refetch left pending holds every later transition in this worker.
     await act(async () => refetch.resolve());
   });
 

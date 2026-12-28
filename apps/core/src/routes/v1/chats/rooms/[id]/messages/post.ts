@@ -1,5 +1,7 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { waitUntil } from "@vercel/functions";
+import { publishCreateAfterResponse } from "@/helpers/after-response";
 import {
   emitChatDirectMessageNotifications,
   shouldEmitChatDirectMessageNotifications,
@@ -10,12 +12,18 @@ import {
   persistChatHumanMentions,
 } from "@/helpers/chat-human-mentions";
 import { emitChatMentionNotifications } from "@/helpers/chat-mention-notifications";
+import { PAGE_CONTEXT_KEY } from "@/helpers/chat-message-page-context";
+import {
+  DELEGATED_USER_CHAT_SOURCE,
+  isDirectChatUser,
+} from "@/helpers/chat-message-source";
 import { emitChatRoomMessageCreatedEffects } from "@/helpers/chat-room-message-created-effects";
-import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
+import { assertCoworkerGrantNotBlocked } from "@/helpers/coworker-spend-guard";
 import { conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { networkStamp } from "@/helpers/preprod-control";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { created } from "@/helpers/response";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
 import prisma from "@/lib/db/prisma";
@@ -58,18 +66,9 @@ import {
   withChatRoomReplyCount,
 } from "../../helpers";
 import { emitHumanRoomMessageEffects } from "../../human-message-effects";
+import { roomParamsSchema } from "../../params";
 import { markChatRoomThreadRead } from "../../room-unread";
 import { requireWritableChatRoom } from "../../writable-chat-room";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -79,7 +78,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Post a room message. Mentioned AI coworkers and personal assistants are called asynchronously and reply into the room. Agent API keys may post as their coworker or Soko Bot identity into rooms it belongs to. Agent posts into a Direct with at most two human members emit the same CHAT Direct notification as a human sender.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         content: {
           "application/json": {
@@ -110,10 +109,43 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       isCoworkerAuthContext(authContext) ||
       isSokoBotAuthContext(authContext)
     ) {
+      let requestNetwork: "mainnet" | "preprod" | undefined;
+      try {
+        requestNetwork = c.var.networkScope?.network;
+      } catch {
+        requestNetwork = "preprod";
+      }
+
       const persisted = await prisma.$transaction(async (tx) => {
         const room = isCoworkerAuthContext(authContext)
           ? await requireChatRoomCoworkerAccess(id, authContext.coworkerId, tx)
           : await requireChatRoomSokoBotAccess(id, authContext.sokoBotId, tx);
+
+        if (
+          isCoworkerAuthContext(authContext) &&
+          isRestrictedThirdPartyCoworker(authContext, requestNetwork)
+        ) {
+          const roomWorkspaceId = await resolveBillingWorkspaceId(
+            {
+              ownerId:
+                "createdByUserId" in room &&
+                typeof room.createdByUserId === "string"
+                  ? room.createdByUserId
+                  : null,
+              organizationId: room.organizationId,
+              fallbackWorkspaceId: null,
+            },
+            tx,
+          );
+          if (roomWorkspaceId) {
+            await assertCoworkerGrantNotBlocked({
+              authContext,
+              workspaceId: roomWorkspaceId,
+              network: requestNetwork,
+              tx,
+            });
+          }
+        }
 
         const parentMessageId = await resolveThreadParentMessageId(
           tx,
@@ -174,7 +206,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         );
       }
 
-      await publishChatRoomMessageRealtime(message, "create");
+      publishCreateAfterResponse(message);
 
       waitUntil(
         runAsBackgroundWork(() => scheduleChatRoomMessageUnfurls(message.id)),
@@ -348,7 +380,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         const metadata = mergeChatRoomMessageMetadata(
           {
             ...(clientId ? { client_message_id: clientId } : {}),
+            ...(!isDirectChatUser(userContext)
+              ? { source: DELEGATED_USER_CHAT_SOURCE }
+              : {}),
             ...(skills.length > 0 ? { skills: skills.map(skillMetadata) } : {}),
+            ...(body.pageContext
+              ? { [PAGE_CONTEXT_KEY]: body.pageContext }
+              : {}),
           },
           quote,
         );
@@ -504,7 +542,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           "clientMessageId already used by another sender in this room",
         );
       }
-      await publishChatRoomMessageRealtime(raced, "create");
+      publishCreateAfterResponse(raced);
 
       return created(
         c,
@@ -558,7 +596,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     }
 
-    await publishChatRoomMessageRealtime(message, "create");
+    publishCreateAfterResponse(message);
 
     return created(
       c,

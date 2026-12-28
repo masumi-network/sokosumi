@@ -2,7 +2,7 @@ import CoreAPI
 import SwiftUI
 
 #if os(macOS)
-  /// Web `MessageSkillChips` (row 42): the skills a message carries, as chips under its body. A chip opens a short
+  /// Web `MessageSkillChips`: the skills a message carries, as chips under its body. A chip opens a short
   /// preview with the skill's name, its description and a link to its skills.sh page; readers never get its content.
   struct MessageSkillChipsView: View {
     let skills: [Components.Schemas.ChatRoomMessageSkill]

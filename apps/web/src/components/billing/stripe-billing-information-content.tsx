@@ -2,7 +2,6 @@
 
 import type { StripeCustomerBillingDetails } from "@sokosumi/core-client";
 import { useLocale, useTranslations } from "next-intl";
-import type { ReactNode } from "react";
 import {
   StripeBillingInformationFields,
   type StripeBillingInformationTranslationNamespace,
@@ -11,14 +10,12 @@ import { buildStripeBillingInformationFieldsProps } from "@/lib/billing/build-st
 
 export interface StripeBillingInformationContentProps {
   billingDetails: StripeCustomerBillingDetails;
-  portalLink?: ReactNode;
   showStripeCustomerId?: boolean;
   translationNamespace: StripeBillingInformationTranslationNamespace;
 }
 
 export function StripeBillingInformationContent({
   billingDetails,
-  portalLink,
   showStripeCustomerId = false,
   translationNamespace,
 }: StripeBillingInformationContentProps) {
@@ -30,7 +27,6 @@ export function StripeBillingInformationContent({
       {...buildStripeBillingInformationFieldsProps(billingDetails, t, locale, {
         showStripeCustomerId,
       })}
-      portalLink={portalLink}
     />
   );
 }

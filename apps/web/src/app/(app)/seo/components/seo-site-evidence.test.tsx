@@ -73,7 +73,7 @@ it("shows dated public link evidence in English without a Google result", () => 
     screen.getByText("Replace the broken link on the guide page."),
   ).toBeVisible();
   expect(
-    screen.getByText("Sampled pages linking here: 2 on 2026-11-01, now 1."),
+    screen.getByText("Sampled pages linking here: 2 on Nov 1, 2026, now 1."),
   ).toBeVisible();
   expect(screen.queryByText(/Google’s recorded index status/)).toBeNull();
 });
@@ -167,9 +167,9 @@ it("shows three dated counts and the missing source for a repeated decline", () 
   expect(
     screen.getByRole("heading", { name: en.App.Seo.siteEvidence.decline }),
   ).toBeVisible();
-  expect(screen.getByText("2026-11-01: 3 linking pages")).toBeVisible();
-  expect(screen.getByText("2026-11-10: 2 linking pages")).toBeVisible();
-  expect(screen.getByText("2026-11-20: 1 linking page")).toBeVisible();
+  expect(screen.getByText("Nov 1, 2026: 3 linking pages")).toBeVisible();
+  expect(screen.getByText("Nov 10, 2026: 2 linking pages")).toBeVisible();
+  expect(screen.getByText("Nov 20, 2026: 1 linking page")).toBeVisible();
   expect(screen.getByText(en.App.Seo.siteEvidence.lostDonors)).toBeVisible();
   expect(
     within(

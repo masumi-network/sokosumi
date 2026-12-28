@@ -117,12 +117,29 @@ function pageReads(target: Target, why: string) {
   return seen !== null && total > 0 && seen <= total ? { seen, total } : null;
 }
 
+/**
+ * The SEO worker's ease of a place, when it rated the place. Each field it gave wins on its own; a rated place
+ * without reads has no count, as the worker gives reads only when the place shows in one.
+ */
+function workerEase(place: Pick<Target, "ease" | "easeReason" | "reads">) {
+  if (!place.ease && !place.easeReason && !place.reads) return null;
+  return {
+    ease: place.ease,
+    reason: place.easeReason,
+    reads: place.reads ?? null,
+  };
+}
+
 function promotePlace(action: Action, index: number): SeoPlace {
-  const reason: SeoPlaceReason = ANSWER_ONLY.test(action.title)
-    ? "answer"
-    : action.draft
-      ? "text"
-      : "self";
+  const rated = workerEase(action);
+  // Legacy: reports from before seo-bot easeReason (masumi-network/seo-bot#675). Remove when no shown report predates it.
+  const reason: SeoPlaceReason =
+    rated?.reason ??
+    (ANSWER_ONLY.test(action.title)
+      ? "answer"
+      : action.draft
+        ? "text"
+        : "self");
   return {
     key: `${index}:${action.place?.url ?? action.title}`,
     index,
@@ -131,20 +148,24 @@ function promotePlace(action: Action, index: number): SeoPlace {
     targetUrl: null,
     task: !action.place ? null : reason === "answer" ? "answer" : "post",
     action,
-    ease: REASON_EASE[reason],
+    ease: rated?.ease ?? REASON_EASE[reason],
     reason,
-    reads: communityReads(action.why),
+    // Legacy: reports from before seo-bot reads (masumi-network/seo-bot#675). Remove when no shown report predates it.
+    reads: rated ? rated.reads : communityReads(action.why),
   };
 }
 
 function listingPlaces(action: Action, index: number): SeoPlace[] {
   return action.targets.flatMap((target) => {
     if (target.state === LINKS) return [];
+    const rated = workerEase(target);
+    // Legacy: reports from before seo-bot easeReason (masumi-network/seo-bot#675). Remove when no shown report predates it.
     const reason: SeoPlaceReason =
-      target.state === MENTIONED
+      rated?.reason ??
+      (target.state === MENTIONED
         ? "mention"
         : // A page of a kind this does not know: who decides is not known, so it does not rank as easy.
-          (PAGE_REASONS[target.type] ?? "author");
+          (PAGE_REASONS[target.type] ?? "author"));
     return [
       {
         key: `${index}:${target.url}`,
@@ -156,9 +177,10 @@ function listingPlaces(action: Action, index: number): SeoPlace[] {
         task: LISTING_TASKS[reason],
         // The reason counts all pages of the kind; one page's row says its own count.
         action: { ...action, why: "", targets: [target] },
-        ease: REASON_EASE[reason],
+        ease: rated?.ease ?? REASON_EASE[reason],
         reason,
-        reads: pageReads(target, action.why),
+        // Legacy: reports from before seo-bot reads (masumi-network/seo-bot#675). Remove when no shown report predates it.
+        reads: rated ? rated.reads : pageReads(target, action.why),
       },
     ];
   });
@@ -194,9 +216,8 @@ export function seoPlaces(actions: readonly Action[]) {
 }
 
 /**
- * The rows of the strategy: its other actions and its places. The rows that lead there count these, and name
- * them as places while every row is one: the list they open has that title. A place the reader dismissed is
- * not a row to show.
+ * Count visible rows separately for each destination. Promotion shows individual sites.
+ * Fixes shows the remaining strategy recommendations.
  */
 export function seoStrategyRows(
   strategy: ProjectSeoStrategy | null | undefined,
@@ -211,10 +232,10 @@ export function seoStrategyRows(
   const rows = places.filter((place) =>
     shown(seoStrategyReview(strategy, place.index, place.targetUrl)),
   );
-  return {
-    count: actions.length + rows.length,
-    places: rows.length > 0 && !actions.length,
-  };
+  return [
+    { count: rows.length, places: true },
+    { count: actions.length, places: false },
+  ].filter((group) => group.count > 0);
 }
 
 /** What a Dismiss of a strategy row names at Core: a listing page on its own, every other action as a whole. */

@@ -7,7 +7,7 @@ private let ada = testUserSender(name: "Ada", email: "ada@example.com")
 private let coworker = #"{"type":"coworker","coworker":{"id":"cow_1","name":"Elena","slug":"elena","caption":null,"image":null,"presence":"online"}}"#
 private let deletedStamp = "2026-01-02T00:00:00.000Z"
 
-/// Row 19a: web's `shouldKeepPersistedMessage` decides what a transcript shows.
+/// Web's `shouldKeepPersistedMessage` decides what a transcript shows.
 /// Core's delete DTO has no body, quote, membership or metadata, so it is dropped.
 @MainActor
 struct DeletedMessageVisibilityTests {

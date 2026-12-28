@@ -36,7 +36,7 @@ private func room(_ members: [(id: String, name: String)]) -> Components.Schemas
   )
 }
 
-/// Row 36a: web's `room-typing-model.ts`, `chatTypingEventDataSchema`, the reader guards of
+/// Web's `room-typing-model.ts`, `chatTypingEventDataSchema`, the reader guards of
 /// `use-room-typing.tsx` and the copy of `RoomTypingLine`, as plain input and output.
 struct ChatTypingTests {
   @Test func typingRidesItsOwnRoomChannel() {

@@ -36,7 +36,7 @@ import Testing
     }
   }
 
-  /// Row 41: the chip's tooltip follows web's `formatWhoReactedLabel` ("Reactions.whoReacted" / "Reactions.andMore").
+  /// The chip's tooltip follows web's `formatWhoReactedLabel` ("Reactions.whoReacted" / "Reactions.andMore").
   @Test func whoReactedFollowsWebsWording() {
     typealias Reaction = Components.Schemas.ChatRoomMessageReaction
     let ada = Components.Schemas.ChatRoomMessageReactor(id: "user-1", name: "Ada")

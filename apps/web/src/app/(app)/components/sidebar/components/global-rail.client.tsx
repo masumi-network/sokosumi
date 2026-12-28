@@ -10,7 +10,16 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useChatTabUnreadPresence } from "@/app/chat/components/use-chat-tab-unread-presence";
+import {
+  CHAT_WELCOME_PATH,
+  isChatShellPathname,
+  roomIdFromPath,
+} from "@/app/chat/utils/chat-route-base";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
+import {
+  getMembershipVisibleRooms,
+  subscribeMembershipVisibleRooms,
+} from "@/components/chat/membership-visible-rooms-store";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
 import { Button } from "@/components/ui/button";
@@ -23,7 +32,10 @@ import {
   useRememberCalendarView,
 } from "@/hooks/effects/use-remember-calendar-view";
 import { useRememberSidebarDestination } from "@/hooks/effects/use-remember-sidebar-destination";
+import useIsClient from "@/hooks/use-is-client";
+import { isRoomOfWorkspace } from "@/lib/chat/room-workspace-scope";
 import { cn } from "@/lib/utils";
+import { useMailboxesWithUnread } from "./mailbox-unread.client";
 import { useSidebarPanel } from "./sidebar-context-panel";
 import {
   readSidebarDestination,
@@ -34,10 +46,10 @@ import {
   destinationIsActive,
   destinationTarget,
   NAV_GROUPS,
-  type NavGroup,
   resolveSidebarDestination,
   type SidebarDestination,
   type SidebarDestinationAccess,
+  type SidebarSection,
   sidebarSection,
   visibleSidebarDestinations,
 } from "./sidebar-sections";
@@ -66,9 +78,14 @@ export function GlobalRail({ mobile = false, ...props }: GlobalRailProps) {
 
 function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
   const t = useTranslations("App.Sidebar.Content.MenuItems");
-  const sidebar = useTranslations("App.Sidebar");
   const nav = useTranslations("App.Channels.MobileNav");
-  const { open, openMobile, setOpen, isCompact } = useSidebar();
+  const context = useSidebar();
+  const { openMobile, setOpen } = context;
+  // This Suspense boundary can hydrate after the provider has read the window
+  // width and the saved preference, so hydrate with the server's values first.
+  const isClient = useIsClient();
+  const isCompact = isClient && context.isCompact;
+  const open = isClient ? context.open : true;
   const pathname = usePathname();
   const navPathname = useNavPathname();
   const currentSection = sidebarSection(navPathname);
@@ -82,7 +99,27 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
       destination.group !== "calendar" &&
       destinationIsActive(destination, pathname, searchParams),
   );
-  useRememberSidebarDestination(scope, currentDestination);
+  const workspaceId = scope?.organizationId ?? null;
+  const getWorkspaceRooms = () => getMembershipVisibleRooms(workspaceId);
+  const workspaceRooms = useSyncExternalStore(
+    subscribeMembershipVisibleRooms,
+    getWorkspaceRooms,
+    getWorkspaceRooms,
+  );
+  const roomId = roomIdFromPath(pathname);
+  // Chats reopens the last chat page: a room, Catch up or Home. An Elsewhere
+  // room belongs to another workspace, so it never becomes this one's target.
+  const isWorkspaceChat =
+    (pathname === "/" || isChatShellPathname(pathname)) &&
+    (!roomId ||
+      workspaceRooms.some(
+        (room) => room.id === roomId && isRoomOfWorkspace(room, workspaceId),
+      ));
+  useRememberSidebarDestination(
+    scope,
+    currentDestination ??
+      (isWorkspaceChat ? { group: "chats", key: pathname } : undefined),
+  );
   useCloseCompactSidebarOnNavigation(!mobile && isCompact, setOpen);
   useEventListener(
     !mobile && isCompact && open ? "document" : null,
@@ -105,6 +142,14 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
     },
   );
   const { showUnreadDot } = useChatTabUnreadPresence();
+  const hasUnreadMail = useMailboxesWithUnread(access.mailboxes)?.openable.some(
+    ({ unreadThreadCount }) => unreadThreadCount > 0,
+  );
+  // What each section's dot says in words.
+  const unreadLabels: Partial<Record<SidebarSection, string>> = {
+    ...(isClient && showUnreadDot && { chats: nav("chatsUnread") }),
+    ...(hasUnreadMail && { mailboxes: t("unreadMail") }),
+  };
   const { section, selectSection } = useSidebarPanel();
   const sections = [
     {
@@ -112,7 +157,12 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
       Icon: MessageCircle,
       label: nav("chats"),
     },
-    ...NAV_GROUPS.map(({ id, Icon }) => ({
+    // A section with nothing in it for this reader has no icon.
+    ...NAV_GROUPS.filter(({ id }) =>
+      visibleSidebarDestinations(access, true).some(
+        (destination) => destination.group === id,
+      ),
+    ).map(({ id, Icon }) => ({
       id,
       Icon,
       label: t(`groups.${id}`),
@@ -135,13 +185,11 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
         .map(({ id, Icon, label }) => {
           const isActive = id === section && (mobile ? openMobile : open);
           const isCurrent = id === currentSection;
-          const unread = id === "chats" && showUnreadDot;
+          const unread = unreadLabels[id];
+          // Calendar and Mailboxes have no desktop rows: the icon opens the page.
+          const opensPage = id === "calendar" || id === "mailboxes";
           const isLink =
-            scope !== undefined &&
-            !mobile &&
-            !isCompact &&
-            id !== "calendar" &&
-            id !== "chats";
+            scope !== undefined && !mobile && !isCompact && !opensPage;
 
           function openPanel() {
             if (!mobile && isCompact && isActive) {
@@ -155,9 +203,11 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
 
           function handlePanelClick(event: MouseEvent<HTMLButtonElement>) {
             if (!openPanel()) return;
-            // Calendar is one page: the icon opens it, on the view last used.
-            if (id === "calendar" && !mobile) {
-              router.push(hrefFor(lastCalendarPath()));
+            if (opensPage && !mobile) {
+              // Calendar reopens on the view last used.
+              router.push(
+                hrefFor(id === "calendar" ? lastCalendarPath() : "/mailboxes"),
+              );
             }
             if (event.detail === 0) {
               requestAnimationFrame(() => {
@@ -208,7 +258,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
                   ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                   : "hover:bg-sidebar-hover hover:text-sidebar-accent-foreground",
               )}
-              aria-label={unread ? `${label}, ${nav("chatsUnread")}` : label}
+              aria-label={unread ? `${label}, ${unread}` : label}
               aria-controls="app-sidebar-panel"
               aria-current={isCurrent ? "location" : undefined}
               aria-pressed={isLink ? undefined : isActive}
@@ -233,25 +283,32 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
             </Button>
           );
         })}
-      {mobile ? (
-        <SheetClose asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hover:bg-sidebar-hover hover:text-sidebar-accent-foreground size-11 shrink-0"
-            aria-label={sidebar("hide")}
-          >
-            <X aria-hidden />
-          </Button>
-        </SheetClose>
-      ) : null}
     </nav>
+  );
+}
+
+/** Closes the phone sheet. Beside the Workspace switcher: the rail has no room. */
+export function SidebarSheetClose() {
+  const t = useTranslations("App.Sidebar");
+  if (!useSidebar().isMobile) return null;
+
+  return (
+    <SheetClose asChild>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="hover:bg-sidebar-hover hover:text-sidebar-accent-foreground size-11 shrink-0"
+        aria-label={t("hide")}
+      >
+        <X aria-hidden />
+      </Button>
+    </SheetClose>
   );
 }
 
 interface RailDestinationLinkProps
   extends Omit<ComponentProps<typeof RestingIntentLink>, "href"> {
-  group: NavGroup;
+  group: SidebarSection;
   scope: SidebarDestinationScope;
   visible: readonly SidebarDestination[];
   current: SidebarDestination | undefined;
@@ -273,6 +330,11 @@ function RailDestinationLink({
     () => readSidebarDestination(scope, group),
     () => null,
   );
+  if (group === "chats") {
+    return (
+      <RestingIntentLink {...props} href={remembered ?? CHAT_WELCOME_PATH} />
+    );
+  }
   const destination =
     current?.group === group
       ? current

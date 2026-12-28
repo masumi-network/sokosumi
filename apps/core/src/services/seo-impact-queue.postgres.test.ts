@@ -6,7 +6,9 @@
  *   RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… \
  *     pnpm --filter core test src/services/seo-impact-queue.postgres.test.ts
  */
+
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
 import {
   afterAll,
@@ -24,11 +26,12 @@ import { impactWindow } from "@/lib/seo/impact-window";
 import type { SeoImpactInput } from "@/schemas/seo-impact-worker.schema";
 import { readNativeSeoTool } from "@/services/project-seo-statistics.service";
 import { expectCoreLog } from "@/test/core-log";
+import { storedColumn } from "@/test/stored-column";
 import fixture from "@/test-fixtures/seo-impact-verdict.json";
-
+import { cmoImpactOf } from "./cmo-seo-briefing";
 import {
-  claimSeoImpact,
-  recordSeoImpactVerdict,
+  claimSeoImpact as claimSeoImpactForVendor,
+  recordSeoImpactVerdict as recordSeoImpactVerdictForVendor,
   SEO_IMPACT_CLAIM_MS,
   SEO_IMPACT_MAX_CLAIMS,
 } from "./seo-impact-claims";
@@ -101,6 +104,13 @@ vi.mock("@/services/project-seo-statistics.service", async (original) => ({
     },
   ),
 }));
+
+const vendorId = randomUUID();
+const claimSeoImpact = claimSeoImpactForVendor.bind(null, vendorId);
+const recordSeoImpactVerdict = recordSeoImpactVerdictForVendor.bind(
+  null,
+  vendorId,
+);
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -226,6 +236,8 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
       data: {
         sokoBotId: bot.id,
         provider: "google_search_console",
+        connectorUserId: userId,
+        connectedAt: CHANGED_AT,
         composioAccountId: `ca_${randomUUID()}`,
         status: "ACTIVE",
       },
@@ -306,6 +318,13 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
     expect(new Set(won.map((claim) => claim.input.impactId)).size).toBe(2);
     const claim = won.find((c) => c.input.impactId === change.id)!;
     const { input } = claim;
+    const window = impactWindow(CHANGED_AT, CRAWLED_AT);
+    const stored = await rowOf(change.id);
+    expect([stored.windowStart, stored.windowEnd]).toStrictEqual([
+      new Date(`${window.windowStart}T00:00:00.000Z`),
+      new Date(`${window.windowEnd}T00:00:00.000Z`),
+    ]);
+    expect(cmoImpactOf(stored)).toMatchObject(window);
     expect(input).toMatchObject({
       pageUrl: PAGE,
       changeCheck: "verified",
@@ -589,16 +608,198 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
     },
   );
 
-  it("saves the verdict of a claim that ended while no later claim took it", async () => {
+  it.each(["disconnect", "membership removal"])(
+    "stops ready and waiting measurements on %s even with an active integration",
+    async (reason) => {
+      // Retiring six denials must not exhaust the five retries for a claim race.
+      const ready = await Promise.all(
+        Array.from({ length: 6 }, () => finalChange()),
+      );
+      await prepareSeoImpactInputs(tick, NOW);
+      const waiting = await finalChange({ measuredUrl: null });
+      vi.mocked(readNativeSeoTool).mockClear();
+      const policyId = randomUUID();
+      const former =
+        reason === "membership removal"
+          ? await prisma.member.delete({
+              where: { userId_organizationId: { userId, organizationId } },
+            })
+          : null;
+      if (!former)
+        await prisma.seoConnection.create({
+          data: {
+            id: policyId,
+            workspaceId,
+            userId,
+            provider: "search_console",
+            status: "DISCONNECTED",
+          },
+        });
+      try {
+        expect(await claimSeoImpact(NOW)).toBeNull();
+        await prepareSeoImpactInputs(tick, NOW);
+        await prepareSeoImpactInputs(tick, new Date(NOW.getTime() + DAY_MS));
+        expect(readNativeSeoTool).not.toHaveBeenCalled();
+        for (const change of [...ready, waiting]) {
+          expect(await rowOf(change.id)).toMatchObject({
+            state: "not_measurable",
+            reason: "not_connected",
+            claimId: null,
+          });
+        }
+      } finally {
+        if (former) await prisma.member.create({ data: former });
+        else await prisma.seoConnection.delete({ where: { id: policyId } });
+      }
+    },
+  );
+
+  it.each(["vendor revocation", "closed project"])(
+    "refuses ready and leased measurements after %s with Google still connected",
+    async (change) => {
+      if (change === "vendor revocation")
+        await prisma.vendor.create({
+          data: {
+            id: vendorId,
+            name: "SEO worker",
+            slug: vendorId,
+            vendorGrants: {
+              create: {
+                workspaceId,
+                permission: "workspace",
+                status: "GRANTED",
+              },
+            },
+          },
+        });
+      try {
+        await finalChange();
+        await finalChange();
+        await prepareSeoImpactInputs(tick, NOW);
+        const claim = (await claimSeoImpact(NOW))!;
+        if (change === "closed project")
+          await prisma.project.update({
+            where: { id: projectId },
+            data: { closedAt: NOW },
+          });
+        else
+          await prisma.vendorGrant.update({
+            where: { vendorId_workspaceId: { vendorId, workspaceId } },
+            data: { status: "REVOKED" },
+          });
+        expect(await claimSeoImpact(NOW)).toBeNull();
+        await expect(
+          recordSeoImpactVerdict(claim.claimId, resultFor(claim.input), NOW),
+        ).rejects.toMatchObject({ status: 409 });
+        expect(await rowOf(claim.input.impactId)).toMatchObject({
+          state: "ready",
+          verdict: null,
+        });
+      } finally {
+        if (change === "closed project")
+          await prisma.project.update({
+            where: { id: projectId },
+            data: { closedAt: null },
+          });
+        else await prisma.vendor.delete({ where: { id: vendorId } });
+      }
+    },
+  );
+
+  it.each(["disconnect", "replacement"])(
+    "discards in-flight readings after a Search Console %s",
+    async (change) => {
+      const row = await finalChange();
+      const where = {
+        sokoBot: { projectId },
+        provider: "google_search_console",
+      };
+      const policyId = randomUUID();
+      const read = vi.mocked(readNativeSeoTool).getMockImplementation()!;
+      vi.mocked(readNativeSeoTool).mockImplementationOnce(async (...args) => {
+        if (change === "disconnect")
+          await prisma.seoConnection.create({
+            data: {
+              id: policyId,
+              workspaceId,
+              userId,
+              provider: "search_console",
+              status: "DISCONNECTED",
+            },
+          });
+        else
+          await prisma.sokoBotIntegration.updateMany({
+            where,
+            data: { connectedAt: new Date(NOW.getTime() + 1) },
+          });
+        return await read(...args);
+      });
+      try {
+        expect(await prepareSeoImpactInputs(tick, NOW)).toMatchObject({
+          prepared: 0,
+        });
+        expect(await rowOf(row.id)).toMatchObject({
+          state: change === "disconnect" ? "not_measurable" : "waiting_window",
+          input: null,
+        });
+        expect(await claimSeoImpact(NOW)).toBeNull();
+        if (change === "replacement") {
+          const later = new Date(NOW.getTime() + DAY_MS);
+          await prepareSeoImpactInputs(tick, later);
+          expect((await claimSeoImpact(later))?.input.readAt).toBe(
+            later.toISOString(),
+          );
+        }
+      } finally {
+        if (change === "disconnect")
+          await prisma.seoConnection.deleteMany({ where: { id: policyId } });
+        else
+          await prisma.sokoBotIntegration.updateMany({
+            where,
+            data: { connectedAt: CHANGED_AT },
+          });
+      }
+    },
+  );
+
+  it("a replacement account cannot process the old account’s queued or leased data", async () => {
+    await finalChange();
+    await finalChange();
+    await prepareSeoImpactInputs(tick, NOW);
+    const claim = (await claimSeoImpact(NOW))!;
+    const where = { sokoBot: { projectId }, provider: "google_search_console" };
+    await prisma.sokoBotIntegration.updateMany({
+      where,
+      data: { connectedAt: new Date(NOW.getTime() + 1) },
+    });
+    try {
+      expect(await claimSeoImpact(NOW)).toBeNull();
+      await expect(
+        recordSeoImpactVerdict(claim.claimId, resultFor(claim.input), NOW),
+      ).rejects.toMatchObject({ status: 409 });
+      const later = new Date(NOW.getTime() + DAY_MS);
+      await prepareSeoImpactInputs(tick, later);
+      expect((await claimSeoImpact(later))?.input.readAt).toBe(
+        later.toISOString(),
+      );
+    } finally {
+      await prisma.sokoBotIntegration.updateMany({
+        where,
+        data: { connectedAt: CHANGED_AT },
+      });
+    }
+  });
+
+  it("refuses an expired claim even while no later claim took it", async () => {
     const change = await finalChange();
     await prepareSeoImpactInputs(tick, NOW);
     const claim = (await claimSeoImpact(NOW))!;
     const late = new Date(NOW.getTime() + SEO_IMPACT_CLAIM_MS + 1);
 
-    expect(
-      await recordSeoImpactVerdict(claim.claimId, resultFor(claim.input), late),
-    ).toEqual({ impactId: change.id, state: "tested" });
-    expect((await rowOf(change.id)).state).toBe("measured");
+    await expect(
+      recordSeoImpactVerdict(claim.claimId, resultFor(claim.input), late),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await rowOf(change.id)).state).toBe("ready");
   });
 
   it("lets a later claim take an ended one, and ends the change after three", async () => {
@@ -715,7 +916,7 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
     ["measured", PAGE],
     ["crawled before Core kept its URL", null],
   ])(
-    "serves a %s change that was done again later as unconfirmed, without Search Console",
+    "keeps a superseded %s change inside Core after a disconnect",
     async (_, measuredUrl) => {
       const change = await finalChange({
         measuredUrl,
@@ -728,9 +929,13 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
       });
       try {
         await prepareSeoImpactInputs(tick, NOW);
-        const claim = (await claimSeoImpact(NOW))!;
-
-        expect(claim.input).toMatchObject({
+        expect(await claimSeoImpact(NOW)).toBeNull();
+        const stored = await rowOf(change.id);
+        expect(stored).toMatchObject({
+          state: "not_measurable",
+          claimId: null,
+        });
+        expect(stored.input).toMatchObject({
           impactId: change.id,
           pageUrl: PAGE,
           changeCheck: "not_checked",
@@ -806,6 +1011,13 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
       claimedUntil: null,
       attempts: 0,
     });
+    expect(
+      await storedColumn(
+        sharedTable("project_seo_impact_verdict"),
+        "input",
+        stale.id,
+      ),
+    ).toBe("SQL NULL");
     await expect(
       recordSeoImpactVerdict(ended.claimId, resultFor(ended.input), at),
     ).rejects.toMatchObject({ status: 404 });

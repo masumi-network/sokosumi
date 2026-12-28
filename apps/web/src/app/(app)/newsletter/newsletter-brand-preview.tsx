@@ -75,7 +75,7 @@ export function NewsletterBrandPreview({
   return (
     <section
       aria-labelledby="newsletter-preview"
-      className={cn(HOLDER_CLASS, "min-w-0 space-y-3 p-3")}
+      className={cn(HOLDER_CLASS, "min-w-0 space-y-3")}
     >
       <div className="space-y-0.5 px-1 pt-1">
         <h3

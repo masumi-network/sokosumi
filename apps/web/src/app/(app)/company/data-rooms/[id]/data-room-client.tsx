@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { FundraisingLink } from "@/app/fundraising/components/fundraising-link";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
+import { PageHeaderSkeleton } from "@/components/list-page-skeleton";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -68,13 +70,13 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
 
   if (query.isError)
     return (
-      <EmptyState
-        messageRole="alert"
+      <PageEmpty
+        kind="error"
         icon={LockKeyhole}
         title={t("loadFailed")}
         description={t("loadFailedDescription")}
         action={
-          <div className="flex flex-wrap justify-center gap-2">
+          <>
             <Button asChild variant="outline" className="min-h-11 md:min-h-10">
               <Link href="/company/data-rooms">
                 <ArrowLeft aria-hidden />
@@ -87,15 +89,15 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
             >
               {t("retry")}
             </Button>
-          </div>
+          </>
         }
       />
     );
   if (!query.data)
     return (
-      <div className="grid gap-3 p-4" role="status">
+      <div role="status">
         <span className="sr-only">{t("loading")}</span>
-        <Skeleton className="h-10 w-1/2" />
+        <PageHeaderSkeleton tabs action />
         <Skeleton className="h-40 w-full" />
       </div>
     );
@@ -109,133 +111,142 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
       : `${window.location.origin}/share/rooms/${encodeURIComponent(room.token)}`;
 
   return (
-    <div className="flex w-full flex-col gap-4 p-4">
-      <header className="flex min-w-0 flex-wrap items-center gap-3">
-        <Button
-          asChild
-          variant="ghost"
-          size="icon"
-          aria-label={t("backToRooms")}
-        >
-          <Link href="/company/data-rooms">
-            <ArrowLeft className="size-4" />
-          </Link>
-        </Button>
-        <span className="bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg">
-          <LockKeyhole aria-hidden className="size-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold">{name}</h1>
-          <p className="text-muted-foreground truncate text-xs">
-            {room.folderPath}
-          </p>
-          <p className="text-muted-foreground text-sm text-pretty">
-            {t(`storage.${room.storage}`)}
-          </p>
-        </div>
-        {/* The room is this folder in Files: the one place to add, move or rename its files. */}
-        <Button asChild variant="outline" size="sm" className="max-md:size-10">
-          <Link
-            href={`/drive?view=workspace&folder=${encodeURIComponent(room.folderPath)}`}
-          >
-            <FolderOpen aria-hidden className="size-4" />
-            <span className="max-md:sr-only">{t("openFolder")}</span>
-          </Link>
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          // An icon on a phone, so the name and privacy line keep the row.
-          className="max-md:size-10"
-          disabled={!link}
-          onClick={() => void copy(link)}
-        >
-          {copied ? (
-            <Check aria-hidden className="size-4" />
-          ) : (
-            <Copy aria-hidden className="size-4" />
-          )}
-          <span className="max-md:sr-only">{t("copyLink")}</span>
-        </Button>
-        <FundraisingLink />
-      </header>
-
-      <Tabs
-        value={tab}
-        onValueChange={(next) => {
-          const picked = ROOM_TABS.find((value) => value === next);
-          // A tab chosen by hand lets go of the question Needs you pointed
-          // at, so the next click on that question focuses it again.
-          if (picked) void setUrlState({ tab: picked, question: null });
-        }}
-        className="gap-3"
-      >
-        {/* Six tabs are wider than a phone: scroll them, or Settings is cut off. */}
-        <TabsList className="app-scrollbar max-w-full justify-start overflow-x-auto">
-          <TabsTrigger value="people">
-            {t("tabs.people", {
-              count: members.filter((m) => !m.revokedAt).length,
-            })}
-          </TabsTrigger>
-          <TabsTrigger value="activity">{t("tabs.activity")}</TabsTrigger>
-          <TabsTrigger value="questions">{t("tabs.questions")}</TabsTrigger>
-          <TabsTrigger value="contents">{t("tabs.contents")}</TabsTrigger>
-          <TabsTrigger value="company">{t("tabs.company")}</TabsTrigger>
-          <TabsTrigger value="settings">{t("tabs.settings")}</TabsTrigger>
-        </TabsList>
-        <div className={cn(HOLDER_CLASS, "grid gap-2")}>
-          <TabsContent value="people" className="grid gap-2">
-            {store.scope === "org" && store.organizationId && colleagues ? (
-              <DataRoomColleagues
-                store={store}
-                organizationId={store.organizationId}
-                roomId={room.id}
-                makerId={room.createdByUserId}
-                colleagues={colleagues}
-                canChoose={canChooseColleagues}
-              />
-            ) : null}
-            <DataRoomPeople
-              store={store}
-              roomId={room.id}
-              members={members}
-              rows={rows}
-              focusInvite={focusInvite}
+    <Tabs
+      value={tab}
+      onValueChange={(next) => {
+        const picked = ROOM_TABS.find((value) => value === next);
+        // A tab chosen by hand lets go of the question Needs you pointed
+        // at, so the next click on that question focuses it again.
+        if (picked) void setUrlState({ tab: picked, question: null });
+      }}
+      className="w-full gap-0"
+    >
+      <PageHeader
+        title={name}
+        lead={
+          <>
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              aria-label={t("backToRooms")}
+            >
+              <Link href="/company/data-rooms">
+                <ArrowLeft className="size-4" />
+              </Link>
+            </Button>
+            <LockKeyhole
+              aria-hidden
+              className="text-muted-foreground size-4 shrink-0"
             />
-          </TabsContent>
-          <TabsContent value="activity">
-            <DataRoomActivity
+          </>
+        }
+        actions={
+          <>
+            {/* The room is this folder in Files: the one place to add, move or rename its files. */}
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="max-md:size-10"
+            >
+              <Link
+                href={`/drive?view=workspace&folder=${encodeURIComponent(room.folderPath)}`}
+              >
+                <FolderOpen aria-hidden className="size-4" />
+                <span className="max-md:sr-only">{t("openFolder")}</span>
+              </Link>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              // An icon on a phone, so the name and privacy line keep the row.
+              className="max-md:size-10"
+              disabled={!link}
+              onClick={() => void copy(link)}
+            >
+              {copied ? (
+                <Check aria-hidden className="size-4" />
+              ) : (
+                <Copy aria-hidden className="size-4" />
+              )}
+              <span className="max-md:sr-only">{t("copyLink")}</span>
+            </Button>
+            <FundraisingLink />
+          </>
+        }
+        // Six tabs are wider than a phone: the header scrolls them, or Settings is cut off.
+        tabs={
+          <TabsList>
+            <TabsTrigger value="people">
+              {t("tabs.people", {
+                count: members.filter((m) => !m.revokedAt).length,
+              })}
+            </TabsTrigger>
+            <TabsTrigger value="activity">{t("tabs.activity")}</TabsTrigger>
+            <TabsTrigger value="questions">{t("tabs.questions")}</TabsTrigger>
+            <TabsTrigger value="contents">{t("tabs.contents")}</TabsTrigger>
+            <TabsTrigger value="company">{t("tabs.company")}</TabsTrigger>
+            <TabsTrigger value="settings">{t("tabs.settings")}</TabsTrigger>
+          </TabsList>
+        }
+      />
+      <div className="text-muted-foreground flex flex-col gap-0.5 pb-3">
+        <p className="truncate text-xs">{room.folderPath}</p>
+        <p className="text-sm text-pretty">{t(`storage.${room.storage}`)}</p>
+      </div>
+      <div className={cn(HOLDER_CLASS, "grid gap-2")}>
+        <TabsContent value="people" className="grid gap-2">
+          {store.scope === "org" && store.organizationId && colleagues ? (
+            <DataRoomColleagues
               store={store}
+              organizationId={store.organizationId}
               roomId={room.id}
-              members={members}
-              rows={rows}
+              makerId={room.createdByUserId}
+              colleagues={colleagues}
+              canChoose={canChooseColleagues}
             />
-          </TabsContent>
-          <TabsContent value="questions">
-            <DataRoomQuestions
-              store={store}
-              roomId={room.id}
-              rows={rows}
-              focusQuestionId={focusQuestionId}
-            />
-          </TabsContent>
-          <TabsContent value="contents">
-            <DataRoomContents
-              store={store}
-              roomId={room.id}
-              folderPath={room.folderPath}
-              rows={rows}
-            />
-          </TabsContent>
-          <TabsContent value="company">
-            <DataRoomCompanyPanel store={store} room={room} rows={rows} />
-          </TabsContent>
-          <TabsContent value="settings">
-            <DataRoomSettingsPanel store={store} room={room} rows={rows} />
-          </TabsContent>
-        </div>
-      </Tabs>
-    </div>
+          ) : null}
+          <DataRoomPeople
+            store={store}
+            roomId={room.id}
+            members={members}
+            rows={rows}
+            focusInvite={focusInvite}
+          />
+        </TabsContent>
+        <TabsContent value="activity">
+          <DataRoomActivity
+            store={store}
+            roomId={room.id}
+            members={members}
+            rows={rows}
+          />
+        </TabsContent>
+        <TabsContent value="questions">
+          <DataRoomQuestions
+            store={store}
+            roomId={room.id}
+            rows={rows}
+            focusQuestionId={focusQuestionId}
+          />
+        </TabsContent>
+        <TabsContent value="contents">
+          <DataRoomContents
+            store={store}
+            roomId={room.id}
+            folderPath={room.folderPath}
+            rows={rows}
+          />
+        </TabsContent>
+        <TabsContent value="company">
+          <DataRoomCompanyPanel store={store} room={room} rows={rows} />
+        </TabsContent>
+        <TabsContent value="settings">
+          <DataRoomSettingsPanel store={store} room={room} rows={rows} />
+        </TabsContent>
+      </div>
+    </Tabs>
   );
 }

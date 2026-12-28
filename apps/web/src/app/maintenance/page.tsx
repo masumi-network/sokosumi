@@ -6,7 +6,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -21,12 +20,12 @@ export default async function MaintenancePage() {
   const t = await getTranslations("Maintenance");
 
   return (
-    <div className="flex min-h-dvh items-center justify-center p-4">
+    <main className="flex min-h-dvh items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle className="text-center text-4xl font-bold">
+          <h1 className="text-center text-4xl leading-none font-bold">
             {t("title")}
-          </CardTitle>
+          </h1>
           <CardDescription className="text-center text-lg">
             {t("description")}
           </CardDescription>
@@ -35,6 +34,6 @@ export default async function MaintenancePage() {
           <p>{t("message")}</p>
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }

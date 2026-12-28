@@ -94,6 +94,8 @@ export const seoAuditPlanStepSchema = z.object({
   /** Absent for a step that is not about one audited page. */
   pageUrl: seoUrlSchema.optional(),
   kind: z.enum(seoAuditPlanKinds).optional(),
+  /** The growth lever the SEO worker gives the step by its kind. Plans from before it have none. */
+  lever: z.enum(seoAuditPlanLevers).optional(),
   /** Estimated priority in this audit. Older plans and rule-based fallbacks can omit it. */
   priority: seoAuditPlanPriority.optional(),
   action: words(limits.action),

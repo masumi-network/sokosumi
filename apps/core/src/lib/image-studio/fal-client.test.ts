@@ -11,6 +11,7 @@ import {
   fetchQueueStatus,
   IDEOGRAM_REMIX_STRENGTH,
   isAllowedMediaUrl,
+  MediaRefusedError,
   parseMedia,
   queueRequestModel,
   submitToQueue,
@@ -510,20 +511,22 @@ describe("downloadMedia", () => {
     vi.unstubAllGlobals();
   });
 
-  it("stops a redirect loop", async () => {
+  it("stops a redirect loop without resetting the download timeout", async () => {
+    const signals = new Set<AbortSignal | null | undefined>();
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () =>
-          new Response(null, {
-            status: 302,
-            headers: { location: "https://v3b.fal.media/files/loop.png" },
-          }),
-      ),
+      vi.fn(async (_url: string, init: RequestInit) => {
+        signals.add(init.signal);
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://v3b.fal.media/files/loop.png" },
+        });
+      }),
     );
     await expect(
       downloadMedia("https://v3b.fal.media/files/a.png", 1024),
     ).rejects.toThrow(/too many redirects/);
+    expect([...signals]).toEqual([expect.any(AbortSignal)]);
     vi.unstubAllGlobals();
   });
 
@@ -553,6 +556,63 @@ describe("downloadMedia", () => {
     // Enforced as bytes arrive: a lying header cannot make Core buffer an
     // unbounded response first and check afterwards.
     expect(produced).toBeLessThan(10);
+    vi.unstubAllGlobals();
+  });
+
+  it("refuses a declared size over the limit as a verdict, not an outage", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(new Uint8Array(8), {
+            status: 200,
+            headers: { "content-length": "4096", "content-type": "image/png" },
+          }),
+      ),
+    );
+
+    const refused = await downloadMedia(
+      "https://v3b.fal.media/files/a.png",
+      128,
+    ).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(MediaRefusedError);
+    expect((refused as MediaRefusedError).declaredBytes).toBe(4096);
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["an empty answer", () => new Response(null, { status: 204 })],
+    [
+      "a redirect without a location",
+      () => new Response(null, { status: 302 }),
+    ],
+  ])("keeps %s retryable", async (_name, answer) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer()),
+    );
+
+    const failed = await downloadMedia(
+      "https://v3b.fal.media/files/a.png",
+      128,
+    ).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed).not.toBeInstanceOf(MediaRefusedError);
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps a failed HTTP status retryable", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 503 })),
+    );
+
+    const failed = await downloadMedia(
+      "https://v3b.fal.media/files/a.png",
+      128,
+    ).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed).not.toBeInstanceOf(MediaRefusedError);
     vi.unstubAllGlobals();
   });
 

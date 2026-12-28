@@ -6,6 +6,9 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
 
+const pathname = vi.hoisted(() => ({ current: "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => pathname.current }));
+
 vi.mock("next-themes", () => ({
   useTheme: () => ({ theme: "light" }),
 }));
@@ -21,6 +24,7 @@ vi.mock("./app-shell-safe-area", () => ({
 
 describe("NotificationToaster", () => {
   afterEach(() => {
+    pathname.current = "/";
     act(() => {
       toast.dismiss();
     });
@@ -77,6 +81,20 @@ describe("NotificationToaster", () => {
           "--app-strip-height" as keyof typeof APP_PREPROD_STRIP_STYLE
         ],
       );
+    });
+  });
+
+  it("moves to the bottom on a mail thread, clear of its Done button", async () => {
+    pathname.current = "/mailboxes/mb-1/threads/th-1";
+    const { container } = render(<NotificationToaster />);
+    act(() => {
+      toast("Thread ping", { toasterId: NOTIFICATION_TOASTER_ID });
+    });
+
+    await waitFor(() => {
+      expect(
+        container.querySelector("ol[data-sonner-toaster]"),
+      ).toHaveAttribute("data-y-position", "bottom");
     });
   });
 });

@@ -21,7 +21,6 @@ import crypto from "node:crypto";
 
 const VERSION = "v2";
 
-export type GrantAudience = "browser" | "agent";
 const TTL_SECONDS = 120;
 
 function secret(): string {

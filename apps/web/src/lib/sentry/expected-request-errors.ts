@@ -1,5 +1,5 @@
 import type { ErrorEvent, EventHint } from "@sentry/nextjs";
-import { redactResetPasswordToken } from "./reset-password-token-redaction";
+import { redactForSentry } from "./redaction";
 
 const INVALID_SESSION_MESSAGE = /invalid, expired or missing session/i;
 
@@ -203,5 +203,5 @@ export function beforeSendServerEvent(
     return null;
   }
 
-  return redactResetPasswordToken(event);
+  return redactForSentry(event);
 }

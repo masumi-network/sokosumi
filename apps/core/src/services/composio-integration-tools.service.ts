@@ -366,7 +366,7 @@ function integrationToolSlug(
 }
 
 /** A Composio call the model is waiting on; well under the turn budget. */
-const COMPOSIO_TIMEOUT_MS = 45_000;
+export const COMPOSIO_TIMEOUT_MS = 45_000;
 
 const COMPOSIO_CONNECTION_REASONS = [
   "auth_refresh_required",

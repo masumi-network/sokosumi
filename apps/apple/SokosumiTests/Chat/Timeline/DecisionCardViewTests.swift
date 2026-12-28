@@ -39,7 +39,7 @@
   private typealias Helpers = NativeWindowTests.SokoBotResultPreviewsTests
 
   extension NativeWindowTests {
-    /// Row 38h2: a Soko Bot's decision card (web `DecisionCard` in `ResultPreviews`, #5806): what the bot wants to do
+    /// A Soko Bot's decision card (web `DecisionCard` in `ResultPreviews`, #5806): what the bot wants to do
     /// and why, Approve / Reject while it waits, the settled status afterwards. Words and controls come from the
     /// hosted views' accessibility nodes.
     @MainActor struct DecisionCardViewTests {

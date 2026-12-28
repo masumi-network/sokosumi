@@ -1,6 +1,6 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
+import { CMO_MCP_UI } from "@sokosumi/mcp-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import type { CmoMcpCaller } from "./auth";
 
 const h = vi.hoisted(() => ({
@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   startCmoProductionForProject: vi.fn(),
   setCmoAdBudget: vi.fn(),
   setCmoChannelProductionMode: vi.fn(),
+  setCusoEmailAsks: vi.fn(),
+  readCusoEmailAsks: vi.fn(),
   requireCmoStrategyFitted: vi.fn(),
   approveMarketingStrategy: vi.fn(),
   mayApproveMarketingStrategy: vi.fn(),
@@ -22,7 +24,7 @@ const h = vi.hoisted(() => ({
   listUserCmoAgentTokens: vi.fn(),
   revokeUserCmoAgentTokens: vi.fn(),
   listCmoMcpChatHistory: vi.fn(),
-  sendCmoMcpChatMessage: vi.fn(),
+  postCusoMemberMessage: vi.fn(),
   assertCmoMcpPaidForWork: vi.fn(),
   requireCmoMcpCuso: vi.fn(),
   requireCmoMcpOverview: vi.fn(),
@@ -93,6 +95,11 @@ vi.mock("@/services/cmo-presenter.service", async (importOriginal) => {
   };
 });
 
+vi.mock("@/services/cuso-email-asks.service", () => ({
+  setCusoEmailAsks: h.setCusoEmailAsks,
+  readCusoEmailAsks: h.readCusoEmailAsks,
+}));
+
 vi.mock("./callbacks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./callbacks")>();
   return {
@@ -115,8 +122,15 @@ vi.mock("./chat", async (importOriginal) => {
   return {
     ...actual,
     listCmoMcpChatHistory: h.listCmoMcpChatHistory,
-    sendCmoMcpChatMessage: h.sendCmoMcpChatMessage,
   };
+});
+
+vi.mock("@/services/cuso-room-message.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/cuso-room-message.service")
+    >();
+  return { ...actual, postCusoMemberMessage: h.postCusoMemberMessage };
 });
 
 vi.mock("./register", async (importOriginal) => {
@@ -166,9 +180,11 @@ const PENDING_PAYMENT_CALLER: CmoMcpCaller = {
   accessLevel: "pending_payment",
 };
 
-/** Exact set of 33 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
+/** Exact set of 43 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
 const EXPECTED_TOOL_NAMES = [
   "cuso_ads_budget",
+  "cuso_ads_manage",
+  "cuso_ads_read",
   "cuso_agent_tokens_list",
   "cuso_agent_tokens_revoke",
   "cuso_billing_portal",
@@ -180,16 +196,24 @@ const EXPECTED_TOOL_NAMES = [
   "cuso_competitors_read",
   "cuso_connect_channel",
   "cuso_draft_manage",
+  "cuso_email_asks",
   "cuso_get_checkout_link",
   "cuso_get_status",
   "cuso_hire",
   "cuso_list",
+  "cuso_media_generate",
+  "cuso_media_read",
+  "cuso_newsletter_manage",
+  "cuso_newsletter_read",
   "cuso_piece_text_read",
   "cuso_plans",
+  "cuso_post_create",
   "cuso_presenter",
   "cuso_register",
+  "cuso_results_read",
   "cuso_seo_read",
   "cuso_seo_work",
+  "cuso_show_today",
   "cuso_skills_read",
   "cuso_strategy_answer_question",
   "cuso_strategy_approve",
@@ -206,6 +230,13 @@ const EXPECTED_TOOL_NAMES = [
 /** Schema-valid minimal inputs for every authenticated CMO.xyz MCP tool. */
 const AUTHENTICATED_TOOL_SMOKE_ARGS: Record<string, Record<string, unknown>> = {
   cuso_ads_budget: { projectId: PROJECT_ID, monthly: 500, currency: "USD" },
+  cuso_ads_manage: {
+    projectId: PROJECT_ID,
+    action: "pause",
+    accountId: "acct-1",
+    campaignId: "camp-1",
+  },
+  cuso_ads_read: { projectId: PROJECT_ID, view: "overview" },
   cuso_agent_tokens_list: {},
   cuso_agent_tokens_revoke: { keyId: "key-self" },
   cuso_billing_portal: { projectId: PROJECT_ID },
@@ -234,14 +265,34 @@ const AUTHENTICATED_TOOL_SMOKE_ARGS: Record<string, Record<string, unknown>> = {
     action: "approve",
     expectedRevision: 1,
   },
+  cuso_email_asks: { projectId: PROJECT_ID, enabled: true },
   cuso_get_checkout_link: { projectId: PROJECT_ID, billingInterval: "month" },
   cuso_get_status: { projectId: PROJECT_ID, section: "overview" },
   cuso_hire: { websiteUrl: "https://acme.example" },
   cuso_list: {},
+  cuso_media_generate: {
+    projectId: PROJECT_ID,
+    mode: "image",
+    idempotencyKey: "smoke-key-1234",
+    prompt: "Studio product hero",
+  },
+  cuso_media_read: { projectId: PROJECT_ID, view: "brand_media" },
+  cuso_newsletter_manage: {
+    projectId: PROJECT_ID,
+    action: "verify_sending_domain",
+  },
+  cuso_newsletter_read: { projectId: PROJECT_ID, view: "overview" },
   cuso_piece_text_read: { projectId: PROJECT_ID, entryId: "newsletter-w1-6" },
+  cuso_post_create: {
+    projectId: PROJECT_ID,
+    provider: "x",
+    text: "Shipping the release today.",
+  },
   cuso_presenter: { projectId: PROJECT_ID, action: "clear" },
+  cuso_results_read: { projectId: PROJECT_ID, view: "overview" },
   cuso_seo_read: { projectId: PROJECT_ID, view: "overview" },
   cuso_seo_work: { projectId: PROJECT_ID, action: "request_ideas" },
+  cuso_show_today: { projectId: PROJECT_ID },
   cuso_strategy_answer_question: {
     projectId: PROJECT_ID,
     questionId: "q-1",
@@ -298,6 +349,7 @@ interface ListedTool {
   description?: string;
   inputSchema?: { type?: string };
   annotations?: {
+    title?: string;
     readOnlyHint?: boolean;
     destructiveHint?: boolean;
     idempotentHint?: boolean;
@@ -311,6 +363,17 @@ interface ToolCallRpcResponse {
     content: Array<{ type: string; text: string }>;
   };
   error?: { code: number; message: string };
+}
+
+/** Every `description` string anywhere in a JSON Schema. */
+function collectSchemaDescriptions(schema: unknown): string[] {
+  if (Array.isArray(schema)) return schema.flatMap(collectSchemaDescriptions);
+  if (!schema || typeof schema !== "object") return [];
+  return Object.entries(schema).flatMap(([key, value]) =>
+    key === "description" && typeof value === "string"
+      ? [value]
+      : collectSchemaDescriptions(value),
+  );
 }
 
 async function rpcCall<T>(
@@ -419,7 +482,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     });
   });
 
-  it("registers all 29 tools, 13 cuso:// resources/templates, and 6 prompts with complete metadata and zero Sokosumi branding", async () => {
+  it("registers all 43 tools, 13 cuso:// resources/templates, and 6 prompts with complete metadata and zero Sokosumi branding", async () => {
     const [toolsRes, resourcesRes, templatesRes, promptsRes] =
       await Promise.all([
         rpcCall<{ result: { tools: ListedTool[] } }>(null, {
@@ -456,7 +519,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       ...EXPECTED_TOOL_NAMES,
     ]);
-    expect(tools).toHaveLength(33);
+    expect(tools).toHaveLength(43);
 
     for (const tool of tools) {
       expect(tool.title, `${tool.name} title`).toBeTruthy();
@@ -518,7 +581,46 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     }
   });
 
-  it("dispatches all 29 registered tools with valid schemas through JSON-RPC without crashes", async () => {
+  // Claude's connector directory flags a tool without `annotations.title`.
+  it("titles every tool in its annotations, matching its human title", async () => {
+    const { data } = await rpcCall<{ result: { tools: ListedTool[] } }>(null, {
+      method: "tools/list",
+      params: {},
+    });
+    expect(data.result.tools).toHaveLength(EXPECTED_TOOL_NAMES.length);
+    for (const tool of data.result.tools) {
+      expect(tool.annotations?.title, tool.name).toBe(tool.title);
+    }
+  });
+
+  // Directory policy: a tool's description, and each of its parameter
+  // descriptions, talks only about that tool. Cross-tool guidance lives in
+  // the server instructions and the `skill://cuso/...` skills.
+  it("never names another tool in a tool or parameter description", async () => {
+    const { data } = await rpcCall<{
+      result: {
+        tools: Array<
+          ListedTool & { inputSchema?: unknown; outputSchema?: unknown }
+        >;
+      };
+    }>(null, { method: "tools/list", params: {} });
+    const mentions: string[] = [];
+    for (const tool of data.result.tools) {
+      const texts = [
+        tool.description ?? "",
+        ...collectSchemaDescriptions(tool.inputSchema),
+        ...collectSchemaDescriptions(tool.outputSchema),
+      ];
+      for (const text of texts) {
+        for (const name of text.match(/cuso_[a-z_]+/g) ?? []) {
+          if (name !== tool.name) mentions.push(`${tool.name} → ${name}`);
+        }
+      }
+    }
+    expect(mentions).toEqual([]);
+  });
+
+  it("dispatches all 43 registered tools with valid schemas through JSON-RPC without crashes", async () => {
     const smokeToolNames = [
       "cuso_plans",
       "cuso_skills_read",
@@ -866,6 +968,25 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     h.setCmoPresenter.mockResolvedValue(undefined);
     h.clearCmoPresenter.mockResolvedValue(undefined);
 
+    for (const action of ["confirm", "answer_question"]) {
+      const result = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
+        method: "tools/call",
+        params: {
+          name: "cuso_brand_update",
+          arguments: {
+            projectId: PROJECT_ID,
+            action,
+            questionId: "price",
+            answer: "yes",
+          },
+        },
+      });
+      expect(result.data.result?.isError).toBe(true);
+      expect(
+        JSON.parse(result.data.result?.content[0]?.text ?? "{}"),
+      ).toMatchObject({ error: "person_approval_required" });
+    }
+
     // 1. cuso_hire: OAuth succeeds & normalizes bare domain; agent_token is rejected.
     const hireOk = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
       method: "tools/call",
@@ -942,7 +1063,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       method: "tools/call",
       params: {
         name: "cuso_ads_budget",
-        arguments: { projectId: PROJECT_ID, monthly: 1000, currency: "eur" },
+        arguments: { projectId: PROJECT_ID, monthly: 1000, currency: "usd" },
       },
     });
     expect(adsRes.data.result?.isError).toBeFalsy();
@@ -950,8 +1071,21 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       userId: USER_ID,
       projectId: PROJECT_ID,
       monthly: 1000,
-      currency: "EUR",
     });
+
+    // The amount is US dollars: another currency is refused, never relabelled.
+    h.setCmoAdBudget.mockClear();
+    const eurRes = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_ads_budget",
+        arguments: { projectId: PROJECT_ID, monthly: 1000, currency: "eur" },
+      },
+    });
+    expect(
+      eurRes.data.result?.isError ?? Boolean(eurRes.data.error),
+    ).toBeTruthy();
+    expect(h.setCmoAdBudget).not.toHaveBeenCalled();
 
     const modeRes = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
       method: "tools/call",
@@ -1022,7 +1156,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
 
     // cuso_chat_send: first-party CLI OAuth writes source="cmo_cli", external OAuth keeps source="mcp"
     h.assertCmoMcpPaidForWork.mockResolvedValue(undefined);
-    h.sendCmoMcpChatMessage.mockResolvedValue({
+    h.postCusoMemberMessage.mockResolvedValue({
       messageId: "msg-chat-1",
       mentionId: "men-chat-1",
       roomId: "room-1",
@@ -1037,7 +1171,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       },
     });
     expect(cliChat.data.result?.isError).toBeFalsy();
-    expect(h.sendCmoMcpChatMessage).toHaveBeenLastCalledWith(
+    expect(h.postCusoMemberMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ source: "cmo_cli" }),
     );
 
@@ -1049,9 +1183,53 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       },
     });
     expect(extChat.data.result?.isError).toBeFalsy();
-    expect(h.sendCmoMcpChatMessage).toHaveBeenLastCalledWith(
+    expect(h.postCusoMemberMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ source: "mcp" }),
     );
+  });
+
+  it("reads and sets the member's asks by email for one Cuso", async () => {
+    h.readCusoEmailAsks.mockResolvedValue({ available: true, enabled: true });
+    h.setCusoEmailAsks.mockResolvedValue({ enabled: true });
+
+    const set = await rpcCall<ToolCallRpcResponse>(ACTIVE_AGENT_CALLER, {
+      method: "tools/call",
+      params: {
+        name: "cuso_email_asks",
+        arguments: { projectId: PROJECT_ID, enabled: true },
+      },
+    });
+    expect(set.data.result?.isError).toBeFalsy();
+    expect(h.setCusoEmailAsks).toHaveBeenCalledWith(
+      { userId: USER_ID, projectId: PROJECT_ID },
+      { enabled: true },
+    );
+    expect(JSON.parse(set.data.result?.content[0]?.text ?? "{}")).toEqual({
+      projectId: PROJECT_ID,
+      available: true,
+      enabled: true,
+    });
+
+    h.setCusoEmailAsks.mockClear();
+    await rpcCall<ToolCallRpcResponse>(ACTIVE_AGENT_CALLER, {
+      method: "tools/call",
+      params: {
+        name: "cuso_email_asks",
+        arguments: { projectId: PROJECT_ID, recoveryEmails: false },
+      },
+    });
+    expect(h.setCusoEmailAsks).toHaveBeenCalledWith(
+      { userId: USER_ID, projectId: PROJECT_ID },
+      { recoveryEmails: false },
+    );
+
+    h.setCusoEmailAsks.mockClear();
+    const read = await rpcCall<ToolCallRpcResponse>(ACTIVE_AGENT_CALLER, {
+      method: "tools/call",
+      params: { name: "cuso_email_asks", arguments: { projectId: PROJECT_ID } },
+    });
+    expect(read.data.result?.isError).toBeFalsy();
+    expect(h.setCusoEmailAsks).not.toHaveBeenCalled();
   });
 
   it("maps SokoBotBusyError to conflict with sanitized Cuso wording instead of internal_error", async () => {
@@ -1091,5 +1269,128 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     expect(body.error).toBe("conflict");
     expect(body.message).toContain("This Cuso");
     expect(body.message).not.toMatch(/soko\s*bot/i);
+  });
+});
+
+describe("CMO.xyz views (MCP Apps, ADR 0083 and 0088)", () => {
+  const overview = {
+    projectId: PROJECT_ID,
+    businessName: "Acme",
+    stage: "active",
+    waitingDraftCount: 2,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.requireCmoMcpOverview.mockResolvedValue({ projectId: PROJECT_ID });
+    h.formatCmoMcpStatus.mockReturnValue(overview);
+  });
+
+  it("advertises the MCP Apps extension", async () => {
+    const init = await rpcCall<{
+      result?: { capabilities: { extensions?: Record<string, unknown> } };
+    }>(null, {
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "test", version: "1.0.0" },
+      },
+    });
+    expect(init.data.result?.capabilities.extensions).toHaveProperty([
+      "io.modelcontextprotocol/ui",
+    ]);
+  });
+
+  it("links cuso_show_today to the Today view, read-only", async () => {
+    const list = await rpcCall<{
+      result: {
+        tools: Array<
+          ListedTool & { _meta?: { ui?: { resourceUri?: string } } }
+        >;
+      };
+    }>(null, { method: "tools/list", params: {} });
+    const show = list.data.result.tools.find(
+      (tool) => tool.name === "cuso_show_today",
+    );
+    expect(show?._meta?.ui?.resourceUri).toBe(CMO_MCP_UI.today.uri);
+    expect(show?.annotations?.readOnlyHint).toBe(true);
+    // UI belongs to the show tool only: the data twin stays plain.
+    expect(
+      list.data.result.tools.find((tool) => tool.name === "cuso_get_status"),
+    ).not.toHaveProperty("_meta.ui");
+  });
+
+  it("ships a show tool for every CMO view", async () => {
+    const list = await rpcCall<{
+      result: { tools: Array<{ _meta?: { ui?: { resourceUri?: string } } }> };
+    }>(null, { method: "tools/list", params: {} });
+    const shown = list.data.result.tools.flatMap(
+      (tool) => tool._meta?.ui?.resourceUri ?? [],
+    );
+    expect(shown.sort()).toEqual(
+      Object.values(CMO_MCP_UI)
+        .map((view) => view.uri)
+        .sort(),
+    );
+  });
+
+  it("returns cuso_get_status's overview with the view and CMO's link base", async () => {
+    const call = await rpcCall<{
+      result?: {
+        structuredContent?: unknown;
+        _meta?: Record<string, unknown>;
+        isError?: boolean;
+      };
+    }>(ACTIVE_AGENT_CALLER, {
+      method: "tools/call",
+      params: { name: "cuso_show_today", arguments: { projectId: PROJECT_ID } },
+    });
+    expect(call.data.result?.isError).toBeFalsy();
+    expect(h.formatCmoMcpStatus).toHaveBeenCalledWith(
+      { projectId: PROJECT_ID },
+      "overview",
+    );
+    expect(call.data.result?.structuredContent).toEqual(overview);
+    expect(call.data.result?._meta).toEqual({
+      ui: { resourceUri: CMO_MCP_UI.today.uri },
+      cmo: { webBaseUrl: "https://app.cmo.xyz" },
+    });
+  });
+
+  it("lists and reads the view under ui://cmo/, whatever the hash", async () => {
+    const list = await rpcCall<{
+      result: { resources: Array<{ uri: string; mimeType?: string }> };
+    }>(null, { method: "resources/list", params: {} });
+    expect(list.data.result.resources).toContainEqual(
+      expect.objectContaining({
+        uri: CMO_MCP_UI.today.uri,
+        mimeType: "text/html;profile=mcp-app",
+      }),
+    );
+
+    for (const uri of [CMO_MCP_UI.today.uri, "ui://cmo/today.00000000.html"]) {
+      const read = await rpcCall<{
+        result?: {
+          contents: Array<{ uri: string; mimeType: string; text: string }>;
+        };
+      }>(null, { method: "resources/read", params: { uri } });
+      expect(read.data.result?.contents).toEqual([
+        {
+          uri,
+          mimeType: "text/html;profile=mcp-app",
+          text: CMO_MCP_UI.today.html,
+        },
+      ]);
+    }
+    expect(CMO_MCP_UI.today.html).not.toMatch(/sokosumi/i);
+  });
+
+  it("refuses a view it does not have", async () => {
+    const read = await rpcCall<{ error?: { message: string } }>(null, {
+      method: "resources/read",
+      params: { uri: "ui://cmo/tasks-board.00000000.html" },
+    });
+    expect(read.data.error).toBeDefined();
   });
 });

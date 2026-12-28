@@ -316,6 +316,7 @@ export async function TaskMetadataSection({
           ),
           updateStatusSuccess: t("actions.updateStatusSuccess"),
           updateStatusError: tTasks("Errors.updateStatus"),
+          statusChanged: tTasks("Errors.statusChanged"),
         }}
       />
       <TaskTagCatalogProvider

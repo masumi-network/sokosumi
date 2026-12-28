@@ -1,0 +1,16 @@
+name: Nightly Web E2E
+
+on:
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  playwright:
+    name: Web journeys
+    uses: ./.github/workflows/web-e2e-journeys.yml
+    with:
+      shards: "[1, 2, 3, 4]"

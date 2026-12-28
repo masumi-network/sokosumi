@@ -34,7 +34,7 @@ const {
   notificationFindManyMock,
   membershipFindManyMock,
   readStateFindManyMock,
-  queryRawUnsafeMock,
+  queryRawMock,
   prismaTransactionMock,
 } = vi.hoisted(() => ({
   roomFindManyMock: vi.fn(),
@@ -42,7 +42,7 @@ const {
   notificationFindManyMock: vi.fn(),
   membershipFindManyMock: vi.fn(),
   readStateFindManyMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
 }));
 
@@ -62,7 +62,7 @@ vi.mock("@/lib/db/prisma", () => ({
     chatRoomUserMember: { findMany: membershipFindManyMock },
     chatRoomReadState: { findMany: readStateFindManyMock },
     user: { findMany: userFindManyMock },
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
     $transaction: prismaTransactionMock,
   },
 }));
@@ -280,7 +280,7 @@ function arrange({
     },
   );
   answerRoomUnreadReads(
-    queryRawUnsafeMock,
+    queryRawMock,
     unread.flatMap(({ roomId, channel = 0, thread = 0 }) => [
       ...(channel > 0
         ? [{ roomId, source: "channel", unreadCount: channel }]

@@ -9,11 +9,8 @@ import {
   Link2,
   List,
   ListOrdered,
-  Loader2,
-  Paperclip,
   RemoveFormatting,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import {
   forwardRef,
   useCallback,
@@ -23,7 +20,6 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { AttachmentSubmenu } from "@/components/drive/attachment-submenu";
 import { DriveFilePicker } from "@/components/drive/drive-file-picker";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,6 +40,7 @@ import {
   UNKNOWN_MENTION_CLASSNAME,
   VIEWPORT_PADDING_PX,
 } from "@/components/ui/mention-textarea-utils";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useMarkdownEditorBlurTimeoutCleanup } from "@/hooks/effects/use-markdown-editor-blur-timeout-cleanup";
 import { useMarkdownEditorFormatToolbarWidth } from "@/hooks/effects/use-markdown-editor-format-toolbar-width";
@@ -73,14 +70,7 @@ interface MarkdownEditorProps {
   className?: string;
   editorClassName?: string;
   style?: React.CSSProperties;
-  onAttachClick?: () => void;
-  attachLabel?: string;
-  isAttachmentUploading?: boolean;
   mentions?: Record<string, MentionRecordEntry>;
-  renderMentionItem?: (
-    mention: NormalizedMention,
-    isActive: boolean,
-  ) => ReactNode;
 }
 
 interface MarkdownFormatToolsProps {
@@ -110,6 +100,8 @@ function MarkdownFormatTools({
   onNumberedList,
   onCleanFormat,
 }: MarkdownFormatToolsProps) {
+  const tUi = useUiMessages();
+
   return (
     <>
       <Button
@@ -120,9 +112,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onBold}
-        title="Bold (Cmd+B)"
+        title={tUi("markdownBold")}
+        aria-label={tUi("markdownBold")}
       >
-        <Bold className="size-3.5" />
+        <Bold className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -132,9 +125,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onItalic}
-        title="Italic (Cmd+I)"
+        title={tUi("markdownItalic")}
+        aria-label={tUi("markdownItalic")}
       >
-        <Italic className="size-3.5" />
+        <Italic className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -144,9 +138,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onCode}
-        title="Code"
+        title={tUi("markdownCode")}
+        aria-label={tUi("markdownCode")}
       >
-        <Code className="size-3.5" />
+        <Code className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -156,9 +151,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onLink}
-        title="Link"
+        title={tUi("markdownLink")}
+        aria-label={tUi("markdownLink")}
       >
-        <Link2 className="size-3.5" />
+        <Link2 className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -168,9 +164,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onHeading}
-        title="Heading"
+        title={tUi("markdownHeading")}
+        aria-label={tUi("markdownHeading")}
       >
-        <Heading2 className="size-3.5" />
+        <Heading2 className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -180,9 +177,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onBulletList}
-        title="Bullet List"
+        title={tUi("markdownBulletList")}
+        aria-label={tUi("markdownBulletList")}
       >
-        <List className="size-3.5" />
+        <List className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -192,9 +190,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onNumberedList}
-        title="Numbered List"
+        title={tUi("markdownNumberedList")}
+        aria-label={tUi("markdownNumberedList")}
       >
-        <ListOrdered className="size-3.5" />
+        <ListOrdered className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -204,9 +203,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onCleanFormat}
-        title="Clear formatting"
+        title={tUi("markdownClearFormatting")}
+        aria-label={tUi("markdownClearFormatting")}
       >
-        <RemoveFormatting className="size-3.5" />
+        <RemoveFormatting className="size-3.5" aria-hidden />
       </Button>
     </>
   );
@@ -231,17 +231,13 @@ export const MarkdownEditor = forwardRef<
     value,
     onChange,
     onSubmitShortcut,
-    placeholder = "Enter details...",
+    placeholder,
     variant = "field",
     ariaLabel,
     className,
     editorClassName,
     style,
-    onAttachClick,
-    attachLabel,
-    isAttachmentUploading = false,
     mentions = {},
-    renderMentionItem,
   }: MarkdownEditorProps,
   ref,
 ) {
@@ -258,6 +254,7 @@ export const MarkdownEditor = forwardRef<
   const [triggerPosition, setTriggerPosition] =
     useState<TriggerPosition | null>(null);
   const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+  const tUi = useUiMessages();
 
   const normalizedMentions = useMemo(() => {
     const entries = Object.entries(mentions);
@@ -615,7 +612,7 @@ export const MarkdownEditor = forwardRef<
     insertHtml(`<code>${escapedText}</code>`);
   };
   const handleLink = () => {
-    const url = prompt("Enter URL:");
+    const url = prompt(tUi("markdownEnterUrl"));
     if (!url) {
       return;
     }
@@ -903,7 +900,7 @@ export const MarkdownEditor = forwardRef<
       {variant === "field" ? (
         <div
           role="toolbar"
-          aria-label="Format"
+          aria-label={tUi("format")}
           className="bg-card-background flex flex-wrap items-center gap-0.5 rounded-t-[inherit] border-b px-2 py-1.5"
         >
           <MarkdownFormatTools
@@ -916,33 +913,6 @@ export const MarkdownEditor = forwardRef<
             onNumberedList={handleNumberedList}
             onCleanFormat={handleCleanFormat}
           />
-          {onAttachClick ? (
-            <AttachmentSubmenu
-              onUploadClick={onAttachClick}
-              onDriveClick={() => setDrivePickerOpen(true)}
-              disabled={isAttachmentUploading}
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className={FORMAT_TOOL_BUTTON_CLASSNAME}
-                title={attachLabel}
-                aria-label={attachLabel}
-                disabled={isAttachmentUploading}
-              >
-                <Paperclip className="size-3.5" />
-              </Button>
-            </AttachmentSubmenu>
-          ) : null}
-          {isAttachmentUploading ? (
-            <div className="ml-auto inline-flex items-center pr-1">
-              <Loader2
-                className="text-muted-foreground size-3.5 animate-spin motion-reduce:animate-pulse"
-                aria-hidden
-              />
-            </div>
-          ) : null}
         </div>
       ) : null}
 
@@ -992,7 +962,7 @@ export const MarkdownEditor = forwardRef<
             variant === "document" ? "px-0" : "px-3",
           )}
         >
-          {placeholder}
+          {placeholder ?? tUi("markdownEnterDetails")}
         </div>
       </div>
       {typeof window !== "undefined" &&
@@ -1027,16 +997,10 @@ export const MarkdownEditor = forwardRef<
                 onClick={() => handleItemClick(mention)}
                 onMouseEnter={() => setActiveIndex(index)}
               >
-                {renderMentionItem ? (
-                  renderMentionItem(mention, index === activeIndex)
-                ) : (
-                  <>
-                    <div className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium">
-                      {mention.value.charAt(0).toUpperCase()}
-                    </div>
-                    <span className="truncate">{mention.value}</span>
-                  </>
-                )}
+                <div className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium">
+                  {mention.value.charAt(0).toUpperCase()}
+                </div>
+                <span className="truncate">{mention.value}</span>
               </div>
             ))}
           </div>,
@@ -1050,7 +1014,7 @@ export const MarkdownEditor = forwardRef<
           <div
             ref={formatToolbarRef}
             role="toolbar"
-            aria-label="Format"
+            aria-label={tUi("format")}
             data-task-form-portal=""
             className="bg-popover text-popover-foreground border-border pointer-events-auto fixed z-50 flex cursor-pointer items-center gap-0.5 rounded-md border p-0.5 shadow-md"
             style={{

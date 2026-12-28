@@ -14,13 +14,7 @@ import {
   hydrateResources,
   loadLiveResources,
 } from "@/services/file-search.service";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({ param: { name: "id", in: "path" } }),
-});
+import { driveIdParamsSchema } from "../../params";
 
 const querySchema = z.object({
   scope: driveFileScopeSchema,
@@ -37,7 +31,7 @@ const route = withCoworkerContextHeaderParameters(
       "never confirms that a file exists to someone who cannot open it.",
     ].join("\n"),
     tags: ["Drive"],
-    request: { params: paramsSchema, query: querySchema },
+    request: { params: driveIdParamsSchema, query: querySchema },
     responses: {
       200: jsonSuccessResponse(fileResourceSchema, "File"),
       401: jsonErrorResponse("Unauthorized"),

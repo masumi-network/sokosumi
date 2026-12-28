@@ -78,7 +78,7 @@ extension SokoBotTurnMetadataTests {
   }
 }
 
-/// Row 38c: web `sokoBotSourceLabel` (#5536) and where `ChatMessageRow` draws `SokoBotSourceLabel`.
+/// Web `sokoBotSourceLabel` (#5536) and where `ChatMessageRow` draws `SokoBotSourceLabel`.
 struct SokoBotSourceLabelTests {
   private func label(_ sokoBot: String) async throws -> SokoBotSourceLabel? {
     try await SokoBotSourceLabel(message: decode(botRow(metadata: #"{"soko_bot":\#(sokoBot)}"#)))
@@ -146,7 +146,7 @@ struct SokoBotFeedbackTests {
     #expect(try await SokoBotFeedback.turnId(for: decode(botRow(metadata: turn))) == "turn_1")
     #expect(try await SokoBotFeedback.turnId(for: decode(botRow(content: "Here is the plan.", metadata: #"{"mention_id":"mention_1","reasoning":[],"soko_bot":{"turn_id":"turn_2","task_ids":["task_1"]}}"#))) == "turn_2")
     #expect(try await SokoBotFeedback.turnId(for: decode(botRow(sender: coworkerSender, metadata: turn))) == "turn_1")
-    // A failed shell keeps its actions on web's row; the transcript drops it anyway (row 38a).
+    // A failed shell keeps its actions on web's row; the transcript drops it anyway.
     #expect(try await SokoBotFeedback.turnId(for: decode(botRow(content: "", metadata: #"{"mention_id":"mention_1","mention_failed":true,"soko_bot":{"turn_id":"turn_3"}}"#))) == "turn_3")
   }
 
@@ -208,7 +208,7 @@ struct SokoBotChainMetadataTests {
   private let thinking = #"{"streaming":true,"mention_id":"mention_1","in_reply_to_message_id":"source","soko_bot":{"turn_id":"turn_1"}}"#
   private let failed = #"{"mention_id":"mention_1","mention_failed":true,"in_reply_to_message_id":"source","soko_bot":{"turn_id":"turn_1"}}"#
 
-  /// Row 38d: web #5617 (`isMentionThoughtShell`) keeps a Soko Bot's bodiless mention shell as it keeps a
+  /// Web #5617 (`isMentionThoughtShell`) keeps a Soko Bot's bodiless mention shell as it keeps a
   /// coworker's, so the live Thinking and "Failed to reply" stay in the transcript.
   @Test func sokoBotShellsStayInTheTranscriptLikeACoworkers() async throws {
     #expect(try await shouldKeepPersistedMessage(decode(botRow(content: "", metadata: thinking))))
@@ -217,7 +217,7 @@ struct SokoBotChainMetadataTests {
     #expect(try await shouldKeepPersistedMessage(decode(botRow(content: "", metadata: #"{"mention_id":"mention_1","mention_failed":true,"in_reply_to_message_id":"source"}"#))))
     #expect(try await shouldKeepPersistedMessage(decode(botRow(content: "", sender: coworkerSender, metadata: thinking))))
     #expect(try await shouldKeepPersistedMessage(decode(botRow(content: "Done.", metadata: #"{"mention_id":"mention_1","soko_bot":{"turn_id":"turn_1"}}"#))))
-    // Row 19a: the predicate is web's whole `shouldKeepPersistedMessage`, so every other bodiless
+    // The predicate is web's whole `shouldKeepPersistedMessage`, so every other bodiless
     // row leaves — a tombstone, a bot row without shell metadata, and shell metadata on a human.
     #expect(try await !shouldKeepPersistedMessage(decode(botRow(content: "", metadata: nil, deletedAt: testTimestamp))))
     #expect(try await !shouldKeepPersistedMessage(decode(botRow(content: "", metadata: #"{"mention_id":"","streaming":true}"#))))

@@ -65,6 +65,21 @@ export interface CmoTurn {
   message: string;
   /** Cuso's own last reply in this conversation, for a "yes, do it". */
   previousReply?: string | null;
+  /**
+   * The tools the turn was granted. The kind's highlights name only these,
+   * so a narrowed turn (a recovery email) is never pointed at tools it lacks.
+   */
+  tools?: readonly string[];
+}
+
+/** The kind's highlighted tools the turn has; its own when it has none of them. */
+export function cmoToolsForThisTurn(
+  highlighted: readonly string[],
+  granted: readonly string[] | undefined,
+): string[] {
+  if (!granted) return [...highlighted];
+  const listed = highlighted.filter((tool) => granted.includes(tool));
+  return listed.length > 0 ? listed : [...granted];
 }
 
 /** Bytes the picked part may add on top of the core, by kind. */
@@ -691,7 +706,8 @@ export function cmoContextItems(
   if (site && site.pages.length > 0)
     items.push({
       id: "sitePages",
-      title: `the site's ${site.pages.length} pages with a line each and their note file ids`,
+      title:
+        "the business’s site pages with a line each and their note file ids",
       read: "read_file on a page's note",
       content: () => cmoSitePagesContext(site.pages, site.complete),
       short: () => {
@@ -699,7 +715,7 @@ export function cmoContextItems(
         return {
           ...context,
           pages: context.pages.slice(0, 10),
-          more: site.pages.length - Math.min(10, context.pages.length),
+          more: (context.more ?? 0) + Math.max(0, context.pages.length - 10),
         };
       },
     });
@@ -764,6 +780,10 @@ export function cmoContextCore(input: {
       ].filter(Boolean);
   const calendar = strategy?.calendar ?? [];
   return {
+    ...(sources.searchDecisions &&
+      ["weekly", "production", "seo", "chat", "competitors"].includes(kind) && {
+        searchDecisions: sources.searchDecisions,
+      }),
     business: {
       name: sources.cuso.businessName,
       websiteUrl: sources.cuso.websiteUrl,
@@ -850,6 +870,7 @@ export function cmoRulePicks(
       case "brand":
         return [
           "brand:essentials",
+          "sitePages",
           ...items
             .filter(
               (item) =>
@@ -1061,6 +1082,7 @@ function render(
 }
 
 const STRATEGY_FULL_OVERLAP_KEYS: ReadonlySet<string> = new Set([
+  "searchDecisions",
   "business",
   "strategy",
   "subscriptionActive",
@@ -1068,6 +1090,61 @@ const STRATEGY_FULL_OVERLAP_KEYS: ReadonlySet<string> = new Set([
   "existingAccounts",
   "writingSkills",
 ]);
+
+async function chatPublishing(
+  {
+    strategy: plan,
+    posts,
+    timeZone,
+  }: NonNullable<CmoContextSources["publishingCalendar"]>,
+  channels: CmoContextSources["channels"],
+  cuso: CmoContextSources["cuso"],
+  level: import("@sokosumi/utils").CmoVolumeLevel,
+  now: Date,
+) {
+  if (plan.monthWriter) {
+    const { cmoMonthCalendarWritten } = await import(
+      "./cmo-month-calendar.service"
+    );
+    if (!cmoMonthCalendarWritten(plan.monthWriter, level)) return;
+  }
+  const {
+    cmoPostingByHand,
+    cmoProductionQueue,
+    cmoPublishingStatus,
+    withPostsByHand,
+  } = await import("./cmo-production.service");
+  const connected = new Set(
+    channels
+      .filter((channel) => channel.status.toUpperCase() === "ACTIVE")
+      .map((channel) => channel.provider.toLowerCase()),
+  );
+  const byHand = await cmoPostingByHand(cuso, now);
+  const strategy = withPostsByHand(plan, byHand, connected);
+  const { active, parked } = cmoProductionQueue(
+    strategy,
+    posts,
+    timeZone,
+    connected,
+    level,
+    now,
+  );
+  const status = cmoPublishingStatus(active, parked, connected);
+  if (!status) return;
+  const { draftId: _draftId, ...counts } = status;
+  return {
+    ...counts,
+    ...(cuso.postsByHandSince
+      ? {
+          postedByOwner: byHand
+            ? "The owner posts these himself, so you never send them. CMO makes them and emails him each morning; he ticks each one Posted. Connecting an account hands posting back to you."
+            : "The owner chose to post these himself, but he marked nothing posted in a week, so making new ones is paused until he taps Resume on Today.",
+        }
+      : {}),
+    meaning:
+      "Upcoming social posts on the approved strategy. Only scheduled posts on active channels can publish automatically while subscribed. Written posts wait for a connection and can be copied in Calendar. Paused posts are unwritten until connection. Approval is separate. Never promise publication from a date or a finished draft.",
+  };
+}
 
 /**
  * The organized context: the core, then the kind's own picks and Jev's in
@@ -1096,17 +1173,34 @@ export async function organizeCmoContext(input: {
   const planLevel = await import("@/services/cmo-billing.service")
     .then(({ cmoPlanLevel }) => cmoPlanLevel(sources.cuso.projectId, now))
     .catch(() => null);
+  const publishing =
+    kind === "chat" &&
+    sources.subscriptionActive &&
+    planLevel &&
+    sources.publishingCalendar
+      ? await chatPublishing(
+          sources.publishingCalendar,
+          sources.channels,
+          sources.cuso,
+          planLevel,
+          now,
+        )
+      : undefined;
   const core = {
+    ...(publishing ? { publishing } : {}),
     ...cmoContextCore({ sources, kind, items, now, planLevel }),
     ...(input.highlights
       ? {
-          toolsForThisTurn: [
-            // cmo-v25's step writes and changes the plan in Core.
-            ...(input.strategyStep && (kind === "strategy" || kind === "chat")
-              ? ["write_strategy"]
-              : []),
-            ...CMO_KIND_TOOLS[kind],
-          ].join(", "),
+          toolsForThisTurn: cmoToolsForThisTurn(
+            [
+              // cmo-v25's step writes and changes the plan in Core.
+              ...(input.strategyStep && (kind === "strategy" || kind === "chat")
+                ? ["write_strategy"]
+                : []),
+              ...CMO_KIND_TOOLS[kind],
+            ],
+            turn.tools,
+          ).join(", "),
         }
       : {}),
   };

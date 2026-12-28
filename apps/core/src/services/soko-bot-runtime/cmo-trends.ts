@@ -6,7 +6,7 @@ import {
   readTrendPostInputSchema,
   trendWatchlistInputSchema,
 } from "@sokosumi/soko-bot";
-import { canonicalizeTrendHandle } from "@/clients/trend-providers";
+import { canonicalizeTrendHandle } from "@/clients/trend-providers/normalize";
 import {
   RuntimeEventLog,
   runtimeEvent,

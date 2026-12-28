@@ -25,9 +25,5 @@ body:has(.cookie-panel) { padding-bottom: var(--cookie-bar-h, calc(96px + env(sa
 }
 @media (max-width: 720px) and (max-height: 700px) {
   body:has(.cookie-panel) .hero { padding-top: 10px; padding-bottom: 10px; gap: 8px; }
-  body:has(.cookie-panel) .hero__text { gap: 8px; }
   body:has(.cookie-panel) .hero h1 { font-size: clamp(1.75rem, 8.5vw, 2.5rem); }
-  body:has(.cookie-panel) .hero .lead { font-size: 0.9375rem; line-height: 1.35; }
-  body:has(.cookie-panel) .hero .btn--xl { margin-top: 2px; padding: 0.7em 1.1em; font-size: 16px; }
-  body:has(.cookie-panel) .hero__note { font-size: 12px; line-height: 1.3; }
 }

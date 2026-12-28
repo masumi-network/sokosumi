@@ -50,7 +50,7 @@ export default function JobDetailsProvideInput({
     return flattenInputs(parseResult);
   }, [parseResult]);
 
-  const formKey = flatInputs.map((s) => s.id).join(",");
+  const formKey = `${job.id}:${event.id ?? ""}:${flatInputs.map((s) => s.id).join(",")}`;
 
   if (!parseResult || flatInputs.length === 0) {
     return (
@@ -129,18 +129,23 @@ function ProvideInputForm({
 
   const renderFlatFooter = useCallback(
     (props: FormFooterProps) => {
-      const { isSubmitting: formIsSubmitting, isValid, reset } = props;
+      const { isSubmitting: formIsSubmitting, reset } = props;
+      const isBusy = isSubmitting || formIsSubmitting;
 
       return (
         <div className="flex items-end justify-between gap-2">
-          <Button type="reset" variant="secondary" onClick={reset}>
+          <Button
+            type="reset"
+            variant="secondary"
+            disabled={isBusy}
+            onClick={reset}
+          >
             {tForm("clear")}
           </Button>
           <div className="flex items-center gap-2">
             <Button
               type="submit"
-              disabled={!isValid}
-              loading={isSubmitting || formIsSubmitting}
+              loading={isBusy}
               className="items-center justify-between gap-1"
             >
               <div className="flex items-center gap-1">{t("submit")}</div>
@@ -160,18 +165,20 @@ function ProvideInputForm({
 
   const renderGroupFooter = useCallback(
     (props: FormFooterProps, isLast: boolean, groupIndex: number) => {
-      const {
-        isSubmitting: formIsSubmitting,
-        isValid,
-        reset: formReset,
-      } = props;
+      const { isSubmitting: formIsSubmitting, reset: formReset } = props;
       const isFirst = groupIndex === 0;
+      const isBusy = isSubmitting || formIsSubmitting;
 
       return (
         <div className="flex items-end justify-between gap-2">
           <div className="flex items-center gap-2">
             {!isFirst && (
-              <Button type="button" variant="secondary" onClick={inputs.goBack}>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isBusy}
+                onClick={inputs.goBack}
+              >
                 <ArrowLeft className="size-4" />
                 {tForm("back")}
               </Button>
@@ -179,6 +186,7 @@ function ProvideInputForm({
             <Button
               type="reset"
               variant="secondary"
+              disabled={isBusy}
               onClick={() => handleGroupClear(groupIndex, formReset)}
             >
               {tForm("clear")}
@@ -188,8 +196,7 @@ function ProvideInputForm({
             {isLast ? (
               <Button
                 type="submit"
-                disabled={!isValid}
-                loading={isSubmitting || formIsSubmitting}
+                loading={isBusy}
                 className="items-center justify-between gap-1"
               >
                 <div className="flex items-center gap-1">{t("submit")}</div>
@@ -201,11 +208,7 @@ function ProvideInputForm({
                 )}
               </Button>
             ) : (
-              <Button
-                type="submit"
-                disabled={!isValid}
-                loading={formIsSubmitting}
-              >
+              <Button type="submit" loading={isBusy}>
                 {tForm("next")}
                 <ArrowRight className="size-4" />
               </Button>

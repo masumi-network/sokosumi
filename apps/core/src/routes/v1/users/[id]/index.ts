@@ -52,6 +52,7 @@ const app = new OpenAPIHonoWithAuth<UserRouteVariables>({
     { path: "/stripe-customer", methods: ["GET", "POST"] },
     { path: "/subscription", methods: ["GET"] },
   ],
+  coworkerRouteGroup: "users",
 });
 
 applyUserRouteMiddleware(app);

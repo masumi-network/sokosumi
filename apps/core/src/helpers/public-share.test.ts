@@ -624,6 +624,7 @@ describe("getPublicSharedResourceByToken", () => {
             channel: "EMAIL",
             status: null,
             comment: "Customer added context",
+            agentName: "Claude Code",
             cents: null,
             network: null,
             user: {
@@ -807,6 +808,7 @@ describe("getPublicSharedResourceByToken", () => {
             id: "evt_comment",
             status: null,
             comment: "Customer added context",
+            agentName: "Claude Code",
             credits: null,
             transactionId: null,
             actorName: "Ada Lovelace",

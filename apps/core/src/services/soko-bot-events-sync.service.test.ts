@@ -77,6 +77,7 @@ vi.mock("@/services/soko-bot-control-plane.service", () => ({
 
 import { computeJobStatus } from "@sokosumi/database/helpers";
 import { digestJob } from "@/helpers/job-digest";
+import { SokoBotBillingAccessError } from "@/services/soko-bot-billing.service";
 import { SokoBotBusyError } from "@/services/soko-bot-control-plane.service";
 
 import {
@@ -877,6 +878,24 @@ describe("SokoBotEventsSyncService", () => {
     expect(result).toEqual({ scanned: 1, woken: 0, deferred: 1, failed: 0 });
     expect(delegationUpdateMock).not.toHaveBeenCalled();
   });
+
+  it.each(["credits", "seat", "cmo_paused", "daily_cap"] as const)(
+    "leaves the change unseen without a failure when billing refuses the turn: %s",
+    async (reason) => {
+      delegationFindManyMock.mockResolvedValue([
+        taskDelegation("a", "READY", "COMPLETED"),
+      ]);
+      startTurnMock.mockRejectedValue(
+        new SokoBotBillingAccessError("refused", reason),
+      );
+      const result = await new SokoBotEventsSyncService().syncDelegatedWork(
+        input,
+      );
+
+      expect(result).toEqual({ scanned: 1, woken: 0, deferred: 1, failed: 0 });
+      expect(delegationUpdateMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("wakes on job completion via the latest job event", async () => {
     delegationFindManyMock.mockResolvedValue([

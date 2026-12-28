@@ -1,13 +1,17 @@
 import { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { getSokoBotIntegrationProvider } from "@sokosumi/soko-bot";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { createError } from "evlog";
 import { getComposio } from "@/clients/composio.client";
 import { adProviderForToolkit } from "@/config/ads-providers";
 import { getEnv } from "@/config/env";
 import { socialProviderForToolkit } from "@/config/social-providers";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { assertSokoBotIntegrationReplace } from "@/helpers/soko-bot-management";
 import {
@@ -28,6 +32,8 @@ import {
   SokoBotIntegrationError,
   withComposio,
 } from "@/services/composio-integration-tools.service";
+import { unsubscribeChanges } from "@/services/connected-calendar-changes";
+import { clearStoredCalendar } from "@/services/connected-calendar-store";
 import { scheduleContactCapture } from "@/services/contact-capture.service";
 import type { SokoBotIntegrationView } from "@/services/soko-bot-integration-list.service";
 import { resolveProvider } from "@/services/soko-bot-integrations.service";
@@ -103,6 +109,9 @@ export async function connectSokoBotIntegration(input: {
   }
   const adProvider = adProviderForToolkit(provider.id);
   if (adProvider) {
+    if (adProvider.toolkitSlug === "metaads" && !META_ADS_OFFERED) {
+      throw new SokoBotIntegrationError("Meta ads are not available yet");
+    }
     throw new SokoBotIntegrationError(
       `${adProvider.name} is connected on the Project's Ads page; your Soko Bot uses that account`,
     );
@@ -130,17 +139,19 @@ export async function connectSokoBotIntegration(input: {
     const supersededAccountId = await prisma.$transaction(async (tx) => {
       // Serialize persistence with bot deletion, then recheck ownership and
       // liveness. No remote calls run while this row lock is held.
-      await tx.sokoBot.update({
-        where: {
-          id: bot.id,
-          ...(sharedBot ? {} : { userId: input.userId }),
-          workspaceId: input.workspaceId,
-          archivedAt: null,
-          deletedAt: null,
-        },
-        data: { updatedAt: new Date() },
-        select: { id: true },
-      });
+      requireWrittenRow(
+        await tx.sokoBot.update({
+          where: {
+            id: bot.id,
+            ...(sharedBot ? {} : { userId: input.userId }),
+            workspaceId: input.workspaceId,
+            archivedAt: null,
+            deletedAt: null,
+          },
+          data: { updatedAt: new Date() },
+          select: { id: true },
+        }),
+      );
       // Finalization and disconnect write this row too. Lock it before
       // deciding which pending account the committed replacement supersedes.
       await tx.$queryRaw`
@@ -281,32 +292,39 @@ export async function finalizeSokoBotIntegration(input: {
           : "FAILED";
   // A failed/pending replacement must not disable the working selection.
   if (row.pendingComposioAccountId && status !== "ACTIVE") return status;
-  const updated = await prisma.sokoBotIntegration.updateMany({
-    where: {
-      id: row.id,
-      composioAccountId: row.composioAccountId,
-      pendingComposioAccountId: row.pendingComposioAccountId,
-    },
-    data: {
-      status,
-      ...(status === "ACTIVE" ? { connectedAt: new Date() } : {}),
-      lastError:
-        status === "FAILED" || status === "REVOKED"
-          ? (account.statusReason ?? account.status)
-          : null,
-      ...(status === "ACTIVE" ? { lastErrorAt: null } : {}),
-      ...(abandoned ? { pendingComposioAccountId: null } : {}),
-      ...(replacing
-        ? {
-            composioAccountId: accountId,
-            pendingComposioAccountId: null,
-            // The replacement is the finalizing member's account now.
-            connectorUserId: input.userId,
-            cursor: Prisma.DbNull,
-            lastIngestAt: null,
-          }
-        : {}),
-    },
+  // A calendar reconnected to another account starts its stored copy over:
+  // the old account's events go in the same transaction as the switch.
+  const updated = await prisma.$transaction(async (tx) => {
+    const switched = await tx.sokoBotIntegration.updateMany({
+      where: {
+        id: row.id,
+        composioAccountId: row.composioAccountId,
+        pendingComposioAccountId: row.pendingComposioAccountId,
+      },
+      data: {
+        status,
+        ...(status === "ACTIVE" ? { connectedAt: new Date() } : {}),
+        lastError:
+          status === "FAILED" || status === "REVOKED"
+            ? (account.statusReason ?? account.status)
+            : null,
+        ...(status === "ACTIVE" ? { lastErrorAt: null } : {}),
+        ...(abandoned ? { pendingComposioAccountId: null } : {}),
+        ...(replacing
+          ? {
+              composioAccountId: accountId,
+              pendingComposioAccountId: null,
+              // The replacement is the finalizing member's account now.
+              connectorUserId: input.userId,
+              cursor: Prisma.DbNull,
+              lastIngestAt: null,
+            }
+          : {}),
+      },
+    });
+    if (replacing && switched.count > 0)
+      await clearStoredCalendar([row.id], tx);
+    return switched;
   });
   if (updated.count === 0) {
     throw new SokoBotIntegrationError(
@@ -365,6 +383,10 @@ export async function finalizeSokoBotIntegration(input: {
     );
   // Preserve the existing replacement policy, but only revoke after the new
   // account is active and persisted. Never delete unrelated upstream accounts.
+  if (replacing)
+    await unsubscribeChanges([
+      { provider: provider.id, composioAccountId: row.composioAccountId },
+    ]);
   for (const unused of [replacing ? row.composioAccountId : null, abandoned]) {
     if (unused)
       await composio.connectedAccounts.delete(unused).catch(() => undefined);
@@ -395,6 +417,9 @@ export async function disconnectSokoBotIntegration(input: {
       throw error;
     });
   if (!row) return;
+  await unsubscribeChanges([
+    { provider: provider.id, composioAccountId: row.composioAccountId },
+  ]);
   const composio = await getComposio();
   if (composio) {
     for (const accountId of new Set([

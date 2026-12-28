@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StartOver } from "./start-over";
+import { AdminRestart, StartOver } from "./start-over";
 
 let root: Root;
 let host: HTMLDivElement;
@@ -80,5 +80,46 @@ describe("StartOver", () => {
     expect(submit?.getAttribute("aria-busy")).toBe("true");
     expect(submit?.querySelector(".button-loading-bar")).not.toBeNull();
     expect(startOver).toHaveBeenCalledOnce();
+  });
+});
+
+describe("AdminRestart", () => {
+  it("asks for confirmation with clear copy and surfaces refusal errors", async () => {
+    const adminRestart = vi.fn(async () => "Admin access required");
+    await act(async () => {
+      root.render(
+        <AdminRestart
+          className="button button-secondary button-small"
+          adminRestart={adminRestart}
+        />,
+      );
+    });
+
+    const trigger = host.querySelector<HTMLButtonElement>("button");
+    expect(trigger?.textContent).toContain("Restart from scratch (Admin)");
+
+    await act(async () => trigger?.click());
+
+    const form = host.querySelector("form");
+    expect(form?.textContent).toContain(
+      "Clears Brand Brain, strategy, and unsent posts, then restarts onboarding from scratch. Keeps the subscription, credits, connected accounts, and published posts.",
+    );
+    const submit = form?.querySelector<HTMLButtonElement>(
+      'button[type="submit"]',
+    );
+    expect(submit?.textContent).toContain("Restart from scratch");
+
+    await act(async () => submit?.click());
+
+    expect(adminRestart).toHaveBeenCalledOnce();
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "Admin access required",
+    );
+
+    const cancel = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Cancel",
+    );
+    await act(async () => cancel?.click());
+    expect(host.querySelector("form")).toBeNull();
   });
 });

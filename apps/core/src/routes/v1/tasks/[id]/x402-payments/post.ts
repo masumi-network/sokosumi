@@ -11,12 +11,14 @@ import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok, unprocessableWithData } from "@/helpers/response";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { DAILY_LIMIT_PAUSE_COMMENT } from "@/lib/soko-bot/daily-credit-cap";
 import { paymentScope } from "@/middleware/network-scope";
 import {
   createTaskX402PaymentRequestSchema,
   taskX402PaymentSignedSchema,
 } from "@/schemas/x402-payment.schema";
 import { payTaskX402 } from "@/services/task-x402-payment.service";
+import { taskParamsSchema } from "../../params";
 
 /**
  * Ceiling on the whole request body — the companion bound that
@@ -39,13 +41,6 @@ import { payTaskX402 } from "@/services/task-x402-payment.service";
  */
 export const X402_PAY_MAX_BODY_BYTES = X402_MAX_ENCODED_PAYLOAD_LENGTH;
 
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
-
 const route = createRoute({
   method: "post",
   path: "/{id}/x402-payments",
@@ -53,7 +48,7 @@ const route = createRoute({
     "Pay a 402 returned by a listed x402 agent. Requires a direct coworker API key without X-Context-* headers, the tasks capability, and a non-DRAFT, non-parked task assigned to that coworker. Verifies the demand, charges task credits, signs through the payment node, and returns `paymentHeader`, whose name is X-PAYMENT for v1 or PAYMENT-SIGNATURE for v2. Fixed pricing verifies the runtime demand against the registered ceiling. Dynamic pricing treats the runtime 402 as the quote and requires `maxCredits`. Replaying the same idempotencyKey never charges twice: a completed payment returns its stored header, and only an attempt whose sign outcome is still unknown is retried at the node.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
     body: {
       required: true,
       content: {
@@ -84,7 +79,7 @@ const route = createRoute({
     413: jsonErrorResponse("Payload Too Large"),
     422: {
       description:
-        "Unprocessable Entity. Branch on `kind`: absent (verification failed before any charge — nothing charged, key not consumed), insufficient_balance (mid-run balance shortfall paused the task to OUT_OF_CREDITS; nothing charged), or x402_pay_refused (the node deterministically rejected the forwarded 402 with status 400 AFTER the charge — the charge was refunded and the idempotencyKey is consumed; re-fetch the 402 and use a NEW key).",
+        "Unprocessable Entity. Branch on `kind`: absent (verification failed before any charge — nothing charged, key not consumed), insufficient_balance (mid-run balance shortfall, or a charge over the daily credit limit of the Soko Bot that created or assigned the task, paused the task to OUT_OF_CREDITS; `message` says which; nothing charged), or x402_pay_refused (the node deterministically rejected the forwarded 402 with status 400 AFTER the charge — the charge was refunded and the idempotencyKey is consumed; re-fetch the 402 and use a NEW key).",
       content: {
         "application/json": {
           schema: errorResponseWithExtensionsSchema({
@@ -128,6 +123,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       agentId: body.agentId,
       paymentRequired: body.paymentRequired,
       maxCredits: body.maxCredits,
+      approvalId: body.approvalId,
       paymentScope: (payloadNetwork, billed, db) =>
         paymentScope(c, { payloadNetwork, billed, db }),
     });
@@ -136,7 +132,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       // Charge failed but the OUT_OF_CREDITS pause was committed — not what
       // the requester asked for, so 422 (mirrors the task-events route).
       return unprocessableWithData(c, null, {
-        message: "Insufficient balance",
+        message: result.overDailyLimit
+          ? DAILY_LIMIT_PAUSE_COMMENT
+          : "Insufficient balance",
         kind: CORE_API_ERROR_KINDS.INSUFFICIENT_BALANCE,
         attemptedCredits: result.attemptedCredits,
       });

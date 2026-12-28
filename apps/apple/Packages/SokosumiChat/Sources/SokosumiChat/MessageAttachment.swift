@@ -76,7 +76,7 @@ public struct MessageAttachmentSegment: Identifiable, Equatable, Sendable {
 
   /// Reuses parsed Markdown links, preserving text attributes and occurrence order. Media embedded in the text
   /// (a Markdown image, an HTML `img`, `audio` or `video`) always splits out. A file link stays a link in the text,
-  /// as web draws one inside a sentence (row 15c), unless `linksAreAttachments` asks for every file link, as a
+  /// as web draws one inside a sentence, unless `linksAreAttachments` asks for every file link, as a
   /// quote's preview does to pick its attachment.
   public static func split(_ text: AttributedString, linksAreAttachments: Bool = false) -> [Self] {
     var result: [Self] = []
@@ -114,7 +114,7 @@ public struct MessageAttachmentSegment: Identifiable, Equatable, Sendable {
 }
 
 extension MessageMarkdown {
-  /// The media embedded in the text, in document order. File links in the text are links, not attachments (row 15c).
+  /// The media embedded in the text, in document order. File links in the text are links, not attachments.
   static func embeddedAttachments(in blocks: [MessageMarkdownBlock]) -> [MessageAttachment] {
     blocks.flatMap { block -> [MessageAttachment] in
       guard block.children.isEmpty else { return embeddedAttachments(in: block.children) }

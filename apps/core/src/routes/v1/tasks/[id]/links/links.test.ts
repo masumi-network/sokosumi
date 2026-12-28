@@ -69,6 +69,7 @@ const bareCoworkerVisiblePeerTaskWhere = {
   ...buildCoworkerSiblingTaskListFilter({
     coworkerId: COWORKER_ID,
     vendorId: testVendor.id,
+    allowVendorSiblings: false,
   }),
 };
 
@@ -78,6 +79,7 @@ const delegatedCoworkerVisiblePeerTaskWhere = {
   ...buildCoworkerSiblingTaskListFilter({
     coworkerId: COWORKER_ID,
     vendorId: testVendor.id,
+    allowVendorSiblings: false,
   }),
 };
 

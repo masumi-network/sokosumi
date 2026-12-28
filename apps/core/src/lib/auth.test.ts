@@ -43,6 +43,7 @@ const {
   resolveActiveSubscriptionByReferenceIdMock,
   passkeyPluginMock,
   sendEmailMock,
+  signsInToCmoMock,
   prismaAdapterMock,
   prismaMock,
   prismaTransactionMock,
@@ -153,6 +154,7 @@ const {
     resolveActiveSubscriptionByReferenceIdMock: vi.fn(),
     passkeyPluginMock: vi.fn(),
     sendEmailMock: vi.fn(),
+    signsInToCmoMock: vi.fn(),
     prismaAdapterMock: vi.fn(),
     prismaMock,
     prismaTransactionMock,
@@ -230,6 +232,8 @@ vi.mock("@better-auth/prisma-adapter", () => ({
 vi.mock("better-auth/plugins", async (importOriginal) => ({
   captcha: (await importOriginal<typeof import("better-auth/plugins")>())
     .captcha,
+  genericOAuth: (await importOriginal<typeof import("better-auth/plugins")>())
+    .genericOAuth,
   admin: (...args: unknown[]) => adminPluginMock(...args),
   jwt: (...args: unknown[]) => jwtPluginMock(...args),
   lastLoginMethod: (...args: unknown[]) => lastLoginMethodPluginMock(...args),
@@ -316,6 +320,11 @@ vi.mock("@sokosumi/database/repositories", () => ({
 
 vi.mock("@/clients/email.client", () => ({
   sendEmail: (...args: unknown[]) => sendEmailMock(...args),
+}));
+
+vi.mock("./auth-oauth-provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth-oauth-provider")>()),
+  signsInToCmo: () => signsInToCmoMock(),
 }));
 
 vi.mock("@/clients/stripe.client", () => ({
@@ -444,6 +453,7 @@ describe("core auth config", () => {
     passkeyPluginMock.mockReturnValue("passkey-plugin");
     reconcileActiveStripeBackedSubscriptionMock.mockResolvedValue(undefined);
     sendEmailMock.mockResolvedValue({ id: "email_123" });
+    signsInToCmoMock.mockResolvedValue(false);
     prismaAdapterMock.mockReturnValue("prisma-adapter");
     getOAuthProviderStateMock.mockResolvedValue(null);
     renderVerificationEmailMock.mockResolvedValue({
@@ -1754,6 +1764,50 @@ describe("core auth config", () => {
       tag: "email-code",
       subject: "Your Sokosumi code: 042917",
       html: "<html>email code</html>",
+    });
+  });
+
+  describe("email code sender", () => {
+    async function sendCode() {
+      await import("./auth");
+      const [[config]] = emailOTPPluginMock.mock.calls as Array<
+        [
+          {
+            sendVerificationOTP: (data: {
+              email: string;
+              otp: string;
+              type: string;
+            }) => Promise<void>;
+          },
+        ]
+      >;
+      await config.sendVerificationOTP({
+        email: "ada@example.com",
+        otp: "042917",
+        type: "sign-in",
+      });
+      return sendEmailMock.mock.calls[0]?.[0];
+    }
+
+    it("sends a CMO sign-in code as CMO.XYZ, never as Sokosumi", async () => {
+      signsInToCmoMock.mockResolvedValue(true);
+      getEnvMock.mockReturnValue({
+        ...getDefaultEnv(),
+        CUSO_EMAIL_FROM: "cuso@cmo.example",
+      });
+
+      const email = await sendCode();
+
+      expect(renderEmailCodeEmailMock).toHaveBeenCalledWith(
+        expect.objectContaining({ brand: "cmo" }),
+      );
+      expect(email.from).toBe("CMO.XYZ <noreply@cmo.example>");
+    });
+
+    it("leaves a Sokosumi sign-in code to the client's Sokosumi sender", async () => {
+      const email = await sendCode();
+
+      expect(email).not.toHaveProperty("from");
     });
   });
 

@@ -1,20 +1,18 @@
 "use client";
 
 import type { ProjectSeoStrategy } from "@sokosumi/core-client";
-import { Bot, Check, Copy } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { Check, Copy } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useClipboard } from "@/hooks/use-clipboard";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoAgentButton } from "./seo-agent-button";
 import { SeoActionCardHead } from "./seo-card-head";
+import { SeoDate } from "./seo-date";
 import type { SeoReviewTarget } from "./seo-review-dismissals";
-import { SeoDate, SeoFoldSummary, SeoPageLink, SeoSource } from "./seo-shared";
+import { SeoFoldSummary, SeoPageLink, SeoSource } from "./seo-shared";
 import { SeoStrategyForumQuestions } from "./seo-strategy-forum-questions";
 import {
   SEO_STRATEGY_PLACE_FORMS,
@@ -26,13 +24,14 @@ import {
   seoStrategyKey,
   seoStrategyPlaceHost,
   seoStrategyReason,
+  seoStrategyTargetLabels,
   seoStrategyTargetNotes,
 } from "./seo-strategy-model";
 import { SeoStrategyPurpose } from "./seo-strategy-purpose";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 function useStrategyLabels() {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   return {
     verdict: (word: string) => {
       const key = seoStrategyKey(SEO_STRATEGY_VERDICTS, word);
@@ -71,7 +70,7 @@ export function SeoStrategyLine({
 }: {
   strategy: ProjectSeoStrategy | null | undefined;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const labels = useStrategyLabels();
   if (
     !strategy ||
@@ -79,7 +78,7 @@ export function SeoStrategyLine({
   )
     return null;
   return (
-    <p lang="en" className="text-sm" data-testid="seo-agent-strategy">
+    <p className="text-sm" data-testid="seo-agent-strategy">
       <span className="text-muted-foreground">{t("strategy.title")}: </span>
       {labels.verdict(strategy.verdict)}
     </p>
@@ -103,7 +102,7 @@ export function SeoStrategyFold({
   /** The reach folds of the same audit: inside the strategy, so the list ends on one closed line. */
   children?: ReactNode;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const labels = useStrategyLabels();
   const strategy = model.data.strategy;
   if (!strategy) return null;
@@ -116,7 +115,7 @@ export function SeoStrategyFold({
   return (
     <details className="px-2 text-sm">
       <SeoFoldSummary className="py-2.5">
-        <span lang="en" className="min-w-0 break-words">
+        <span className="min-w-0 break-words">
           <span className="text-muted-foreground">{t("strategy.title")}: </span>
           <span className="font-medium" data-testid="seo-strategy-verdict">
             {labels.verdict(strategy.verdict)}
@@ -126,7 +125,7 @@ export function SeoStrategyFold({
       <div className="max-w-prose space-y-2 pb-2">
         <SeoStrategyPurpose strategy={strategy} />
         {counts.reaches.length || reason.moving.length ? (
-          <ul lang="en" role="list" className="space-y-1.5">
+          <ul role="list" className="space-y-1.5">
             {counts.reaches.map(({ reach, count }, index) => {
               const key = seoStrategyKey(SEO_STRATEGY_REACHES, reach);
               return (
@@ -182,8 +181,7 @@ export function SeoStrategyFold({
               observationId={strategy.observationId}
               workspace={model.data}
             >
-              {t("strategy.from")}{" "}
-              <SeoDate day report value={strategy.observedAt} />
+              {t("strategy.from")} <SeoDate day value={strategy.observedAt} />
             </SeoSource>
           </p>
         )}
@@ -218,7 +216,7 @@ export function SeoKeywordDemand({
   group: SeoStrategyGroup | undefined;
   keyword: string;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const labels = useStrategyLabels();
   const demand = seoKeywordDemand(group, keyword);
   if (!demand) return null;
@@ -227,9 +225,7 @@ export function SeoKeywordDemand({
     demand.trend ? t(`strategy.trend.${demand.trend}`) : null,
   ].filter((part): part is string => part !== null);
   return (
-    <p lang="en" className="text-muted-foreground mt-1 text-xs">
-      {parts.join(" · ")}
-    </p>
+    <p className="text-muted-foreground mt-1 text-xs">{parts.join(" · ")}</p>
   );
 }
 
@@ -277,6 +273,7 @@ export function StrategyActionCard({
   review,
   model,
   startOpen,
+  rail,
   title = action.title,
   page,
   meta,
@@ -288,16 +285,18 @@ export function StrategyActionCard({
   model: SeoWorkspaceModel;
   /** The one action of a list has nothing to choose from, so it starts open. So does the first action after a row that led here. */
   startOpen: boolean;
+  /** The colour bar of the list the card stands in. */
+  rail: string;
   /** A place row names the place. */
   title?: string;
   /** The page of a listing place, quiet under its site. */
   page?: string | null;
-  /** Beside the title instead of the effort. */
+  /** Under the title instead of the effort. */
   meta?: ReactNode;
   /** The first line of the open card. */
   note?: string;
 }) {
-  const result = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   // Every card has the same button name; the card's title tells them apart.
   const titleId = useId();
   const bodyId = useId();
@@ -312,9 +311,14 @@ export function StrategyActionCard({
           open={open}
           onToggle={() => setToggled(!open)}
         >
-          <span className="min-w-0 flex-1 gap-3 sm:flex sm:items-center">
+          <span
+            aria-hidden
+            className={cn("w-1 shrink-0 self-stretch rounded-full", rail)}
+          />
+          {/* The shape of every other row: the title, then one quiet line under it. */}
+          <span className="min-w-0 flex-1 space-y-0.5">
             {/* The page belongs to the name: two pages of one site have the same task. */}
-            <span id={titleId} className="block min-w-0 sm:flex-1">
+            <span id={titleId} className="block min-w-0">
               <span
                 // Plain wrap: a heading balances its lines, so the same title broke at another word here than
                 // on the Agent tab.
@@ -330,9 +334,9 @@ export function StrategyActionCard({
             </span>
             {/* Quiet plain text, as the impact of a fix row. Two outlined labels on every row made the list a
                 list of labels, and the title already says what kind of action it is. */}
-            <span className="text-muted-foreground block text-xs font-normal whitespace-nowrap max-sm:mt-0.5">
+            <span className="text-muted-foreground block text-xs font-normal">
               {meta ??
-                `${result("actions.effort")}: ${result(`priority.${action.effort}`)}`}
+                `${t("actions.effort")}: ${t(`actions.effortLevel.${action.effort}`)}`}
             </span>
           </span>
         </SeoActionCardHead>
@@ -352,7 +356,7 @@ export function StrategyActionCard({
 }
 
 /** What an open strategy action adds under its title row. */
-function StrategyActionBody({
+export function StrategyActionBody({
   action,
   review,
   model,
@@ -368,15 +372,15 @@ function StrategyActionBody({
   note?: string;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
+  const [dismissing, setDismissing] = useState(false);
   const placeForm = action.place
     ? seoStrategyKey(SEO_STRATEGY_PLACE_FORMS, action.place.form)
     : null;
   // The name is the bot's word, so the site the link opens shows beside it.
   const placeNotes = action.place
     ? [
-        placeForm ? result(`strategy.placeForm.${placeForm}`) : null,
+        placeForm ? t(`strategy.placeForm.${placeForm}`) : null,
         seoStrategyPlaceHost(action.place),
       ].filter((note): note is string => note !== null)
     : [];
@@ -385,6 +389,10 @@ function StrategyActionBody({
     ? [action.place.url]
     : action.targets.map((target) => target.url);
   // One type on every place of a list tells no place from another: "List of products" stood on four lines.
+  const { shared, labels, reasons } = seoStrategyTargetLabels(
+    action.targets,
+    action.kind === "link prospect" || action.kind === "outreach",
+  );
   const oneType =
     action.targets.length > 1 &&
     new Set(action.targets.map((target) => target.type)).size === 1;
@@ -416,60 +424,8 @@ function StrategyActionBody({
           ) : null}
         </p>
       ) : null}
-      {action.targets.length ? (
-        <ul role="list" className="space-y-2.5">
-          {action.targets.map((target, index) => {
-            const keys = seoStrategyTargetNotes(target);
-            const notes = [
-              keys.type && !oneType
-                ? result(`strategy.targetType.${keys.type}`)
-                : null,
-              keys.state ? result(`strategy.targetState.${keys.state}`) : null,
-            ].filter((note): note is string => note !== null);
-            return (
-              <li
-                key={`${index}:${target.url}`}
-                className="flex flex-wrap items-baseline gap-x-2"
-              >
-                <SeoPageLink quiet url={target.url} label={target.title} />
-                {notes.length ? (
-                  <span className="text-muted-foreground text-xs">
-                    {notes.join(" · ")}
-                  </span>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-      <dl className="max-w-prose space-y-2 text-sm">
-        <div>
-          <dt lang="en" className="font-medium">
-            {result("actions.effect")}
-          </dt>
-          <dd lang="en" className="text-muted-foreground break-words">
-            {action.expectedEffect}
-          </dd>
-        </div>
-        {action.limit ? (
-          // The limit is part of the advice: the action is only right inside it.
-          <div>
-            <dt lang="en" className="font-medium">
-              {result("strategy.actions.limit")}
-            </dt>
-            <dd lang="en" className="text-muted-foreground break-words">
-              {action.limit}
-            </dd>
-          </div>
-        ) : null}
-      </dl>
-      {action.draft ? (
-        <StrategyDraft text={action.draft} titleId={titleId} />
-      ) : null}
       {model.data.auditId ? (
-        <Button
-          size="sm"
-          variant="outline"
+        <SeoAgentButton
           aria-describedby={titleId}
           onClick={() => {
             model.openChat(
@@ -484,18 +440,86 @@ function StrategyActionBody({
             );
           }}
         >
-          <Bot />
           {t("agent.askHow")}
-        </Button>
+        </SeoAgentButton>
+      ) : null}
+      {shared ? (
+        <p lang="en" className="text-muted-foreground text-xs wrap-anywhere">
+          {shared}
+        </p>
+      ) : null}
+      {action.targets.length ? (
+        <ul role="list" className="space-y-2.5">
+          {action.targets.map((target, index) => {
+            const keys = seoStrategyTargetNotes(target);
+            const notes = [
+              keys.type && !oneType
+                ? t(`strategy.targetType.${keys.type}`)
+                : null,
+              keys.state ? t(`strategy.targetState.${keys.state}`) : null,
+            ].filter((note): note is string => note !== null);
+            return (
+              <li
+                key={`${index}:${target.url}`}
+                className="flex flex-wrap items-baseline gap-x-2"
+              >
+                {reasons?.[index] && (
+                  <p
+                    lang="en"
+                    className={cn(
+                      "text-foreground w-full wrap-anywhere pb-1 text-xs font-medium",
+                      index > 0 && "pt-2",
+                    )}
+                  >
+                    {reasons[index]}
+                  </p>
+                )}
+                <SeoPageLink quiet url={target.url} label={labels[index]} />
+                {notes.length ? (
+                  <span className="text-muted-foreground text-xs">
+                    {notes.join(" · ")}
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <dl className="max-w-prose space-y-2 text-sm">
+        <div>
+          <dt className="font-medium">{t("actions.effect")}</dt>
+          <dd lang="en" className="text-muted-foreground break-words">
+            {action.expectedEffect}
+          </dd>
+        </div>
+        {action.limit ? (
+          // The limit is part of the advice: the action is only right inside it.
+          <div>
+            <dt className="font-medium">{t("strategy.actions.limit")}</dt>
+            <dd lang="en" className="text-muted-foreground break-words">
+              {action.limit}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+      {action.draft ? (
+        <StrategyDraft text={action.draft} titleId={titleId} />
       ) : null}
       {review && model.data.availableActions.canEdit ? (
         // A quiet word under the card's controls: the card's own buttons are for the work.
         <Button
           size="sm"
           variant="link"
-          className="text-muted-foreground px-0"
-          loading={model.pending}
-          onClick={() => void model.setReviewDismissed(review, true)}
+          // Its own line: beside a button of the card it sat off the card's left edge.
+          className="text-muted-foreground flex px-0"
+          loading={dismissing}
+          disabled={model.pending && !dismissing}
+          onClick={() => {
+            setDismissing(true);
+            void Promise.resolve(
+              model.setReviewDismissed(review, true),
+            ).finally(() => setDismissing(false));
+          }}
         >
           {t("actions.dismiss")}
         </Button>

@@ -11,6 +11,7 @@ import { getCalendarSourceId } from "@/helpers/calendar-source";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import type {
   CalendarType,
+  ConnectedCalendarRef,
   calendarPersonSchema,
   workspaceCalendarEntrySchema,
 } from "@/schemas/workspace-calendar.schema";
@@ -122,6 +123,11 @@ export interface CalendarReaderResult {
   items: CalendarEntry[];
   hasMore: boolean;
   total: number;
+  /** Meetings only: the connected calendars this answer could not show. */
+  connectedCalendars?: {
+    loading: ConnectedCalendarRef[];
+    unreadable: ConnectedCalendarRef[];
+  };
 }
 
 export type CalendarReader = (

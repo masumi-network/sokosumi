@@ -5,7 +5,6 @@ import {
   beginRoomAttentionChange,
   beginRoomAttentionRefresh,
   clearRoomReadOverlays,
-  forgetRoomRead,
   reconcileRoomAttention,
   rememberRoomRead,
   settleRoomAttentionChange,
@@ -202,17 +201,6 @@ describe("room-read-overlay", () => {
     });
   });
 
-  it("forgets the overlay when the user marks the room unread again", () => {
-    rememberRoomRead(room({ unreadCount: 0 }));
-    forgetRoomRead("room-1");
-
-    const rows = applyRoomReadOverlays([
-      room({ unreadCount: 0, markedUnread: true }),
-    ]);
-
-    expect(rows[0]?.markedUnread).toBe(true);
-  });
-
   it("keeps leftover thread unread on remount, not the stale full count", () => {
     rememberRoomRead(
       room({
@@ -346,30 +334,6 @@ describe("room-read-overlay", () => {
       unreadCount: 0,
       unreadMentionCount: 0,
       markedUnread: false,
-    });
-  });
-
-  it("restores stale unread after a failed mark-read forgets the overlay", () => {
-    rememberRoomRead(
-      room({
-        unreadCount: 0,
-        unreadMentionCount: 0,
-        markedUnread: false,
-      }),
-    );
-    forgetRoomRead("room-1");
-
-    const remounted = applyRoomReadOverlays([
-      room({
-        unreadCount: 4,
-        unreadMentionCount: 1,
-        markedUnread: false,
-      }),
-    ]);
-
-    expect(remounted[0]).toMatchObject({
-      unreadCount: 4,
-      unreadMentionCount: 1,
     });
   });
 });

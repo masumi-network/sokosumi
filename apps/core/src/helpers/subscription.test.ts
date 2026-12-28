@@ -104,6 +104,7 @@ function createTransactionClient(params?: {
   const findManyBuckets = vi.fn().mockResolvedValue(
     buckets.map((bucket) => ({
       amount: bucket.amountCents,
+      consumedCents: bucket.lifetimeUsedCents,
       id: bucket.id,
     })),
   );
@@ -377,11 +378,12 @@ describe("getCurrentSubscriptionCredits", () => {
     expect(findManyBuckets).toHaveBeenCalledWith({
       select: {
         amount: true,
+        consumedCents: true,
         id: true,
       },
       where: bucketWhere,
     });
-    expect(groupByConsumptions).toHaveBeenCalledTimes(2);
+    expect(groupByConsumptions).toHaveBeenCalledTimes(1);
     expect(groupByConsumptions).toHaveBeenCalledWith(
       expect.objectContaining({
         by: ["bucketId"],
@@ -423,6 +425,7 @@ describe("getCurrentSubscriptionCredits", () => {
     expect(findManyBuckets).toHaveBeenCalledWith({
       select: {
         amount: true,
+        consumedCents: true,
         id: true,
       },
       where: currentPeriodBucketWhere(now, {
@@ -438,7 +441,7 @@ describe("getCurrentSubscriptionCredits", () => {
         },
       }),
     });
-    expect(groupByConsumptions).toHaveBeenCalledTimes(2);
+    expect(groupByConsumptions).toHaveBeenCalledTimes(1);
   });
 
   it("does not count leftover migrated period tombstones in the monthly bar", async () => {
@@ -575,6 +578,7 @@ describe("getCurrentSubscriptionCredits", () => {
     expect(findManyBuckets).toHaveBeenCalledWith({
       select: {
         amount: true,
+        consumedCents: true,
         id: true,
       },
       where: {

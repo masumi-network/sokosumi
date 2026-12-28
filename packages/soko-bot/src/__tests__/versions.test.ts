@@ -428,6 +428,25 @@ describe("versions", () => {
       [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS]
         .filter((version) => version.cmoRouting === true)
         .map((version) => version.id),
-    ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31", "cmo-v32", "cmo-v33"]);
+    ).toEqual([
+      "cmo-v29",
+      "cmo-v30",
+      "cmo-v31",
+      "cmo-v32",
+      "cmo-v33",
+      "cmo-v34",
+      "cmo-v35",
+      "cmo-v36",
+      "cmo-v37",
+      "cmo-v38",
+      "cmo-v39",
+      "cmo-v40",
+      "cmo-v41",
+      "cmo-v42",
+      "cmo-v43",
+      "cmo-v44",
+      "cmo-v45",
+      "cmo-v46",
+    ]);
   });
 });

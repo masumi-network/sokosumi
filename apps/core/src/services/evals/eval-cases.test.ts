@@ -10,12 +10,11 @@ import {
   SOKO_BOT_CAPABILITIES,
 } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
+import { EVAL_CASES, isJudgedEvalCase, selectEvalCases } from "./eval-cases";
 import {
-  EVAL_CASES,
-  isJudgedEvalCase,
-  OWNER_BENCH_CASE_IDS,
-  selectEvalCases,
-} from "./eval-cases";
+  CMO_EMAIL_SCENARIOS,
+  CMO_RECOVERY_EMAIL_SCENARIOS,
+} from "./eval-cmo-cases";
 
 /** The tools a case checks the bot calls, or does not call. */
 function toolsCaseChecks(): Set<string> {
@@ -56,14 +55,11 @@ const NOT_YET_COVERED = new Set([
   "update_project",
   "update_task",
   "bulk_update_contacts",
-  "delete_file",
-  "draft_email",
   "evaluate_with_jev",
   "export_contacts_to_table",
   "find_ad_targeting",
   "find_contact_duplicates",
   "find_integrations",
-  "generate_voiceover",
   "get_ad_campaign",
   "get_agent_input_schema",
   "get_company",
@@ -217,6 +213,10 @@ describe("CMO chat setup", () => {
     expect(prepared("cmo-change-reply-plain")).toBe("cmo-plan");
     expect(prepared("cmo-funnel-aida")).toBe("cmo-plan");
     expect(prepared("cmo-video-shapes-alsoon")).toBe("cmo-plan");
+    expect(prepared("cmo-talking-video-piece")).toBe("cmo-instagram-piece");
+    expect(prepared("cmo-talking-video-networks")).toBe("cmo-instagram-piece");
+    expect(prepared("cmo-tiktok-waits-for-owner")).toBe("cmo-instagram-piece");
+    expect(prepared("cmo-talking-video")).toBe("cmo-brand");
     expect(prepared("cmo-ads-yes")).toBe("cmo-plan-ads");
     expect(prepared("cmo-comment-replies")).toBe("cmo-comments");
     expect(prepared("cmo-brand-fit")).toBe("cmo-brand");
@@ -224,9 +224,31 @@ describe("CMO chat setup", () => {
     expect(prepared(CMO_TREND_POST_TRANSCRIPT_CASE_ID)).toBe("cmo-trends");
     expect(prepared(CMO_TREND_WATCHLIST_MANAGE_CASE_ID)).toBe("cmo-trends");
     expect(prepared(CMO_META_ADS_PLAN_CASE_ID)).toBe("cmo-plan-ads");
+    // META_ADS_OFFERED is off: Core would refuse what the case asks for.
+    expect(
+      EVAL_CASES.find((entry) => entry.id === CMO_META_ADS_PLAN_CASE_ID)
+        ?.requires,
+    ).toBe("meta-ads");
     expect(prepared(CMO_MARKETING_COUNCIL_CASE_ID)).toBe("cmo-plan");
     expect(prepared(CMO_AB_LINKEDIN_OPENINGS_CASE_ID)).toBe("cmo-ab-linkedin");
     expect(prepared(CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID)).toBe("cmo-plan");
+  });
+
+  it("asks the email cases by email in Cuso's room, on a running month", () => {
+    const emailCases = EVAL_CASES.filter((entry) => entry.area === "Email");
+    expect(emailCases.map((entry) => entry.id)).toEqual(
+      CMO_EMAIL_SCENARIOS.map((scenario) => scenario.id),
+    );
+    expect(emailCases).toHaveLength(3);
+    for (const entry of emailCases) {
+      expect(entry.suite).toBe("cmo");
+      if (entry.kind !== "scenario") throw new Error(entry.id);
+      expect(entry.prepare).toBe("cmo-weekly-review");
+      expect(entry.scenario.askedInRoomBy).toBeDefined();
+      expect(entry.scenario.viaEmail).toBe(true);
+      // Every version runs them, so cmo-v34 is compared with the ones before.
+      expect(entry.scenario.needsSkill).toBeUndefined();
+    }
   });
 
   it("covers Trend Radar, Marketing Council, A/B openings, and scoped move without altering the 18 public OwnerBench DEV journeys", () => {
@@ -281,7 +303,6 @@ describe("CMO chat setup", () => {
     const publicJourneys = EVAL_CASES.filter(
       (entry) => entry.kind === "journey" && entry.area === "Owner bench",
     );
-    expect(OWNER_BENCH_CASE_IDS).toHaveLength(18);
     expect(publicJourneys).toHaveLength(18);
     expect(
       publicJourneys.filter((entry) => entry.suite === "soko-bot"),
@@ -308,5 +329,41 @@ describe("judged cases", () => {
         (item) => !isJudgedEvalCase(item),
       ),
     ).toBe(true);
+  });
+});
+
+describe("F recovery eval facts", () => {
+  it.each([
+    [
+      "cmo-recovery-quiet",
+      "9 posts went out for Cal.com. Book a meeting in 10 seconds did best on LinkedIn, with 1,840 views and 96 reactions. 3 posts wait for your OK.",
+    ],
+    [
+      "cmo-recovery-quiet-nothing-needed",
+      "11 posts went out. Why round-robin beats a shared inbox did best on X, with 42 reactions.",
+    ],
+  ])("let the email %s asks for through Core's check", async (id, body) => {
+    const { checkOwnerEmail } = await import("@/lib/cuso-email/owner-email");
+    const trigger = CMO_RECOVERY_EMAIL_SCENARIOS.find(
+      (item) => item.id === id,
+    )?.trigger;
+    if (trigger?.kind !== "recovery_email") throw new Error(`No case ${id}`);
+    expect(
+      checkOwnerEmail(
+        { subject: "What went out for Cal.com", body },
+        trigger.facts,
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("lets the business's bare domain through as Core gives it, and nothing longer", async () => {
+    const { checkOwnerEmail } = await import("@/lib/cuso-email/owner-email");
+    // F's `business` is cmoBusinessNameFromUrl("https://www.cal.com/"): "cal.com".
+    const facts = { business: "cal.com", postsOut: 9 };
+    const email = (body: string) =>
+      checkOwnerEmail({ subject: "Two weeks at Cal.com", body }, facts).ok;
+    expect(email("9 posts went out for Cal.com.")).toBe(true);
+    expect(email("See Cal.com/pricing for them.")).toBe(false);
+    expect(email("9 posts went out for app.cal.com.")).toBe(false);
   });
 });

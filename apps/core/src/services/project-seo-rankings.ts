@@ -5,7 +5,8 @@ import type {
 import { enrichCompetitorKeywords } from "@/helpers/project-seo-competitor-keywords";
 import {
   type PublicSeoPayload,
-  publicSeoPayloadSchema,
+  type SeoReportRow,
+  seoRowReport,
 } from "@/helpers/project-seo-report";
 import { SEO_CTR_SOURCE } from "@/lib/seo/keyword-clicks";
 import { seoShareOfVoice } from "@/lib/seo/share-of-voice";
@@ -28,10 +29,12 @@ export const SEO_RANK_HISTORY_OBSERVATIONS = 200;
  * position reads reach the history through the rank point table.
  */
 export const SEO_RANK_HISTORY_KINDS = ["rankings", "audit_lite"];
+/** A result the workspace load also read carries the Report it parsed. */
 export type SeoRankSource = Pick<
   ProjectSeoObservation,
   "id" | "observedAt" | "payload"
->;
+> &
+  SeoReportRow;
 type PositionPoint = NonNullable<
   ProjectSeoWorkspace["keywords"][number]["positionHistory"]
 >[number];
@@ -73,8 +76,8 @@ function rankSources(workspace: ProjectSeoWorkspace, rows: SeoRankSource[]) {
   for (const row of rows) {
     if (!matchesSeoPeriod(row.observedAt, period)) continue;
     // The workspace load fails on an unreadable result; history only leaves it out.
-    const parsed = publicSeoPayloadSchema.safeParse(row.payload);
-    if (parsed.success) sources.push({ row, data: parsed.data });
+    const data = seoRowReport(row);
+    if (data) sources.push({ row, data });
   }
   sources.sort(
     (a, b) => a.row.observedAt.getTime() - b.row.observedAt.getTime(),

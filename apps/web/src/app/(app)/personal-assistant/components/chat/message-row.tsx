@@ -92,7 +92,7 @@ function UserRow({
 
 function KindChip({ children }: { children: React.ReactNode }) {
   return (
-    <span className="border-border text-muted-foreground bg-card-background inline-flex w-fit items-center rounded-md border px-2 py-0.5 text-xs font-medium uppercase tracking-wider">
+    <span className="text-muted-foreground bg-card-background inline-flex w-fit items-center rounded-md px-2 py-0.5 text-xs font-medium">
       {children}
     </span>
   );

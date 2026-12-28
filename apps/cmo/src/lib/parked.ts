@@ -1,5 +1,5 @@
 import type { CmoOverview } from "@sokosumi/core-client";
-import { channelLabel, connectedNetworks } from "./calendar";
+import { channelLabel, connectedNetworks, isSocialProvider } from "./calendar";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 
@@ -96,7 +96,9 @@ export function upcomingHorizonNote(overview: CmoOverview): string | null {
  * rather than being part of the static evergreen calendar.
  */
 export function isDailyReactiveEntry(entry: Entry): boolean {
-  if (entry.angle === "trend_adapted") return true;
+  if (entry.angle === "news_share" || entry.angle === "breaking_news") {
+    return true;
+  }
   if (!entry.why) return false;
   return /\b(today'?s news|breaking|reactive|daily news|trend reaction)\b/i.test(
     entry.why,
@@ -108,8 +110,11 @@ export function dismissedChannelSet(
   overview: CmoOverview,
 ): ReadonlySet<string> {
   const strategy = overview.approvedStrategy ?? overview.strategy;
+  // Older writes could store a non-social channel, which Cuso makes anyway.
   return new Set(
-    (strategy?.dismissedChannels ?? []).map((channel) => channel.toLowerCase()),
+    (strategy?.dismissedChannels ?? [])
+      .map((channel) => channel.toLowerCase())
+      .filter(isSocialProvider),
   );
 }
 

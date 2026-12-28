@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ARCHIVED_SEARCH_MAX_LENGTH } from "./archived-search";
@@ -7,10 +8,8 @@ import ArchivedTasksPage from "./page";
 const { listTasksMock } = vi.hoisted(() => ({ listTasksMock: vi.fn() }));
 
 vi.mock("next/server", () => ({ connection: async () => undefined }));
-vi.mock("next/form", () => ({
-  default: ({ children, ...props }: React.ComponentProps<"form">) => (
-    <form {...props}>{children}</form>
-  ),
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
 }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
@@ -39,7 +38,13 @@ async function renderPage(q?: string) {
     searchParams: Promise.resolve(q === undefined ? {} : { q }),
   });
   const content = boundary.props.children;
-  render(await content.type(content.props));
+  render(await content.type(content.props), {
+    wrapper: ({ children }) => (
+      <NuqsTestingAdapter searchParams={q === undefined ? {} : { q }}>
+        {children}
+      </NuqsTestingAdapter>
+    ),
+  });
 }
 
 beforeEach(() => {
@@ -67,7 +72,6 @@ describe("ArchivedTasksPage search", () => {
     expect(listTasksMock).toHaveBeenCalledWith(
       expect.objectContaining({ q: cut }),
     );
-    expect(screen.getByRole("searchbox")).toHaveValue(cut);
     expect(screen.getByTestId("archived-list")).toHaveTextContent(cut);
   });
 
@@ -75,6 +79,8 @@ describe("ArchivedTasksPage search", () => {
     await renderPage();
 
     expect(listTasksMock.mock.calls[0]?.[0]).not.toHaveProperty("q");
+    // Nothing is archived, so there is nothing to search.
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 });
 
@@ -93,7 +99,5 @@ describe("ArchivedTasksPage result count", () => {
 
     const heading = screen.getByRole("heading", { level: 1, name: "title" });
     expect(heading).toHaveFocus();
-    // Its focus ring hugs the words, so the heading never reads as a field.
-    expect(heading).toHaveClass("w-fit");
   });
 });

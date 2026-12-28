@@ -18,16 +18,18 @@ function SuiteScore({
   run,
   suite,
   toGo,
+  format,
 }: {
   run: EvalRunListItem;
   suite: "soko-bot" | "cmo";
   toGo: (count: number) => string;
+  format: Awaited<ReturnType<typeof getFormatter>>;
 }) {
   const score = run.scores[suite];
   if (!score) return <span className="text-muted-foreground">–</span>;
   return (
     <span className="tabular-nums">
-      {formatPassRate(score.passRate)}
+      {formatPassRate(score.passRate, format)}
       <span className="text-muted-foreground ml-1.5 text-xs">
         {score.passed}/{score.scored}
         {score.open > 0 ? ` · ${toGo(score.open)}` : ""}
@@ -103,6 +105,7 @@ export async function EvalRunsTable({ runs }: { runs: EvalRunListItem[] }) {
                   run={run}
                   suite="soko-bot"
                   toGo={(count) => t("openCases", { count })}
+                  format={format}
                 />
               </TableCell>
               <TableCell className="text-right whitespace-nowrap">
@@ -110,10 +113,11 @@ export async function EvalRunsTable({ runs }: { runs: EvalRunListItem[] }) {
                   run={run}
                   suite="cmo"
                   toGo={(count) => t("openCases", { count })}
+                  format={format}
                 />
               </TableCell>
               <TableCell className="text-right tabular-nums whitespace-nowrap">
-                {formatCost(run.costUsd)}
+                {formatCost(run.costUsd, format)}
               </TableCell>
             </TableRow>
           ))}

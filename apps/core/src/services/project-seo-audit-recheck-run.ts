@@ -1,11 +1,13 @@
 import * as Sentry from "@sentry/node";
 import type { Prisma } from "@sokosumi/database";
-
+import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { getEnv } from "@/config/env";
 import { jsonInput } from "@/helpers/prisma-json";
+import { reportObject } from "@/helpers/project-seo-public-report";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
-
+import { seoUrlSchema } from "@/schemas/seo-page.schema";
 import {
   type ActionRecheck,
   contradicts,
@@ -17,7 +19,12 @@ import {
   recheckSeoAuditActions,
 } from "./project-seo-audit-recheck";
 import { PAGE_RULE_KINDS } from "./project-seo-fix-results";
-import { normalizeSeoUrl } from "./project-seo-store";
+import {
+  recheckPageScope,
+  seoRecheckRecord,
+} from "./project-seo-recheck-record";
+import { normalizeSeoUrl, SEO_EVIDENCE_ORDER } from "./project-seo-store";
+import { saveSeoExperimentResults } from "./seo-experiment-outcomes";
 
 /** The earlier audits a recheck reads. Older open actions leave the compare. */
 const RECHECK_HISTORY = 50;
@@ -27,6 +34,12 @@ const COMPARED = new Set(["done", "partial", "open"]);
 const CUSO_DONE = ["done", "verified"];
 /** A first recheck can write a status for every action of 50 audits. */
 const RECHECK_TRANSACTION = { timeout: 30_000 } as const;
+
+const PUBLIC_PAGE_RULES = {
+  source: "seo_coworker",
+  ownerId: null,
+  kind: { in: [...PAGE_RULE_KINDS] },
+} satisfies Prisma.ProjectSeoObservationWhereInput;
 
 type Stored = { id: string; observedAt: Date; payload: Prisma.JsonValue };
 type Prior = (
@@ -158,23 +171,26 @@ async function cusoChanges(
   projectId: string,
   span: { gte: Date; lte: Date },
 ) {
-  const [verdicts, suggestions] = await Promise.all([
-    tx.projectSeoImpactVerdict.findMany({
-      where: { projectId, changeSource: "cuso_done", changedAt: span },
-      select: { pageUrl: true, changedAt: true },
-    }),
-    // A done suggestion the impact tick has not recorded yet.
-    tx.projectSeoSuggestion.findMany({
-      where: {
-        projectId,
-        kind: "page_change",
-        status: { in: CUSO_DONE },
-        pageUrl: { not: null },
-        doneAt: span,
-      },
-      select: { pageUrl: true, doneAt: true },
-    }),
-  ]);
+  const verdicts = await tx.projectSeoImpactVerdict.findMany({
+    // Also a change Cuso found live with no done time: it is a suggestion's.
+    where: {
+      projectId,
+      OR: [{ changeSource: "cuso_done" }, { suggestionId: { not: null } }],
+      changedAt: span,
+    },
+    select: { pageUrl: true, changedAt: true },
+  });
+  // A done suggestion the impact tick has not recorded yet.
+  const suggestions = await tx.projectSeoSuggestion.findMany({
+    where: {
+      projectId,
+      kind: "page_change",
+      status: { in: CUSO_DONE },
+      pageUrl: { not: null },
+      doneAt: span,
+    },
+    select: { pageUrl: true, doneAt: true },
+  });
   return [
     ...verdicts,
     ...suggestions.flatMap((item) =>
@@ -236,27 +252,99 @@ async function trackPages(
 
 type RecheckOwner = { projectId: string } | { auditId: string };
 
+type HistoryCursor = { id: string; observedAt: Date; createdAt: Date };
+
+/** Page checks can push the previous full audit out of the action window.
+ * Read only URL metadata beyond that window until a comparable report turns up.
+ * Keep the original creation cutoff and the same ordering as SEO_EVIDENCE_ORDER.
+ */
+async function olderComparison(
+  tx: Prisma.TransactionClient,
+  owner: RecheckOwner,
+  next: RecheckAudit,
+  createdAt: Date,
+  cursor: HistoryCursor,
+) {
+  const predicate =
+    "projectId" in owner
+      ? PrismaRaw.sql`"projectId" = ${owner.projectId}::uuid AND "auditId" IS NULL`
+      : PrismaRaw.sql`"auditId" = ${owner.auditId}::uuid AND "projectId" IS NULL`;
+  const kinds =
+    next.payload.kind === "audit_full" ? ["audit_full"] : [...PAGE_RULE_KINDS];
+  const inScope = recheckPageScope(next);
+  const urls = seoUrlSchema.array();
+  let tail = cursor;
+  for (;;) {
+    const rows = await tx.$queryRaw<(HistoryCursor & { pages: unknown })[]>`
+      SELECT id, "observedAt", "createdAt", payload -> 'pageUrls' AS pages
+      FROM ${sharedTable("project_seo_observation")}
+      WHERE ${predicate} AND "ownerId" IS NULL AND source = 'seo_coworker'
+        AND kind IN (${PrismaRaw.join(kinds)})
+        AND "createdAt" <= ${createdAt}
+        AND ("observedAt", "createdAt", id) < (${tail.observedAt}, ${tail.createdAt}, ${tail.id}::uuid)
+        AND payload ->> 'countryCode' = ${next.payload.countryCode}
+        AND payload ->> 'languageCode' = ${next.payload.languageCode}
+      ORDER BY "observedAt" DESC, "createdAt" DESC, id DESC
+      LIMIT ${RECHECK_HISTORY}
+    `;
+    for (const row of rows) {
+      const pages = urls.safeParse(row.pages);
+      if (!pages.success || !inScope(pages.data)) continue;
+      const match = await tx.projectSeoObservation.findFirst({
+        where: { ...owner, ...PUBLIC_PAGE_RULES, id: row.id },
+        select: { id: true, observedAt: true, payload: true },
+      });
+      const baseline = match && readAudit(match);
+      if (baseline) return seoRecheckRecord(next, [baseline]);
+    }
+    if (rows.length < RECHECK_HISTORY) return;
+    tail = rows.at(-1)!;
+  }
+}
+
 async function recheckPendingAudit(
   tx: Prisma.TransactionClient,
   owner: RecheckOwner,
-  row: Stored & { createdAt: Date },
+  row: Stored & { createdAt: Date; checkSummary: Prisma.JsonValue },
 ) {
   const next = readAudit(row);
   if (!next) return;
   const projectId = "projectId" in owner ? owner.projectId : null;
-  const earlier = (
-    await tx.projectSeoObservation.findMany({
-      where: {
-        ...owner,
-        kind: { in: [...PAGE_RULE_KINDS] },
-        observedAt: { lt: row.observedAt },
-        createdAt: { lte: row.createdAt },
+  const history = await tx.projectSeoObservation.findMany({
+    where: {
+      ...owner,
+      ...PUBLIC_PAGE_RULES,
+      observedAt: { lt: row.observedAt },
+      createdAt: { lte: row.createdAt },
+    },
+    orderBy: SEO_EVIDENCE_ORDER,
+    take: RECHECK_HISTORY,
+    select: { id: true, observedAt: true, createdAt: true, payload: true },
+  });
+  const earlier = history.flatMap((item) => readAudit(item) ?? []);
+  let recheck = seoRecheckRecord(next, earlier);
+  if (!recheck.baselineId && history.length === RECHECK_HISTORY)
+    recheck =
+      (await olderComparison(
+        tx,
+        owner,
+        next,
+        row.createdAt,
+        history.at(-1)!,
+      )) ?? recheck;
+  // A standalone import with no baseline has no summary. Preserve that contract
+  // on replays and recovery, while retaining every real comparison.
+  if (row.checkSummary || recheck.baselineId)
+    await tx.projectSeoObservation.update({
+      where: { id: row.id },
+      data: {
+        checkSummary: jsonInput({
+          ...reportObject(row.checkSummary),
+          recheck,
+        }),
       },
-      orderBy: { observedAt: "desc" },
-      take: RECHECK_HISTORY,
-      select: { id: true, observedAt: true, payload: true },
-    })
-  ).flatMap((item) => readAudit(item) ?? []);
+      select: { id: true },
+    });
   if (!earlier.length) return;
   const stored = await tx.projectSeoAuditActionStatus.findMany({
     where: { observationId: { in: earlier.map((audit) => audit.id) } },
@@ -288,6 +376,7 @@ async function recheckPendingAudit(
   );
   if (!changed.length) return;
   await writeStatuses(tx, next, changed, prior);
+  await saveSeoExperimentResults(tx, next, changed, earlier);
   const done = changed.filter((item) => item.status === "done");
   if (
     !done.length ||
@@ -310,7 +399,7 @@ export async function newerReadIssues(
   const rows = await tx.projectSeoObservation.findMany({
     where: {
       ...where,
-      kind: { in: [...PAGE_RULE_KINDS] },
+      ...PUBLIC_PAGE_RULES,
       observedAt: { gt: observedAt },
     },
     orderBy: [{ observedAt: "asc" }, { id: "asc" }],
@@ -336,9 +425,15 @@ export async function recheckSeoAudit(observationId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}::TEXT, 0))`;
     const pending = await tx.projectSeoObservation.findMany({
-      where: { ...owner, needsAuditRecheck: true },
+      where: { ...owner, ...PUBLIC_PAGE_RULES, needsAuditRecheck: true },
       orderBy: [{ observedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, observedAt: true, createdAt: true, payload: true },
+      select: {
+        id: true,
+        observedAt: true,
+        createdAt: true,
+        payload: true,
+        checkSummary: true,
+      },
     });
     if (!pending.length) return;
     for (const audit of pending) await recheckPendingAudit(tx, owner, audit);

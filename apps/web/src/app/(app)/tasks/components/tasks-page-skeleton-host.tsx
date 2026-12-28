@@ -73,7 +73,7 @@ function TasksToolbarShell({
   const sort = effectiveTasksSort(filters.sort, viewMode);
 
   return (
-    <div inert className="flex min-w-0 flex-1">
+    <div inert>
       <TasksViewToolbarActions
         filters={{
           activeOrganizationId: null,

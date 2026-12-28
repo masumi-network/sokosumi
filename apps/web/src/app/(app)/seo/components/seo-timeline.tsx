@@ -18,8 +18,8 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import {
-  SeoDate,
   SeoFoldSummary,
   SeoMetaLine,
   SeoState,

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   MAX_CONTENT_RELOADS,
   prefetchRouteContent,
+  prefetchRouteShell,
 } from "./prefetch-route-content";
 
 /** Records each load and drops all of them, as `router.refresh()` does. */
@@ -60,5 +61,28 @@ describe("prefetchRouteContent", () => {
     refresh();
 
     expect(prefetch).toHaveBeenCalledOnce();
+  });
+});
+
+describe("prefetchRouteShell", () => {
+  it("asks for the shell, reloads at most a few times, and stops once hidden", () => {
+    const { router, prefetch, refresh } = fakeRouter();
+    let shown = true;
+
+    prefetchRouteShell(router, "/tasks/archived", { keepLoaded: () => shown });
+    expect(prefetch).toHaveBeenLastCalledWith(
+      "/tasks/archived",
+      expect.objectContaining({ kind: "auto" }),
+    );
+    for (let poll = 0; poll < MAX_CONTENT_RELOADS + 2; poll++) refresh();
+    expect(prefetch).toHaveBeenCalledTimes(1 + MAX_CONTENT_RELOADS);
+
+    const hidden = fakeRouter();
+    prefetchRouteShell(hidden.router, "/tasks/archived", {
+      keepLoaded: () => shown,
+    });
+    shown = false;
+    hidden.refresh();
+    expect(hidden.prefetch).toHaveBeenCalledTimes(1);
   });
 });

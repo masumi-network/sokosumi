@@ -76,6 +76,28 @@ describe("cmoUpgradeFor", () => {
     );
     expect(await cmoUpgradeFor(input)).toBeNull();
   });
+
+  it("shows a note from the team before a version move, until closed", async () => {
+    const notice = { title: "We updated your plan", lines: ["One line."] };
+    m.prisma.sokoBotAdminAction.findFirst.mockImplementation(
+      async ({ where }: { where: { action: string } }) =>
+        where.action === "NOTIFY_OWNER"
+          ? { id: "action-1", after: { status: "IDLE", notice } }
+          : move("cmo-v13", "cmo-v15"),
+    );
+    expect(await cmoUpgradeFor(input)).toEqual({
+      versionId: "note:action-1",
+      ...notice,
+    });
+
+    m.prisma.cmoUpgradeSeen.findUnique.mockImplementation(
+      async ({ where }: { where: Record<string, { versionId: string }> }) =>
+        where.userId_sokoBotId_versionId?.versionId === "note:action-1"
+          ? { seenAt: new Date() }
+          : null,
+    );
+    expect((await cmoUpgradeFor(input))?.versionId).toBe("cmo-v15");
+  });
 });
 
 describe("markCmoUpgradeSeen", () => {

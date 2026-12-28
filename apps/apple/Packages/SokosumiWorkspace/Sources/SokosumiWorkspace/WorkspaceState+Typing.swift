@@ -24,7 +24,7 @@ public extension WorkspaceState {
 
 extension WorkspaceState {
   /// The transcript's room changed (nil: none). Leaving is one of the four stops, sent before
-  /// the transport lets the previous room's channel go. The live read marks follow too (row 31b1).
+  /// the transport lets the previous room's channel go. The live read marks follow too.
   func watchRoom(_ roomId: String?) {
     if roomId != typing.roomId {
       closeTyping()

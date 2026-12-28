@@ -44,7 +44,10 @@ const SOURCE = FILES.filter(
 const STYLESHEET = "app/globals.css";
 
 /** Drawings of the networks' own UIs; exempt from the visual-system guards. */
-const ALLOWLIST = ["components/phone-feeds.css"];
+const ALLOWLIST = [
+  "components/phone-feeds.css",
+  "components/app/native-post-preview.css",
+];
 
 /** Every stylesheet and non-test source file except the allowlist. */
 const STYLED = FILES.filter(
@@ -299,6 +302,7 @@ const TOKENS: Record<string, string> = {
   "--shadow-button": "var(--offset) var(--offset) 0 var(--iris)",
   "--radius": "6px",
   "--radius-mark": "4px",
+  "--scrim-blur": "8px",
   "--tracking-heading": "-0.03em",
 };
 
@@ -348,7 +352,7 @@ const CASTS_SHADOW = [
   /(?:^|[\s>])(?:button|a|input|textarea|select)(?![\w-])/,
   /\.button(?:-small|-secondary)?(?![\w-])/,
   // Classes that are only ever set on a <button>.
-  /^\.(?:ob-who-button|ob-side-close)(?![\w-])/,
+  /^\.(?:ob-who-button|ob-side-close|chat-bubble)(?![\w-])/,
   // The chat's composer: the frame around its textarea.
   /^\.composer$/,
   /^\.ob-who-menu$/,
@@ -540,9 +544,20 @@ describe("buttons act, pickers pick", () => {
 
   it("draws the pick where it shows: the card fill on a tinted row, an answer pressed in", () => {
     // The sidebar and the phone's top bar are already the tint (--surface).
-    for (const selector of [".nav a.active", ".brand-button[data-active]"]) {
-      expect(rule(selector), selector).toMatch(/background:\s*var\(--card\)/);
+    expect(rule(".nav a.active")).toMatch(/background:\s*var\(--card\)/);
+    // Tools opens a group. The chosen page is marked inside the flyout.
+    expect(rule(".tools-button")).toMatch(/color:\s*var\(--foreground\)/);
+    for (const selector of [
+      ".tools-button[data-active]",
+      '.tools-button[aria-expanded="true"]',
+    ]) {
+      expect(rule(selector), selector).not.toMatch(
+        /border-color:|font-weight:\s*[6-9]00/,
+      );
     }
+    expect(rule('.tools-menu a[aria-current="page"]::after')).toMatch(
+      /background:\s*var\(--foreground\)/,
+    );
     // An answer already given stays pressed in, on a white or a grey row.
     const answered = rule('.button[aria-pressed="true"]:not(.button-ghost)');
     expect(answered).toMatch(
@@ -623,17 +638,58 @@ describe("buttons act, pickers pick", () => {
       ),
     ).toEqual([]);
     expect(
-      offLookPicks('.brand-menu a[aria-current="page"] { font-weight: 600; }'),
+      offLookPicks('.tools-menu a[aria-current="page"] { font-weight: 600; }'),
     ).toEqual([]);
   });
 });
 
+/**
+ * Modal backdrop blur (`backdrop-filter: blur(var(--scrim-blur))`) is an
+ * approved design-system pattern on modal scrims and native `::backdrop`
+ * pseudo-elements only; blur anywhere else (cards, panels, filters, inline
+ * styles) remains forbidden.
+ */
+const MODAL_BACKDROP_SELECTOR = /^(?:\.sheet-scrim|dialog[\w.-]*::backdrop)$/;
+const MODAL_BACKDROP_BLUR =
+  /^(?:-webkit-)?backdrop-filter:\s*blur\(var\(--scrim-blur\)\)$/;
+
+function unapprovedBlurInCss(css: string): string[] {
+  const hits: string[] = [];
+  for (const { selector, body } of rulesOf(css)) {
+    const declarations = body
+      .split(";")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    for (const declaration of declarations) {
+      if (!BLUR.test(declaration)) continue;
+      if (
+        MODAL_BACKDROP_SELECTOR.test(selector) &&
+        MODAL_BACKDROP_BLUR.test(declaration)
+      ) {
+        continue;
+      }
+      hits.push(`${selector} { ${declaration}; }`);
+    }
+  }
+  return hits;
+}
+
 describe("visual system", () => {
-  it("allows only the hard shadow tokens and no blur", () => {
+  it("allows only the hard shadow tokens and modal backdrop blur", () => {
     expect(
       findLines(STYLED, /box-?[sS]hadow/).filter((hit) => badShadow(hit)),
     ).toEqual([]);
-    expect(findLines(STYLED, BLUR)).toEqual([]);
+    expect(
+      findLines(
+        STYLED.filter((file) => !file.rel.endsWith(".css")),
+        BLUR,
+      ),
+    ).toEqual([]);
+    expect(
+      STYLED.filter((file) => file.rel.endsWith(".css")).flatMap((file) =>
+        unapprovedBlurInCss(file.text).map((hit) => `${file.rel}: ${hit}`),
+      ),
+    ).toEqual([]);
   });
 
   it("takes every radius from the tokens", () => {
@@ -648,6 +704,18 @@ describe("visual system", () => {
         STYLED.filter((file) => file.rel.endsWith(".css")),
         FONT_SIZE_DECLARATION,
       ).filter((hit) => badFontSize(hit)),
+    ).toEqual([]);
+  });
+
+  // EasyList and Fanboy's lists hide these class names on every site, so an
+  // ad blocker blanks whatever carries them. Checked against the lists on
+  // 2026-12-19; add a name here when a blocker hides one.
+  it("uses no class name that ad blockers hide", () => {
+    expect(
+      findLines(
+        STYLED,
+        /(?<![\w/-])(?:ads-panel|share-head|cookie-copy)(?![\w-])/,
+      ),
     ).toEqual([]);
   });
 
@@ -680,10 +748,28 @@ describe("visual system", () => {
       expect(badShadow("  box-shadow: none;")).toBe(false);
     });
 
-    it("flags blur and passes a plain filter", () => {
+    it("flags blur on surfaces and passes modal backdrop blur and plain filters", () => {
       expect(BLUR.test("  backdrop-filter: blur(12px);")).toBe(true);
       expect(BLUR.test("  filter: blur(2px);")).toBe(true);
       expect(BLUR.test("  filter: grayscale(1);")).toBe(false);
+      expect(
+        unapprovedBlurInCss(
+          ".sheet-scrim { backdrop-filter: blur(var(--scrim-blur)); -webkit-backdrop-filter: blur(var(--scrim-blur)); }",
+        ),
+      ).toEqual([]);
+      expect(
+        unapprovedBlurInCss(
+          "dialog.trend-sheet::backdrop { backdrop-filter: blur(var(--scrim-blur)); }",
+        ),
+      ).toEqual([]);
+      expect(
+        unapprovedBlurInCss(
+          ".card { backdrop-filter: blur(var(--scrim-blur)); }",
+        ),
+      ).toEqual([".card { backdrop-filter: blur(var(--scrim-blur)); }"]);
+      expect(
+        unapprovedBlurInCss(".sheet-scrim { backdrop-filter: blur(20px); }"),
+      ).toEqual([".sheet-scrim { backdrop-filter: blur(20px); }"]);
     });
 
     it("flags a size off the type scale and passes the scale's own", () => {
@@ -757,12 +843,14 @@ describe("Cuso on every page", () => {
     expect(css).toMatch(/--cuso-rim:\s*light-dark\(/);
   });
 
-  it("centers his landing-style figure inside the sidebar stage without a container query", () => {
+  it("centers his landing-style figure inside the compact sidebar stage without a container query", () => {
+    expect(rule(".cuso-status")).toContain("max-height: 216px");
     expect(rule(".cuso-figure")).toMatch(
       /\n\s*left: 50%;[\s\S]*translate: -50% 0;/,
     );
     expect(rule(".cuso-status")).not.toMatch(/container/);
     expect(css).not.toMatch(/@container stage/);
+    expect(css).not.toContain("cuso-walk-in");
   });
 
   it("draws the person's avatar flat: a menu button with hover and focus, no shadow", () => {
@@ -804,6 +892,18 @@ describe("Cuso on every page", () => {
     expect(css).not.toMatch(
       /:has\([^)]*\)[^{]*\.cuso-figure \{[^}]*opacity: 0/,
     );
+  });
+
+  it("flashes what needs the owner at any window size", () => {
+    // Nested in a size query, the flash only played on short windows.
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const open: string[] = [];
+    const before = plain.slice(0, plain.indexOf(".needs[data-flash]"));
+    for (const match of before.matchAll(/([^{};]*)\{|\}/g)) {
+      if (match[0] === "}") open.pop();
+      else open.push(match[1].trim());
+    }
+    expect(open).toEqual(["@media (prefers-reduced-motion: no-preference)"]);
   });
 });
 
@@ -928,19 +1028,17 @@ describe("Banner contrast", () => {
     expect(stripOverrides).toContain(".button-ghost:hover");
   });
 
-  it("keeps --press opaque and gives .needs buttons a dark focus ring in both themes", () => {
+  it("keeps --press opaque and gives .needs buttons a contrasting focus ring in both themes", () => {
     const pressToken = /^\s*--press:\s*([^;]+);/m.exec(css)?.[1]?.trim() ?? "";
     expect(pressToken).not.toBe("");
-    // Semi-transparent press fills let yellow (.needs) and strip (.banner) surfaces bleed through.
+    // Semi-transparent press fills let coloured surfaces like the warning disc and strip (.banner) bleed through.
     expect(pressToken).not.toMatch(/\/|rgba|hsla/);
 
     const needsFocus = rulesOf(css)
       .filter((r) => r.selector === ".needs :is(.button, a):focus-visible")
       .map((r) => r.body)
       .join("\n");
-    expect(needsFocus).toMatch(
-      /outline:\s*2px solid var\(--primary-foreground\)/,
-    );
+    expect(needsFocus).toMatch(/outline:\s*2px solid var\(--foreground\)/);
 
     const buttonHover = rulesOf(css).some(
       (r) => r.selector === ".button:hover:not(:disabled)",

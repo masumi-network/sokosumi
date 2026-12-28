@@ -1224,6 +1224,8 @@ describe("NotificationProvider paging", () => {
   describe("in the Unread view", () => {
     const UNREAD_NEWER = { ...NEWEST, isRead: false, readAt: null };
     const UNREAD_OLDER = { ...OLDEST_LOADED, isRead: false, readAt: null };
+    // Core never returns a read row for an Unread page.
+    const UNREAD_OLDEST = { ...OLDER, isRead: false, readAt: null };
 
     // The view is remembered across mounts; start and leave every case on All.
     beforeEach(() => {
@@ -1256,7 +1258,7 @@ describe("NotificationProvider paging", () => {
         }),
       );
       getNotificationsMock.mockResolvedValue({
-        data: [OLDER],
+        data: [UNREAD_OLDEST],
         meta: { pagination: { nextCursor: null } },
       });
     }
@@ -1505,6 +1507,91 @@ describe("NotificationProvider paging", () => {
         UNREAD_B.id,
       ]);
       expect(currentNotifications.unreadCount).toBe(3);
+    });
+
+    it("sends nothing when the list started over while the reads settled", async () => {
+      await renderUnreadLoaded();
+      const write = Promise.withResolvers<unknown>();
+      patchNotificationReadMock.mockImplementation(() => write.promise);
+      let read: Promise<void> = Promise.resolve();
+      await act(async () => {
+        read = currentNotifications.markRead(UNREAD_OLDER.id);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        currentNotifications.loadOlder();
+        await Promise.resolve();
+      });
+      expect(currentNotifications.olderStatus).toBe("loading");
+
+      // The view switch starts the list over. A row that arrives afterwards
+      // leaves a cursor the stale call could still use.
+      const arrived = {
+        ...UNREAD_NEWER,
+        id: "notification-arrived",
+        createdAt: new Date("2026-06-18T10:00:00.000Z"),
+      };
+      await act(async () => {
+        currentNotifications.setView("all");
+        currentNotifications.setView("unread");
+        await Promise.resolve();
+      });
+      await act(async () => {
+        useNotificationRealtimeMock.mock.lastCall?.[0].onNotification({
+          ...arrived,
+          inApp: true,
+          osBanner: false,
+          created: true,
+        });
+      });
+      await act(async () => {
+        write.resolve({
+          data: { ...UNREAD_OLDER, isRead: true, readAt: new Date() },
+        });
+        await read;
+      });
+      await flush();
+
+      expect(sentCursors().filter((cursor) => cursor !== undefined)).toEqual(
+        [],
+      );
+      expect(currentNotifications.olderStatus).toBe("idle");
+    });
+
+    it("sends nothing when the reads that settled left nothing to page", async () => {
+      await renderUnreadLoaded();
+      const write = Promise.withResolvers<unknown>();
+      patchNotificationReadMock.mockImplementation(() => write.promise);
+      patchNotificationsReadAllMock.mockResolvedValue({ data: { count: 2 } });
+      let read: Promise<void> = Promise.resolve();
+      await act(async () => {
+        read = currentNotifications.markRead(UNREAD_OLDER.id);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        currentNotifications.loadOlder();
+        await Promise.resolve();
+      });
+      expect(currentNotifications.olderStatus).toBe("loading");
+      // Its write queues behind the pending read; the count drops at once.
+      let readAll: Promise<void> = Promise.resolve();
+      await act(async () => {
+        readAll = currentNotifications.markAllRead();
+        await Promise.resolve();
+      });
+      const callsBefore = getNotificationsMock.mock.calls.length;
+      expect(currentNotifications.unreadCount).toBe(0);
+
+      await act(async () => {
+        write.resolve({
+          data: { ...UNREAD_OLDER, isRead: true, readAt: new Date() },
+        });
+        await Promise.all([read, readAll]);
+      });
+      await flush();
+
+      expect(getNotificationsMock).toHaveBeenCalledTimes(callsBefore);
+      expect(currentNotifications.olderStatus).toBe("idle");
     });
 
     /** Paging from the oldest loaded row returned only rows the list holds,

@@ -15,6 +15,7 @@ import {
   uploadOrganizationLogoBytes,
   uploadProfileImage,
   uploadProjectLogoBytes,
+  uploadUserChatRoomFile,
 } from "./blob";
 
 function expectBlobStorageUnset(kind: string): void {
@@ -326,6 +327,52 @@ describe("uploadCoworkerImage", () => {
         filename: "logo.png",
       }),
     ).resolves.toBeNull();
+    expect(putMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("uploadUserChatRoomFile", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("stores the bytes as the member's chat attachment in that room", async () => {
+    getEnvMock.mockReturnValue({ BLOB_READ_WRITE_TOKEN: "token" });
+    putMock.mockResolvedValue({
+      url: "https://store.public.blob.vercel-storage.com/users/user-1/chats/room-1/brief-x.pdf",
+    });
+
+    const url = await uploadUserChatRoomFile("user-1", "room-1", {
+      filename: "brief.pdf",
+      contentType: "application/pdf",
+      bytes: Buffer.from("%PDF"),
+    });
+
+    expect(url).toBe(
+      "https://store.public.blob.vercel-storage.com/users/user-1/chats/room-1/brief-x.pdf",
+    );
+    expect(putMock).toHaveBeenCalledWith(
+      "users/user-1/chats/room-1/brief.pdf",
+      Buffer.from("%PDF"),
+      expect.objectContaining({
+        access: "public",
+        contentType: "application/pdf",
+        token: "token",
+        addRandomSuffix: true,
+      }),
+    );
+  });
+
+  it("throws when blob storage is not configured", async () => {
+    getEnvMock.mockReturnValue({});
+
+    await expect(
+      uploadUserChatRoomFile("user-1", "room-1", {
+        filename: "brief.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("%PDF"),
+      }),
+    ).rejects.toThrow("Blob storage is not configured");
     expect(putMock).not.toHaveBeenCalled();
   });
 });

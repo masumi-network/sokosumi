@@ -20,7 +20,6 @@ import type { RoomShellRosterPage } from "@/app/chat/load-room-shell-roster";
 import { notifyOrganizationChatRoomsChanged } from "@/components/chat/organization-chat-events";
 import {
   clearRoomReadOverlays,
-  forgetRoomRead,
   rememberRoomRead,
 } from "@/components/chat/room-read-overlay";
 import { TestQueryProvider } from "@/test/query-provider";
@@ -51,17 +50,19 @@ vi.mock("@/app/chat/components/unread-threads-panel", () => ({
   UnreadThreadsPanel: () => null,
 }));
 
+const { rolledBackRoomRead } = vi.hoisted(() => ({
+  rolledBackRoomRead: vi.fn(),
+}));
+
 vi.mock("@/components/chat/room-read-overlay", async (importOriginal) => {
   const actual =
     await importOriginal<
       typeof import("@/components/chat/room-read-overlay")
     >();
   const rememberRoomRead = vi.fn();
-  const forgetRoomRead = vi.fn();
   return {
     ...actual,
     rememberRoomRead,
-    forgetRoomRead,
     beginRoomAttentionChange: (room: ChatRoom, previousRoom?: ChatRoom) => {
       rememberRoomRead(room);
       return actual.beginRoomAttentionChange(room, previousRoom);
@@ -74,7 +75,7 @@ vi.mock("@/components/chat/room-read-overlay", async (importOriginal) => {
       const accepted = actual.settleRoomAttentionChange(roomId, token, room);
       if (accepted) {
         if (room) rememberRoomRead(room);
-        else forgetRoomRead(roomId);
+        else rolledBackRoomRead(roomId);
       }
       return accepted;
     },
@@ -266,7 +267,7 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       }),
     );
     vi.mocked(rememberRoomRead).mockClear();
-    vi.mocked(forgetRoomRead).mockClear();
+    rolledBackRoomRead.mockClear();
   });
 
   it("does not advance Room last-read while history is still pending", () => {
@@ -403,7 +404,7 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
     );
 
     await waitFor(() => {
-      expect(forgetRoomRead).toHaveBeenCalledWith("room-channel");
+      expect(rolledBackRoomRead).toHaveBeenCalledWith("room-channel");
     });
     expect(rememberRoomRead).toHaveBeenCalled();
   });
@@ -422,7 +423,7 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
     );
 
     await waitFor(() => {
-      expect(forgetRoomRead).toHaveBeenCalledWith("room-channel");
+      expect(rolledBackRoomRead).toHaveBeenCalledWith("room-channel");
     });
   });
 
@@ -466,7 +467,7 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       });
     });
 
-    expect(forgetRoomRead).toHaveBeenCalledWith("room-channel");
+    expect(rolledBackRoomRead).toHaveBeenCalledWith("room-channel");
     expect(dispatchSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "organization-chat-room-read",

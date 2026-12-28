@@ -54,7 +54,7 @@ vi.mock("@/services/soko-bot-version.service", () => ({
 /** Which cases pass, per repeat; a case not listed stays running. */
 const outcomes = new Map<string, "PASSED" | "FAILED">();
 const busy = new Set<number>();
-const infrastructureOutcomes = new Map<string, CaseOutcome>();
+const caseOutcomes = new Map<string, CaseOutcome>();
 
 vi.mock("./eval-case-runner", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./eval-case-runner")>();
@@ -73,10 +73,8 @@ vi.mock("./eval-case-runner", async (importOriginal) => {
     ),
     pollEvalCase: vi.fn(
       async (evalCase: { id: string }, evalLane: { lane: number }) => {
-        const infrastructure = infrastructureOutcomes.get(
-          `${evalCase.id}:${evalLane.lane}`,
-        );
-        if (infrastructure) return { kind: "done", outcome: infrastructure };
+        const outcome = caseOutcomes.get(`${evalCase.id}:${evalLane.lane}`);
+        if (outcome) return { kind: "done", outcome };
         const status = outcomes.get(`${evalCase.id}:${evalLane.lane}`);
         if (!status) return { kind: "waiting" };
         return {
@@ -127,7 +125,7 @@ async function resultStates(runId: string) {
 describe.skipIf(!enabled)("eval runs", () => {
   beforeEach(async () => {
     outcomes.clear();
-    infrastructureOutcomes.clear();
+    caseOutcomes.clear();
     busy.clear();
     await prisma.evalRun.deleteMany({});
   });
@@ -334,7 +332,7 @@ describe.skipIf(!enabled)("eval runs", () => {
     await tickEvalRuns();
     const { startEvalCase } = await import("./eval-case-runner");
     const startedCount = vi.mocked(startEvalCase).mock.calls.length;
-    infrastructureOutcomes.set("ambiguous-request:1", {
+    caseOutcomes.set("ambiguous-request:1", {
       ...infrastructureCaseOutcome(
         "turn-budget",
         {
@@ -407,7 +405,7 @@ describe.skipIf(!enabled)("eval runs", () => {
         repeats: 1,
       });
       await tickEvalRuns();
-      infrastructureOutcomes.set("ambiguous-request:1", {
+      caseOutcomes.set("ambiguous-request:1", {
         ...infrastructureCaseOutcome(
           "turn-transient",
           { status: "FAILED", errorKind, errorDetail },
@@ -423,6 +421,27 @@ describe.skipIf(!enabled)("eval runs", () => {
       ]);
     },
   );
+
+  it("reports the cost of a writer that runs without a bot turn", async () => {
+    const caseId = "cmo-month-calendar-nmkr-io-steady";
+    const run = await createEvalRun({
+      trigger: "MANUAL",
+      caseIds: [caseId],
+      repeats: 1,
+    });
+    await tickEvalRuns();
+    caseOutcomes.set(`${caseId}:1`, {
+      status: "PASSED",
+      checks: [],
+      output: {},
+      turnIds: [],
+      directCostUsd: 0.491027,
+    });
+    await tickEvalRuns();
+    const report = await getEvalRunReport(run.id);
+    expect(report.cases[0]?.costUsd).toBe(0.491027);
+    expect(report.summary.costUsd).toBe(0.491027);
+  });
 
   it("queues a second run until the first is done", async () => {
     const first = await createEvalRun({

@@ -22,19 +22,21 @@ import { Label } from "@/components/ui/label";
 import { createProject } from "@/lib/actions/project/action";
 import { cn } from "@/lib/utils";
 
-import type { ProjectCreationSource } from "./project-form";
-
 const SETUP_STEPS = 3;
+
+export type ProjectCreationSource =
+  | "projects_page"
+  | "task_form"
+  | "project_switcher";
 
 interface CreateProjectWizardProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialName?: string;
+  suggestedWebsite?: string;
+  suggestedName?: string;
   creationSource?: ProjectCreationSource;
   onSuccess?: (projectId: string, name: string, project?: Project) => void;
-  /** The brand step's "Open project" button; without it the button only closes. */
-  onOpenProject?: (projectId: string) => void;
-  onSubmittingChange?: (isSubmitting: boolean) => void;
   onCloseAutoFocus?: (event: Event) => void;
 }
 
@@ -42,16 +44,20 @@ export function CreateProjectWizard({
   open,
   onOpenChange,
   initialName = "",
+  suggestedWebsite,
+  suggestedName,
   creationSource,
   onSuccess,
-  onOpenProject,
-  onSubmittingChange,
   onCloseAutoFocus,
 }: CreateProjectWizardProps) {
   const t = useTranslations("App.Projects");
   const [step, setStep] = useState(0);
-  const [name, setName] = useState(initialName);
-  const [website, setWebsite] = useState("");
+  const [editedName, setName] = useState<string>();
+  const name =
+    editedName ??
+    (initialName || suggestedName?.slice(0, PROJECT_NAME_MAX_LENGTH) || "");
+  const [editedWebsite, setWebsite] = useState<string>();
+  const website = editedWebsite ?? suggestedWebsite ?? "";
   const [briefing, setBriefing] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null);
@@ -62,11 +68,6 @@ export function CreateProjectWizard({
   const isWebsiteValid = isEmptyOrValidWebsiteUrl(website);
   const canContinueFromName = trimmedName.length > 0 && isWebsiteValid;
   const isBrandStep = createdProjectId !== null && Boolean(normalizedWebsite);
-
-  function updateSubmitting(nextIsSubmitting: boolean) {
-    setIsSubmitting(nextIsSubmitting);
-    onSubmittingChange?.(nextIsSubmitting);
-  }
 
   function storeCreatedProject(project: Project | null) {
     createdProjectRef.current = project;
@@ -110,17 +111,12 @@ export function CreateProjectWizard({
     onOpenChange(nextOpen);
   }
 
-  function handleOpenProject() {
-    completeCreatedProject();
-    if (createdProjectId) onOpenProject?.(createdProjectId);
-  }
-
   async function handleCreate() {
     if (!canContinueFromName || isSubmitting) {
       return;
     }
 
-    updateSubmitting(true);
+    setIsSubmitting(true);
     try {
       const result = await createProject({
         name: trimmedName,
@@ -152,7 +148,7 @@ export function CreateProjectWizard({
       console.error("Failed to create project", error);
       toast.error(t("Detail.errors.create"));
     } finally {
-      updateSubmitting(false);
+      setIsSubmitting(false);
     }
   }
 
@@ -161,7 +157,7 @@ export function CreateProjectWizard({
       <DialogContent
         data-testid="create-project-wizard"
         onCloseAutoFocus={onCloseAutoFocus}
-        className="bg-background top-0 left-0 grid h-dvh w-screen max-w-none! translate-x-0 translate-y-0 grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[50%] sm:left-[50%] sm:h-[720px] sm:max-h-[92dvh] sm:w-[calc(100vw-4rem)] sm:max-w-2xl! sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border [&>button]:top-5 [&>button]:right-5 sm:[&>button]:top-6 sm:[&>button]:right-6"
+        className="bg-background top-0 left-0 grid h-dvh max-h-none w-full max-w-none! translate-x-0 translate-y-0 grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[50%] sm:left-[50%] sm:h-[720px] sm:max-h-[92dvh] sm:w-[calc(100vw-4rem)] sm:max-w-2xl! sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border [&>button]:top-5 [&>button]:right-5 sm:[&>button]:top-6 sm:[&>button]:right-6"
       >
         <DialogTitle className="sr-only">{t("Wizard.title")}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -332,7 +328,7 @@ export function CreateProjectWizard({
                 variant="primary"
                 size="lg"
                 className="h-11 px-6"
-                onClick={handleOpenProject}
+                onClick={completeCreatedProject}
               >
                 {t("Wizard.nav.openProject")}
               </Button>
@@ -361,7 +357,14 @@ export function CreateProjectWizard({
                   size="lg"
                   className="h-11 px-6"
                   disabled={step === 0 && !canContinueFromName}
-                  onClick={() => setStep((current) => current + 1)}
+                  onClick={() => {
+                    // Freeze what the user saw. A late suggestion must never reach the review step.
+                    if (step === 0) {
+                      setWebsite(website);
+                      setName(name);
+                    }
+                    setStep((current) => current + 1);
+                  }}
                 >
                   {t("Wizard.nav.next")}
                   <ArrowRight className="size-4" />

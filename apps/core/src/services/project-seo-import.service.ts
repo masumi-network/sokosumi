@@ -6,7 +6,6 @@ import {
   seoReportFileFormat,
 } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
-
 import {
   badRequest,
   conflict,
@@ -22,19 +21,14 @@ import {
   reportObject,
   SEO_REPORT_IMPORT_REJECTED,
   skippedPages,
-  withoutApprovedSearchConsole,
 } from "@/helpers/project-seo-public-report";
-import {
-  assertSeoArtifactMatchesRequest,
-  parsePublicSeoArtifact,
-} from "@/helpers/project-seo-report";
-import { readAuditPlan } from "@/helpers/seo-audit-plan";
+import { assertSeoArtifactMatchesRequest } from "@/helpers/project-seo-report";
 import { assertCrawlNextMatchesRequest } from "@/helpers/seo-crawl-next-report";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { SeoActor } from "@/schemas/project-seo.schema";
-import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
+import { SEO_MAX_PAGES } from "@/schemas/seo-page.schema";
 import { SEO_TASK_ENDED_WITHOUT_RESULT } from "./project-seo-analysis-concurrency";
 import { contradicts, readIssues } from "./project-seo-audit-recheck";
 import {
@@ -63,7 +57,12 @@ import {
   seoOwnerWhere,
   sha256,
 } from "./project-seo-store";
-import { readTaskSearchPlan, saveTaskSearchPlan } from "./seo-task-search-plan";
+import {
+  approvedAuditPageUrls,
+  readSiteSearchConsole,
+  saveSiteSearchConsole,
+} from "./seo-site-search-console";
+import { readSeoTaskReport, saveTaskSearchPlan } from "./seo-task-search-plan";
 
 const omitRecheckState = { needsAuditRecheck: true } as const;
 
@@ -152,30 +151,26 @@ async function readSeoArtifact(
   if (!response.ok || !response.body)
     throw unprocessableEntity("The SEO report file is not available yet");
   const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > maxBytes)
-    throw badRequest("The SEO report exceeds the import limit");
-  const reader = response.body.getReader(),
-    chunks: Uint8Array[] = [];
+  const reader = response.body.getReader();
+  // Decode incrementally so a large report does not also need a second contiguous byte buffer.
+  const decoder = new TextDecoder();
   let length = 0;
+  let text = "";
   try {
+    if (Number.isFinite(declared) && declared > maxBytes)
+      throw badRequest("The SEO report exceeds the import limit");
     for (;;) {
       const next = await reader.read();
       if (next.done) break;
       length += next.value.byteLength;
       if (length > maxBytes)
         throw badRequest("The SEO report exceeds the import limit");
-      chunks.push(next.value);
+      text += decoder.decode(next.value, { stream: true });
     }
   } finally {
     await reader.cancel();
   }
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
+  return text + decoder.decode();
 }
 
 function recoveryStrategy(
@@ -262,22 +257,28 @@ export async function importProjectSeoAudit(
   const artifactHash = sha256(body);
   if (recover && existing?.artifactHash !== artifactHash)
     throw conflict("The source report changed after it was imported");
-  let raw: unknown;
+  let taskReport: unknown;
   try {
-    raw = JSON.parse(body);
+    taskReport = JSON.parse(body);
   } catch {
     throw badRequest("The SEO report is not valid JSON");
   }
-  // Only an audit approved with Search Console may return Search Console sections.
-  const access = storedSeoAuditSearchConsoleSchema.safeParse(analysis?.request)
-    .data?.searchConsoleAccess;
-  const taskReport = raw;
-  if (access) raw = withoutApprovedSearchConsole(raw);
-  const payload = parsePublicSeoArtifact(raw);
-  const taskPlan = readTaskSearchPlan(taskReport, payload, access?.propertyId);
-  // The worker's plan binds to the audit's own pages and actions. A plan that is not readable is left out.
-  const plan = readAuditPlan(raw, payload);
-  if (plan) payload.plan = plan;
+  const {
+    publicReport: raw,
+    payload,
+    taskPlan,
+    access,
+  } = readSeoTaskReport(
+    taskReport,
+    task.id,
+    analysis?.kind === "audit_full" ? analysis.request : undefined,
+  );
+  const siteSearchConsole = readSiteSearchConsole(
+    taskReport,
+    access ?? undefined,
+    // The audit's frozen seed pages, as its live Search Console reads use: not the pages the report names.
+    approvedAuditPageUrls(analysis?.request),
+  );
   if (input.recoverPageSpeed && payload.kind !== "audit_full")
     throw conflict("The saved report is not a full audit");
   if (input.recoverMarkets && reportObject(raw)?.kind !== "site")
@@ -294,6 +295,10 @@ export async function importProjectSeoAudit(
   if (payload.kind === "crawl_next" || analysis?.kind === "crawl_next")
     assertCrawlNextMatchesRequest(payload, analysis);
   else if (analysis) assertSeoArtifactMatchesRequest(raw, payload, analysis);
+  else if (payload.pageUrls.length > SEO_MAX_PAGES)
+    throw badRequest(
+      "An expanded site report requires its original audit request",
+    );
   let createdId: string | null = null;
   const result = await serializableTransaction(async (tx) => {
     createdId = null;
@@ -301,6 +306,8 @@ export async function importProjectSeoAudit(
     await options.authorize?.(tx);
     const current = await requireSourceFile(actor, input, tx);
     if (
+      current.analysis?.id !== analysis?.id ||
+      current.analysis?.requestHash !== analysis?.requestHash ||
       current.file.fileUrl !== fileUrl ||
       current.task.assigneeId !== task.assigneeId ||
       current.file.size !== file.size
@@ -454,6 +461,8 @@ export async function importProjectSeoAudit(
       },
     });
     if (taskPlan) await saveTaskSearchPlan(tx, actor, taskPlan, observation);
+    if (siteSearchConsole)
+      await saveSiteSearchConsole(tx, actor, siteSearchConsole, observation);
     const rankPoints = seoRankPoints(observation.id, payload);
     if (rankPoints.length)
       await tx.projectSeoRankPoint.createMany({ data: rankPoints });

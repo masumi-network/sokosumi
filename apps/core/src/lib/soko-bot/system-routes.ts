@@ -400,7 +400,7 @@ export function matchesReservedTurnMessage(
   return turn.userMessage === message;
 }
 
-function storedSystemKey(turn: StoredSystemRoute): string | undefined {
+export function storedSystemKey(turn: StoredSystemRoute): string | undefined {
   if (!isStoredSystemTurnRoute(turn)) return undefined;
   const record = turn.classification;
   if (

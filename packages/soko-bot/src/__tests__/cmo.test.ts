@@ -184,8 +184,10 @@ describe("CMO version", () => {
     );
   });
 
-  it("makes cmo-v32 the version a new hire gets", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v32");
+  it("makes cmo-v42 the version a new hire gets", () => {
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
+    expect(getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).seoDecisions).toBe(true);
+    expect(getSokoBotVersion("cmo-v40").seoDecisions).toBeUndefined();
   });
 
   it("has cmo-v8 build on cmo-v7 with claims, varied pictures and LinkedIn openings", () => {
@@ -367,9 +369,9 @@ describe("CMO version", () => {
       ),
     );
     const strategy = getSokoBotSkill(CMO_CHANNEL_FIT_STRATEGY_SKILL).content;
-    expect(strategy).toContain("six a day on X");
-    expect(strategy).toContain("one a day on LinkedIn, never more");
-    expect(strategy).toContain("seven short videos a day");
+    expect(strategy).toContain("four a day on X");
+    expect(strategy).toContain("four a week on LinkedIn, never more");
+    expect(strategy).toContain("four short videos a day");
     expect(strategy).toContain("Never a buyer's inner thought");
     expect(strategy).toContain("never the whole calendar");
     expect(strategy).toContain(
@@ -427,6 +429,60 @@ describe("CMO version", () => {
     expect(socialPostPlanningSchema.parse(entry).claim).toBe(
       "Minting takes no code",
     );
+  });
+
+  it("keeps bounded feed lettering on the calendar and the social post", () => {
+    const post = {
+      id: "post",
+      date: "2026-12-14",
+      channel: "linkedin",
+      format: "image",
+      title: "Which release ships first?",
+      status: "idea",
+    };
+    const feedCopy = {
+      kind: "comparison",
+      kicker: "Release planning",
+      takeaway: "Start with the invitation that expires first.",
+      items: [
+        { label: "Today", text: "Send the demo link." },
+        { label: "Tomorrow", text: "Share the recording." },
+      ],
+    };
+    for (const schema of [cmoCalendarEntrySchema, socialPostPlanningSchema]) {
+      expect(schema.parse(post)).not.toHaveProperty("feedCopy");
+      expect(schema.parse({ ...post, feedCopy })).toMatchObject({ feedCopy });
+      expect(
+        schema.safeParse({
+          ...post,
+          feedCopy: {
+            ...feedCopy,
+            items: [...feedCopy.items, ...feedCopy.items],
+          },
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("preserves news_share and breaking_news angles and sourceIds on plan entries and Social posts", () => {
+    for (const angle of ["news_share", "breaking_news"] as const) {
+      const entry = {
+        id: `news-${angle}`,
+        date: "2026-12-11",
+        channel: "x",
+        title: "Exchange launches tokenized venue",
+        format: "post",
+        status: "idea",
+        angle,
+        sourceIds: ["i112", "i204"],
+      };
+      const parsedEntry = cmoCalendarEntrySchema.parse(entry);
+      const parsedPlanning = socialPostPlanningSchema.parse(entry);
+      expect(parsedEntry.angle).toBe(angle);
+      expect(parsedEntry.sourceIds).toEqual(["i112", "i204"]);
+      expect(parsedPlanning.angle).toBe(angle);
+      expect(parsedPlanning.sourceIds).toEqual(["i112", "i204"]);
+    }
   });
 
   it("gives CMO tools to Cuso on every route and to nobody else", () => {
@@ -905,6 +961,18 @@ describe("cmoRoutineSkipReason", () => {
         cmoRoutineSkipReason(key, state({ strategyApproved: true })),
       ).toBeNull();
     }
+  });
+
+  it("runs no daily run or weekly review while the owner has paused the month", () => {
+    const paused = state({ strategyApproved: true, productionPaused: true });
+    expect(cmoRoutineSkipReason("cmo-daily-run", paused)).toBe(
+      "the owner paused the month",
+    );
+    expect(cmoRoutineSkipReason("cmo-weekly-review", paused)).toBe(
+      "the owner paused the month",
+    );
+    expect(cmoRoutineSkipReason("cmo-monthly-strategy", paused)).toBeNull();
+    expect(cmoRoutineSkipReason("cmo-brand-refresh", paused)).toBeNull();
   });
 
   it("refreshes the Brand Brain only once there is one", () => {

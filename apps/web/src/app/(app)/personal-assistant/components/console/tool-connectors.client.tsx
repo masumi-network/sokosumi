@@ -4,13 +4,17 @@ import type {
   SokoBotIntegrationCatalogEntry,
   SokoBotIntegrations,
 } from "@sokosumi/core-client";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
-import { useContext, useRef, useState } from "react";
+import { useContext, useMemo, useRef, useState } from "react";
 import { LoadErrorState } from "@/components/common/load-error-state";
 import { PageListSearchContext } from "@/components/page-list-search";
 import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { SOKO_BOT_PROVIDER_LOGOS } from "@/components/soko-bot/provider-logos";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +33,7 @@ import { useTimeout } from "@/hooks/effects/use-timeout";
 import { useToolConnectorsLinkedQuerySeed } from "@/hooks/effects/use-tool-connectors-linked-query-seed";
 import { searchSokoBotIntegrationCatalogAction } from "@/lib/actions/soko-bot/action";
 import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 import {
   describeIntegration,
   needsReconnect,
@@ -85,6 +90,8 @@ function useCatalog(query: string, enabled: boolean) {
     retry: false,
     refetchOnWindowFocus: false,
     staleTime: 5 * 60_000,
+    // The last answer stays up as the preview while the next search runs.
+    placeholderData: keepPreviousData,
   });
   // Running or paused offline: either way no answer is in yet.
   const inFlight = catalog.fetchStatus !== "idle";
@@ -101,7 +108,14 @@ function useCatalog(query: string, enabled: boolean) {
         : inFlight
           ? "searching"
           : "done";
-  return { ...catalog, inFlight, phase };
+  // `data` is only ever an answer for the current key; `shown` may be older.
+  return {
+    ...catalog,
+    data: catalog.isPlaceholderData ? undefined : catalog.data,
+    shown: catalog.data,
+    inFlight,
+    phase,
+  };
 }
 
 /**
@@ -135,9 +149,19 @@ export function ToolConnectors({
     integrations.configured,
   );
   const catalog = useCatalog(query, !readOnly);
-  const focused = useRef<HTMLLIElement>(null);
   // A connect link never searches on a read-only bot.
   const searching = !readOnly && query.trim().length > 0;
+  const typing = searching && catalog.phase === "searching";
+  const previewHits = useMemo(
+    () =>
+      previewSearchHits(catalog.shown ?? [], query, typing, (entry) => ({
+        primary: [entry.name, entry.provider],
+        secondary: [entry.description],
+      })),
+    [catalog.shown, query, typing],
+  );
+  const previewing = typing && previewHits.length > 0;
+  const focused = useRef<HTMLLIElement>(null);
 
   useScrollIntoViewWhen(focused, catalog.data ? focusProvider : false, {
     block: "center",
@@ -171,7 +195,7 @@ export function ToolConnectors({
     };
   };
   const connectors: Connector[] = searching
-    ? (catalog.data ?? []).map(fromCatalog)
+    ? (previewing ? previewHits : (catalog.data ?? [])).map(fromCatalog)
     : [
         ...integrations.integrations.map((integration) => ({
           provider: integration.provider,
@@ -195,60 +219,67 @@ export function ToolConnectors({
           value={localQuery}
           onValueChange={setLocalQuery}
           placeholder={t("searchPlaceholder")}
+          loading={typing}
         />
       )}
-      {searching && (catalog.phase !== "done" || !catalog.data?.length) ? (
+      {searching &&
+      !previewing &&
+      (catalog.phase !== "done" || !catalog.data?.length) ? (
         <SearchOutcome query={query.trim()} catalog={catalog} />
       ) : (
-        <ul
-          className={cn(
-            HOLDER_CLASS,
-            "grid gap-2 sm:grid-cols-2 xl:grid-cols-3",
-          )}
-          aria-busy={catalog.isFetching}
-        >
-          {connectors.map((connector) => {
-            const isFocus = connector.provider === focusProvider;
-            return (
-              <li
-                key={connector.provider}
-                ref={isFocus ? focused : undefined}
-                className={cn(
-                  HOLDER_ITEM_CLASS,
-                  "flex items-center gap-3 p-3",
-                  connector.hiddenOnPhone && "max-sm:hidden",
-                  isFocus && "border-foreground",
-                )}
-              >
-                <ProviderMark
-                  provider={connector.provider}
-                  name={connector.name}
-                  logoUrl={connector.logoUrl}
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">
-                    {connector.name}
-                  </p>
-                  <p
-                    className="text-muted-foreground line-clamp-2 text-xs text-pretty"
-                    title={connector.caption}
-                  >
-                    <StateDot integration={connector.integration} />
-                    {connector.caption}
-                  </p>
-                </div>
-                {readOnly ? null : (
-                  <ConnectorAction
-                    connector={connector}
-                    busy={busy === connector.provider}
-                    onConnect={() => connect(connector.provider)}
-                    onDisconnect={() => disconnect(connector.provider)}
+        <div className="relative">
+          <SearchResultsLoadingBar loading={typing} />
+          <ul
+            className={cn(
+              HOLDER_CLASS,
+              "grid gap-2 sm:grid-cols-2 xl:grid-cols-3",
+              searchResultsClass(typing),
+            )}
+            aria-busy={catalog.isFetching}
+          >
+            {connectors.map((connector) => {
+              const isFocus = connector.provider === focusProvider;
+              return (
+                <li
+                  key={connector.provider}
+                  ref={isFocus ? focused : undefined}
+                  className={cn(
+                    HOLDER_ITEM_CLASS,
+                    "flex items-center gap-3 p-3",
+                    connector.hiddenOnPhone && "max-sm:hidden",
+                    isFocus && "border-foreground",
+                  )}
+                >
+                  <ProviderMark
+                    provider={connector.provider}
+                    name={connector.name}
+                    logoUrl={connector.logoUrl}
                   />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">
+                      {connector.name}
+                    </p>
+                    <p
+                      className="text-muted-foreground line-clamp-2 text-xs text-pretty"
+                      title={connector.caption}
+                    >
+                      <StateDot integration={connector.integration} />
+                      {connector.caption}
+                    </p>
+                  </div>
+                  {readOnly ? null : (
+                    <ConnectorAction
+                      connector={connector}
+                      busy={busy === connector.provider}
+                      onConnect={() => connect(connector.provider)}
+                      onDisconnect={() => disconnect(connector.provider)}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </div>
   );

@@ -53,6 +53,21 @@ describe("useReportRouteError", () => {
     expect(reportRouteErrorMock).toHaveBeenCalledTimes(2);
     expect(reportRouteErrorMock).toHaveBeenLastCalledWith(second);
   });
+
+  it("refreshes once on a stale deployment error, then reports", () => {
+    isStaleDeploymentErrorMock.mockReturnValue(true);
+
+    renderHook(() => useReportRouteError(new Error("stale")));
+    expect(performDeploymentRefreshMock).toHaveBeenCalledTimes(1);
+    expect(reportRouteErrorMock).not.toHaveBeenCalled();
+
+    hasDeploymentRefreshGuardMock.mockReturnValue(true);
+    renderHook(() => useReportRouteError(new Error("stale")));
+    expect(performDeploymentRefreshMock).toHaveBeenCalledTimes(1);
+    expect(reportRouteErrorMock).toHaveBeenCalledTimes(1);
+    isStaleDeploymentErrorMock.mockReturnValue(false);
+    hasDeploymentRefreshGuardMock.mockReturnValue(false);
+  });
 });
 
 describe("useGlobalRouteError", () => {

@@ -18,11 +18,13 @@ import {
 } from "@/services/soko-bot-integrations.service";
 import {
   type AuthorizedSokoBotRuntime,
+  SokoBotRuntimeAuthorizationError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 
 interface CalendarReader {
   grant: Pick<AuthorizedSokoBotRuntime["grant"], "capabilities">;
+  guest?: AuthorizedSokoBotRuntime["guest"];
   turn: Pick<
     AuthorizedSokoBotRuntime["turn"],
     | "id"
@@ -143,6 +145,56 @@ async function withContactReferences(
   });
 }
 
+function blocksTime(event: Partial<SokoBotCalendarEvent>) {
+  return (
+    !event.declined &&
+    event.status !== "cancelled" &&
+    event.eventType !== "birthday" &&
+    event.eventType !== "workingLocation"
+  );
+}
+
+/**
+ * What anyone but a personal bot's owner sees of its calendar: when, never
+ * what or with whom. It reads a fresh result and a stored receipt alike, and
+ * drops every count that includes hidden events. A result it cannot read as
+ * events is refused rather than passed on.
+ */
+export function guestCalendarResult(result: unknown) {
+  const full = result as {
+    timeZone?: string;
+    coverage?: Record<string, unknown>;
+    failedSources?: unknown;
+    note?: unknown;
+    events?: (Partial<SokoBotCalendarEvent> & {
+      startsAtLocal?: string | null;
+      endsAtLocal?: string | null;
+    })[];
+  } | null;
+  if (!full || !Array.isArray(full.events))
+    throw new SokoBotRuntimeAuthorizationError("Result unavailable");
+  const events = full.events.filter(blocksTime).map((event) => ({
+    startsAt: event.startsAt,
+    endsAt: event.endsAt ?? null,
+    allDay: event.allDay ?? false,
+    busy: true as const,
+    startsAtLocal: event.startsAtLocal ?? null,
+    endsAtLocal: event.endsAtLocal ?? null,
+  }));
+  const {
+    scannedCount: _scanned,
+    omittedCount: _omitted,
+    ...coverage
+  } = full.coverage ?? {};
+  return {
+    timeZone: full.timeZone,
+    coverage: { ...coverage, includedCount: events.length },
+    failedSources: full.failedSources,
+    note: full.note,
+    events,
+  };
+}
+
 export async function listCalendarEvents(
   authorized: CalendarReader,
   input: unknown,
@@ -162,6 +214,7 @@ export async function listCalendarEvents(
       "Calendar window must end after it starts",
     );
   const limit = parsed.limit ?? 50;
+  const freeBusyOnly = authorized.guest === true;
   const result = await readSokoBotSource({
     source: "CALENDAR",
     filters: { from: from.toISOString(), to: to.toISOString() },
@@ -179,7 +232,9 @@ export async function listCalendarEvents(
       where: { id: authorized.turn.sokoBotId },
       select: { ingestTimezone: true },
     }),
-    withContactReferences(authorized, returned).catch(() => returned),
+    freeBusyOnly
+      ? returned
+      : withContactReferences(authorized, returned).catch(() => returned),
   ]);
   const timeZone = tzRow?.ingestTimezone ?? "UTC";
   const local = (iso: string | null) =>
@@ -193,7 +248,7 @@ export async function listCalendarEvents(
           minute: "2-digit",
         }).format(new Date(iso))
       : null;
-  return {
+  const full = {
     timeZone,
     coverage: {
       ...result.coverage,
@@ -208,4 +263,5 @@ export async function listCalendarEvents(
       endsAtLocal: local(event.endsAt),
     })),
   };
+  return freeBusyOnly ? guestCalendarResult(full) : full;
 }

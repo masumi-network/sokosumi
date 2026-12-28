@@ -3,11 +3,18 @@ import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
+import { cn } from "@/lib/utils";
 import { SeoFoldSummary } from "./seo-shared";
 
 type Research = NonNullable<
   ProjectSeoObservation["checklistBreakdown"]
 >["research"][number];
+
+/** Turns a lowercase or snake_case bot token into sentence case. */
+function sentenceLabel(value: string) {
+  const spaced = value.replaceAll("_", " ").trim();
+  return spaced ? `${spaced[0].toUpperCase()}${spaced.slice(1)}` : value;
+}
 
 export function SeoResearchDetails({
   firstScreen,
@@ -52,8 +59,8 @@ export function SeoResearchDetails({
             {t("summary.researchDetails.trends")}
           </SeoFoldSummary>
           <p className="my-2 text-sm text-muted-foreground">{trends.note}</p>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <div className="scroll-edge-x overflow-x-auto">
+            <table className="w-full text-left text-sm [&_thead_th]:text-muted-foreground [&_thead_th]:font-normal">
               <caption className="sr-only">
                 {t("summary.researchDetails.caption")}
               </caption>
@@ -70,7 +77,14 @@ export function SeoResearchDetails({
                       "evidence",
                     ] as const
                   ).map((heading) => (
-                    <th key={heading} scope="col" className="p-2">
+                    <th
+                      key={heading}
+                      scope="col"
+                      className={cn(
+                        "p-2",
+                        heading === "change" && "text-right",
+                      )}
+                    >
                       {t(`summary.researchDetails.${heading}`)}
                     </th>
                   ))}
@@ -92,7 +106,7 @@ export function SeoResearchDetails({
                       </td>
                     ) : (
                       <>
-                        <td className="p-2">{row.status}</td>
+                        <td className="p-2">{sentenceLabel(row.status)}</td>
                         <td className="p-2">
                           {row.peakMonths.join(", ") ||
                             t("summary.researchDetails.unknown")}
@@ -106,8 +120,8 @@ export function SeoResearchDetails({
                                 : "summary.researchDetails.no",
                           )}
                         </td>
-                        <td className="p-2">{row.trend}</td>
-                        <td className="p-2">
+                        <td className="p-2">{sentenceLabel(row.trend)}</td>
+                        <td className="p-2 text-right tabular-nums">
                           {row.change == null
                             ? t("summary.researchDetails.unknown")
                             : format.number(row.change - 1, {

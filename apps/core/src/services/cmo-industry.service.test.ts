@@ -48,6 +48,7 @@ import {
   CMO_INDUSTRY_SYNTHESIS_SYSTEM,
   type CmoIndustryItem,
   type CmoIndustryResearch,
+  cmoCleanMainTopics,
   cmoIndustryBalancedSlice,
   cmoIndustryContext,
   cmoIndustryDue,
@@ -56,6 +57,7 @@ import {
   cmoIndustryPillarProblems,
   cmoMergeResults,
   cmoReadsIndustry,
+  compactBrandEvidenceForPillars,
   deduplicateIndustryItems,
   isStaleIndustryItem,
   researchCmoIndustry,
@@ -74,11 +76,50 @@ const result = (id: string, url: string, publishedDate?: string) => ({
   ...(publishedDate ? { publishedDate } : {}),
 });
 
+it("makes room for verified team, buyer and site evidence alongside product lists", () => {
+  const many = Array.from({ length: 12 }, (_, i) => String(i));
+  const evidence = compactBrandEvidenceForPillars(
+    {
+      products: many.map((i) => "Product " + i),
+      offers: many.map((name) => ({ name })),
+      voiceOfCustomer: many.map((quote) => ({ quote })),
+      profile: {
+        team: {
+          findings: [
+            { point: "Possible hire", evidence: "inference" },
+            {
+              point: "Founder hosts a weekly open workshop",
+              evidence: "fact",
+              confidence: "high",
+            },
+          ],
+        },
+        buyers: { answer: "Studios ask about waste" },
+        useCases: { answer: "Old claim", fix: { fixed: false } },
+      },
+    } as never,
+    many.map((i) => "Site note " + i),
+  );
+  expect(evidence).toHaveLength(24);
+  const points = evidence.map((item) => item.point);
+  expect(points).toContain("Founder hosts a weekly open workshop");
+  expect(points).toContain("Studios ask about waste");
+  expect(points).toContain("Site note 0");
+  expect(points).not.toContain("Old claim");
+  expect(points).not.toContain("Possible hire");
+});
+
 describe("cmoIndustryDue", () => {
   const research = (researchedAt: string, items = 1) => ({
     version: CMO_INDUSTRY_RESEARCH_VERSION,
     researchedAt,
     items: Array.from({ length: items }, () => ({}) as never),
+  });
+
+  it("refreshes invalid and future-dated snapshots", () => {
+    const now = new Date("2026-11-23T10:00:00Z");
+    expect(cmoIndustryDue(research("not-a-date"), now)).toBe(true);
+    expect(cmoIndustryDue(research("2027-03-01T00:00:00Z"), now)).toBe(true);
   });
 
   it("researches a Cuso that has none, and again from the 25th", () => {
@@ -118,10 +159,25 @@ describe("cmoIndustryFromAnswer", () => {
       ],
       answer: {
         items: [
-          { kind: "news", point: "Cardano fees fell.", source: "r1" },
-          { kind: "trend", point: "Made up.", source: "r9" },
-          { kind: "problem", point: "Launches fail on demand.", source: "r2" },
-          { kind: "problem", point: "Launches fail on demand.", source: "r2" },
+          {
+            kind: "news",
+            topic: "Cardano",
+            point: "Cardano fees fell.",
+            source: "r1",
+          },
+          { kind: "trend", topic: "NFTs", point: "Made up.", source: "r9" },
+          {
+            kind: "problem",
+            topic: "NFTs",
+            point: "Launches fail on demand.",
+            source: "r2",
+          },
+          {
+            kind: "problem",
+            topic: "NFTs",
+            point: "Launches fail on demand.",
+            source: "r2",
+          },
         ],
         topics: [
           { name: "Launch demand", why: "What sells out", items: [2, 3, 4] },
@@ -151,6 +207,39 @@ describe("cmoIndustryFromAnswer", () => {
       { name: "Launch demand", why: "What sells out", itemIds: ["i2"] },
     ]);
   });
+
+  it("drops items no main topic covers and tags the rest with theirs", () => {
+    const found = cmoIndustryFromAnswer({
+      results: [
+        result("r1", "https://news.example/a", "2026-11-10"),
+        result("r2", "https://shop.example/b"),
+      ],
+      mainTopics: [
+        { name: "NFTs", variants: ["NFT"] },
+        { name: "Cardano", variants: ["ADA"] },
+      ],
+      answer: {
+        items: [
+          {
+            kind: "news",
+            topic: "cardano",
+            point: "Cardano fees fell.",
+            source: "r1",
+          },
+          {
+            kind: "problem",
+            topic: "Free shipping",
+            point: "Digital items do not count toward free shipping.",
+            source: "r2",
+          },
+        ],
+        topics: [],
+      },
+    });
+    expect(found.items.map((item) => [item.point, item.topic])).toEqual([
+      ["Cardano fees fell.", "Cardano"],
+    ]);
+  });
 });
 
 describe("the research as Cuso reads it", () => {
@@ -174,7 +263,7 @@ describe("the research as Cuso reads it", () => {
     ],
   };
 
-  it("gives each item its id, date and source in one line", () => {
+  it("gives each item its id, date and source in one line with structured topics", () => {
     expect(cmoIndustryContext(research)).toEqual({
       researchedAt: "2026-11-23",
       industry: "Token launches on Cardano",
@@ -182,11 +271,30 @@ describe("the research as Cuso reads it", () => {
       items: [
         "i1 · news · 2026-11-10 · Cardano fees fell. (source: News, https://news.example/a)",
       ],
-      topics: ["Launch costs: What a launch costs (i1)"],
+      topics: [
+        {
+          name: "Launch costs",
+          why: "What a launch costs",
+          itemIds: ["i1"],
+        },
+      ],
     });
     expect(cmoIndustryNote(research)).toContain(
       "- i1 (2026-11-10): Cardano fees fell. [News](https://news.example/a)",
     );
+  });
+
+  it("never restores topic references when no cited item was selected", () => {
+    const ctx = cmoIndustryContext({
+      ...research,
+      items: Array.from({ length: 25 }, (_, i) => ({
+        ...research.items[0]!,
+        id: "i" + (i + 1),
+      })),
+      topics: [{ name: "Fees", why: "Examples", itemIds: ["i25"] }],
+    });
+    expect(ctx.items).toHaveLength(24);
+    expect(ctx.topics).toEqual([]);
   });
 
   it("is read by cmo-v21 only", () => {
@@ -275,6 +383,8 @@ describe("research of the buyer's job", () => {
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("buyer_debates");
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("practical_craft");
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("stats_benchmarks");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("strategic buyer outcomes");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("support-FAQ troubleshooting");
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
       "Keep only items that touch the buyer's day-to-day job",
     );
@@ -284,9 +394,50 @@ describe("research of the buyer's job", () => {
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
       "unsupported platform, chain, or ecosystem",
     );
+    expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
+      "chain-agnostic buyer, creator, and brand strategy insights",
+    );
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).not.toContain("Write in English.");
     expect(CMO_INDUSTRY_COVERAGE_SYSTEM).toContain("At most four searches");
-    expect(CMO_INDUSTRY_RESEARCH_VERSION).toBe(5);
+    expect(CMO_INDUSTRY_RESEARCH_VERSION).toBe(7);
+  });
+
+  it("keeps searches, items and gap searches inside the brand's main topics without a minimum count", () => {
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain(
+      "mainTopics: the 2 to 5 subjects",
+    );
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain(
+      "Every query sits inside at least one main topic",
+    );
+    expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
+      "Drop every item that no main topic covers",
+    );
+    expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain("never pad it");
+    expect(CMO_INDUSTRY_COVERAGE_SYSTEM).toContain(
+      "Never widen to a neighbouring field",
+    );
+    expect(CMO_INDUSTRY_COVERAGE_SYSTEM).not.toContain("80-120");
+  });
+
+  it("cleans the plan's main topics: trimmed, unique, capped at five", () => {
+    expect(
+      cmoCleanMainTopics([
+        { name: " NFTs ", variants: ["NFT", "nfts", "NFT", " "] },
+        { name: "nfts", variants: [] },
+        { name: "Cardano", variants: ["ADA"] },
+        { name: "Midnight", variants: [] },
+        { name: "A", variants: [] },
+        { name: "B", variants: [] },
+        { name: "C", variants: [] },
+        { name: "", variants: ["x"] },
+      ]),
+    ).toEqual([
+      { name: "NFTs", variants: ["NFT"] },
+      { name: "Cardano", variants: ["ADA"] },
+      { name: "Midnight", variants: [] },
+      { name: "A", variants: [] },
+      { name: "B", variants: [] },
+    ]);
   });
 
   it("numbers a gap round's results on from the first, each canonical address once", () => {
@@ -479,7 +630,13 @@ describe("localized deep multi-angle industry pool", () => {
       ],
     });
     expect(ctx.items).toHaveLength(24);
-    expect(ctx.topics).toEqual(["Visible topic: Has sliced items (i1)"]);
+    expect(ctx.topics).toEqual([
+      {
+        name: "Visible topic",
+        why: "Has sliced items",
+        itemIds: ["i1"],
+      },
+    ]);
   });
 
   it("avoids false non-English locale detection on English brands, supports English on local ccTLDs, Unicode markers, and BCP-47 paths", () => {
@@ -573,6 +730,7 @@ describe("localized deep multi-angle industry pool", () => {
     };
     const planOutput = {
       output: {
+        mainTopics: [{ name: "DevOps", variants: ["CI", "deploys"] }],
         job: {
           goal: "Ship faster",
           success: "Reliable deploys",
@@ -594,6 +752,21 @@ describe("localized deep multi-angle industry pool", () => {
       usage: { inputTokens: 100, outputTokens: 100 },
       providerMetadata: {},
     };
+
+    mocks.generateText.mockResolvedValueOnce(planOutput);
+    for (const _bucket of CMO_INDUSTRY_BUCKETS)
+      mocks.searchExa.mockRejectedValueOnce(new Error("offline"));
+    await expect(
+      researchCmoIndustry({
+        sokoBotId: "bot-offline",
+        projectId: "proj-offline",
+        workspaceId: "ws-offline",
+        businessName: "DevCo",
+        websiteUrl: "https://devco.ch",
+        brandBrain: brain,
+      } as never),
+    ).rejects.toThrow("offline");
+    expect(mocks.saveCmoResearchFile).not.toHaveBeenCalled();
 
     // Total round-1 synthesis failure throws instead of writing empty items:[] to Drive.
     let call = 0;
@@ -640,6 +813,7 @@ describe("localized deep multi-angle industry pool", () => {
           items: [
             {
               kind: "trend",
+              topic: "DevOps",
               point:
                 "Teams adopt ephemeral environments to cut CI flake by 40%.",
               source: "r1",
@@ -774,6 +948,7 @@ describe("localized deep multi-angle industry pool", () => {
                     : parsed.bucket === "stats_benchmarks"
                       ? "trend"
                       : "problem",
+                topic: "Mittagsküche",
                 point: `${subject} ${angles[index]}: Umfrage ${parsed.bucket} in ${districts[index % districts.length]} meldet Faktor ${index + 17}.`,
                 source: resultIds[index % resultIds.length]!,
               })),
@@ -801,6 +976,10 @@ describe("localized deep multi-angle industry pool", () => {
         }
         return {
           output: {
+            mainTopics: [
+              { name: "Mittagsküche", variants: ["Mittagsmenü", "Lunch"] },
+              { name: "Zürich", variants: ["Zürcher"] },
+            ],
             job: {
               goal: "Frische regionale Mittagsküche in Zürich entdecken",
               success:
@@ -889,6 +1068,26 @@ describe("localized deep multi-angle industry pool", () => {
     expect(planPrompt.geographyHint).toBe("Switzerland");
     // Compact context caps at 24 balanced items while full research holds 100+.
     expect(cmoIndustryContext(research!).items).toHaveLength(24);
+    // Main topics are saved, reach every synthesis call and tag each item.
+    expect(research?.mainTopics?.map((topic) => topic.name)).toEqual([
+      "Mittagsküche",
+      "Zürich",
+    ]);
+    expect(research?.items.every((item) => item.topic === "Mittagsküche")).toBe(
+      true,
+    );
+    const synthesisPrompt = mocks.generateText.mock.calls
+      .map((call) => JSON.parse(call[0].prompt as string))
+      .find((prompt: { bucket?: string }) => prompt.bucket) as {
+      mainTopics: { name: string }[];
+    };
+    expect(synthesisPrompt.mainTopics.map((topic) => topic.name)).toEqual([
+      "Mittagsküche",
+      "Zürich",
+    ]);
+    expect(cmoIndustryContext(research!).mainTopics).toBe(
+      "Mittagsküche (Mittagsmenü, Lunch); Zürich (Zürcher)",
+    );
   });
 
   it("drops stale dated news and stats_benchmarks items while keeping recent stats and evergreen craft items", () => {
@@ -967,11 +1166,13 @@ describe("localized deep multi-angle industry pool", () => {
         items: [
           {
             kind: "trend",
+            topic: "Minting",
             point: "Average gas fee hit $200.27 on May 1, 2022.",
             source: "r1",
           },
           {
             kind: "trend",
+            topic: "Minting",
             point:
               "2026 benchmark: fixed per-mint pricing cuts launch budgeting errors by 40%.",
             source: "r2",

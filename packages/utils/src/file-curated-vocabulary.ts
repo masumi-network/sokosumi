@@ -1,9 +1,4 @@
-import {
-  countGraphemes,
-  FILE_LABEL_DESCRIPTION_MAX_LENGTH,
-  FILE_LABEL_NAME_MAX_GRAPHEMES,
-  normalizeFileLabelName,
-} from "./file-vocabulary.js";
+import { normalizeFileLabelName } from "./file-vocabulary.js";
 
 /**
  * The vocabulary the model picks from. Product data, not user data.
@@ -310,42 +305,4 @@ export function curatedFileVocabularyRows(): {
     normalizedName: normalizeFileLabelName(label.displayName),
     description: label.description,
   }));
-}
-
-/**
- * What is wrong with the list, if anything. Empty means it is shippable.
- *
- * Exported so a test can assert it rather than a reviewer eyeballing 20
- * entries against four separate limits. The route that a person would have
- * used enforces all of these; product data goes in behind the route, so
- * nothing else would.
- */
-export function curatedFileVocabularyProblems(): string[] {
-  const problems: string[] = [];
-  const seen = new Set<string>();
-
-  for (const row of curatedFileVocabularyRows()) {
-    const key = `${row.kind}:${row.normalizedName}`;
-    if (seen.has(key)) problems.push(`duplicate ${key}`);
-    seen.add(key);
-
-    if (countGraphemes(row.displayName) > FILE_LABEL_NAME_MAX_GRAPHEMES) {
-      problems.push(`name too long: ${row.displayName}`);
-    }
-    if (row.displayName.includes("<") || row.displayName.includes(">")) {
-      problems.push(`name contains markup: ${row.displayName}`);
-    }
-    // The route refuses a CATEGORY with no description. Both kinds carry one
-    // here, so this is asserted for both rather than only where it is refused.
-    if (row.description.trim().length === 0) {
-      problems.push(`empty description: ${row.displayName}`);
-    }
-    if (row.description.length > FILE_LABEL_DESCRIPTION_MAX_LENGTH) {
-      problems.push(
-        `description too long (${row.description.length}): ${row.displayName}`,
-      );
-    }
-  }
-
-  return problems;
 }

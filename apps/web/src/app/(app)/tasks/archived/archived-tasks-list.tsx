@@ -1,7 +1,7 @@
 "use client";
 
 import type { TaskStatus } from "@sokosumi/core-client";
-import { Archive } from "lucide-react";
+import { Archive, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { TaskStatusBadge } from "@/app/tasks/components/task-status-badge";
 import { unmarkTaskArchived } from "@/app/tasks/utils/archived-task-ids";
 import { taskHref } from "@/app/tasks/utils/task-href";
+import { PageEmpty } from "@/components/common/page-empty";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
@@ -41,6 +42,7 @@ export function ArchivedTasksList({
   query?: string;
 }) {
   const t = useTranslations("App.Tasks.Archived");
+  const tSearch = useTranslations("App.PageSearch");
   const tStatus = useTranslations("App.Tasks.Filters.statusOptions");
   const router = useRouter();
   // Restored here; hidden until the refreshed list no longer has them.
@@ -100,8 +102,9 @@ export function ArchivedTasksList({
         role="status"
         className={cn(
           "text-muted-foreground -mt-2 text-sm wrap-anywhere",
-          // The empty list already says "no matches" on screen.
-          rows.length === 0 && "sr-only",
+          // The empty list already says "no matches" on screen, and without
+          // a search there is no line to show.
+          (rows.length === 0 || !query) && "sr-only",
         )}
       >
         {query
@@ -117,12 +120,16 @@ export function ArchivedTasksList({
       {/* Fades in alone: the loading shell already drew the heading and search. */}
       <div className={cn(HOLDER_CLASS, "content-in flex flex-col gap-2")}>
         {rows.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 px-4 py-16 text-center">
-            <Archive className="text-muted-foreground size-6" aria-hidden />
-            <p className="text-muted-foreground max-w-sm text-sm text-pretty wrap-anywhere">
-              {query ? t("noMatches", { query }) : t("empty")}
-            </p>
-          </div>
+          // `first` also for a search: the line above already announces it.
+          <PageEmpty
+            kind="first"
+            icon={query ? SearchX : Archive}
+            className="wrap-anywhere"
+            title={query ? tSearch("noMatches") : t("emptyTitle")}
+            description={
+              query ? t("noMatches", { query }) : t("emptyDescription")
+            }
+          />
         ) : (
           <>
             <p className="text-muted-foreground px-2 pt-1 text-xs">

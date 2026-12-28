@@ -21,6 +21,20 @@ import {
 import { seoImpactEnvShape } from "@/config/seo-impact-env";
 import { failStartup } from "@/lib/startup-failure";
 
+/**
+ * A switch read in any case that falls back to its default on a value it
+ * does not know, so a typo in it never stops Core from starting.
+ */
+function tolerantSwitch<const T extends readonly [string, ...string[]]>(
+  values: T,
+  fallback: T[number],
+) {
+  return z.preprocess(
+    (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
+    z.enum(values).catch(fallback),
+  );
+}
+
 // Blank means unset, so a copied `KEY=` line does not fail startup.
 const minimumBuildSchema = z.preprocess(
   (value) => (value === "" ? undefined : value),
@@ -188,6 +202,10 @@ const baseEnvSchema = z.object({
   MICROSOFT_CLIENT_SECRET: z.string().min(1),
   X_CLIENT_ID: z.string().trim().optional(),
   X_CLIENT_SECRET: z.string().trim().optional(),
+  // Sign in with Claude on CMO.xyz's MCP server (ADR 0097). Off unless both
+  // are set; `scripts/setup-claude-sign-in.sh` creates the Console app.
+  CLAUDE_SIGN_IN_CLIENT_ID: z.string().trim().optional(),
+  CLAUDE_SIGN_IN_CLIENT_SECRET: z.string().trim().optional(),
   RESEND_API_KEY: z.string().min(1),
   RESEND_FROM_EMAIL: z.email().default("noreply@sokosumi.com"),
 
@@ -205,6 +223,8 @@ const baseEnvSchema = z.object({
   CMO_WEBSITE_BASE_URL: z.url().default("https://www.cmo.xyz"),
   // Polar discount ID applied automatically on monthly plan checkouts for VIP-invited users (100% off first month).
   CMO_VIP_FREE_MONTH_DISCOUNT_ID: z.string().trim().min(1).optional(),
+  // Optional one-time Polar product for extra ad credits, separate from monthly plans.
+  CMO_AD_POLAR_PRODUCT_ID: z.uuid().optional(),
 
   // CMO's OAuth client id: only its tokens may write through `/v1/cmo/**`
   // (ADR 0066). Unset refuses every such write.
@@ -232,6 +252,30 @@ const baseEnvSchema = z.object({
   // Project newsletters use a separate sending domain from transactional email.
   NEWSLETTER_FROM_DOMAIN: z.hostname().optional(),
   RESEND_NEWSLETTER_WEBHOOK_SECRET: z.string().min(1).optional(),
+
+  // Cuso answers email (ADR 0093, ADR 0094). Mail to `cuso@cmo.xyz`
+  // lands in a Resend Inbox, which signs the `inbox.email.received` webhook.
+  // The channel needs all three; unset, Cuso does not read or send email.
+  RESEND_INBOUND_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // The inbox's address, without a display name.
+  CUSO_EMAIL_FROM: z.email().optional(),
+  // The inbox's id: the webhook names the inbox by id, not by address.
+  CUSO_EMAIL_INBOX_ID: z.uuid().optional(),
+  // Shared team Mailboxes (ADR 0098). The domain their addresses live on
+  // (`cmo.xyz`). Unset turns every Mailbox route and registration off; leave
+  // it unset on preview and preprod.
+  MAILBOX_DOMAIN: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)
+    .optional(),
+  // Writing a new email from a Mailbox, forwarding, replying to all and adding
+  // people to a reply. Off stops only that: reading and plain replies go on.
+  MAILBOX_COMPOSE_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
   /**
    * RSA private key (PEM) that signs Domain Connect apply URLs for the
    * `sokosumi.com`/`newsletter` template. Its public half is published at
@@ -455,6 +499,16 @@ const baseEnvSchema = z.object({
     .default("true")
     .transform((value) => value === "true"),
 
+  /**
+   * Lets pull Coworkers take @mentions through `sokosumi runtime serve`.
+   * Off: their mentions answer that the Coworker is off, no runtime can claim,
+   * and running turns are fenced. The one switch Core on-call turns.
+   */
+  COWORKER_CHAT_RUNTIME_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+
   // First-party Soko Bot control plane and Eve runtime.
   SOKO_BOT_ENABLED: z
     .string()
@@ -466,9 +520,51 @@ const baseEnvSchema = z.object({
     .string()
     .default("false")
     .transform((value) => value.trim().toLowerCase() === "true"),
+  /**
+   * Store a copy of connected Google and Outlook calendars and read the
+   * Calendar from it (ADR 0096), for the accounts in
+   * CONNECTED_CALENDAR_SYNC_USER_IDS only. Off until the privacy policy
+   * covers it.
+   */
+  CONNECTED_CALENDAR_SYNC_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  /**
+   * User ids whose connected calendars are synced and read from the copy
+   * while CONNECTED_CALENDAR_SYNC_ENABLED is on. Comma-separated; empty, no
+   * account; `*` alone, every account. Taking an id off (or `*` back to a
+   * list) deletes the copies no longer covered on the next sync run.
+   */
+  CONNECTED_CALENDAR_SYNC_USER_IDS: z
+    .string()
+    .default("")
+    .transform((value: string) => {
+      const trimmed = value.trim();
+      if (trimmed === "*") return "*" as const;
+      return trimmed === "" ? [] : trimmed.split(",").map((id) => id.trim());
+    })
+    .pipe(
+      z.union([
+        z.literal("*"),
+        z.array(
+          z
+            .string()
+            .min(1)
+            .refine((id) => id !== "*", '"*" must stand alone'),
+        ),
+      ]),
+    ),
   /** Composio brokers OAuth for Soko Bot integrations (Gmail, Outlook, …). */
   COMPOSIO_API_KEY: z.string().min(1).optional(),
   COMPOSIO_API_BASE_URL: z.url().optional(),
+  /**
+   * Signs Composio's trigger webhooks to `POST /v1/webhooks/composio`: the
+   * project webhook subscription's secret. Set, it turns on calendar change
+   * notifications for synced calendars (ADR 0089); unset, no trigger is
+   * made and the webhook does no work.
+   */
+  COMPOSIO_WEBHOOK_SECRET: optionalTrimmedSecretSchema,
   COMPOSIO_X_AUTH_CONFIG_ID: z.string().min(1).optional(),
   ZERNIO_API_KEY: z.string().trim().min(1).optional(),
   COMPOSIO_TIKTOK_AUTH_CONFIG_ID: z.string().min(1).optional(),
@@ -500,6 +596,88 @@ const baseEnvSchema = z.object({
   VERCEL_SANDBOX_TOKEN: z.string().min(1).optional(),
   VERCEL_SANDBOX_TEAM_ID: z.string().min(1).optional(),
   VERCEL_SANDBOX_PROJECT_ID: z.string().min(1).optional(),
+  /**
+   * CMO Creative Sandbox Harness v1: generates flagship calendar visuals and
+   * on-demand chat graphics via a 2-option coding-agent loop + offline renderer.
+   * Disabled by default for safe gated rollout.
+   */
+  CMO_CREATIVE_HARNESS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  /**
+   * Which calendar pieces Core writes and designs together in the Piece
+   * Harness (copy and visual in one agent loop, poster archetypes, mechanical
+   * audit). Read through `cmoPieceHarnessMode`:
+   * - `off`: none.
+   * - `flagship`: Creative Sandbox Harness v1 only, visuals for up to
+   *   `CMO_CREATIVE_HARNESS_MAX_PER_MONTH` single X, LinkedIn and Instagram
+   *   images; the words stay the month writer's.
+   * - `stills_and_decks`: every single-frame still, meme and carousel, with no
+   *   monthly cap (credits and `CMO_CREATIVE_HARNESS_MAX_USD` bound the spend).
+   * - `all`: as `stills_and_decks` today; video modes join it later.
+   * Unset, it follows `CMO_CREATIVE_HARNESS_ENABLED`: `true` means
+   * `stills_and_decks`, `false` means `off`.
+   */
+  CMO_PIECE_HARNESS_MODE: z
+    .enum(["off", "flagship", "stills_and_decks", "all"])
+    .optional(),
+  /**
+   * Pre-built Vercel Sandbox snapshot with Chromium for credential-free HTML/SVG
+   * rendering. Unset falls back to Core's local/serverless headless Chromium.
+   */
+  CMO_CREATIVE_RENDER_SNAPSHOT_ID: optionalTrimmedSecretSchema,
+  /** Hard per-job AI Gateway spend ceiling in USD for one creative harness run. */
+  CMO_CREATIVE_HARNESS_MAX_USD: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .max(2)
+    .default(0.85),
+  /**
+   * The weekly CMO commercial (30 s, 16:9) as a launch film: a six-part
+   * script, fast-cut scenes drawn in HTML and no captions
+   * (`lib/image-studio/launch-film.ts`). `off` makes every commercial the
+   * ordinary edit, which is also what a film falls back to at any failure.
+   * Off unless a deployment turns it on.
+   */
+  CMO_LAUNCH_FILM: z.enum(["on", "off"]).default("off"),
+  /**
+   * Hard AI Gateway spend ceiling in USD for one launch film's script and
+   * director. At the cap the film is rendered from the scenes it has, or the
+   * commercial is cut the ordinary way. Not charged to the owner.
+   */
+  CMO_LAUNCH_FILM_MAX_USD: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .max(10)
+    .default(5),
+  /**
+   * `on` gives videos their designed sound: a launch film's music is asked
+   * for at a fixed tempo, laid on the cuts, shaped to the film's parts and
+   * joined by made sounds (`lib/image-studio/launch-film-music.ts`), and a
+   * Project's Reels rotate through music made for its brand. `off` is the
+   * music as it was: one fixed bed per Project and a plain mix.
+   */
+  CMO_VIDEO_MUSIC: tolerantSwitch(["on", "off"], "on"),
+  /**
+   * The music model of a launch film, while `CMO_VIDEO_MUSIC` is on.
+   * `lyria` (the default) asks the model every other video uses for one
+   * punchy 120 BPM clip ($0.10). `structured` opts in to a score written to
+   * the film's own parts by a model that follows a section plan
+   * (`lib/image-studio/launch-film-score.ts`, about $0.30 a film, never
+   * charged to the owner beyond the commercial's quote), pending a
+   * multi-brand comparison. A score that is refused or fails is replaced by
+   * the Lyria clip.
+   */
+  CMO_LAUNCH_FILM_MUSIC: tolerantSwitch(["structured", "lyria"], "lyria"),
+  /** Maximum flagship calendar pieces routed to the creative harness per month. */
+  CMO_CREATIVE_HARNESS_MAX_PER_MONTH: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .default(12),
   SOKO_BOT_CREDITS_PER_USD: z.coerce.number().positive().default(100),
   SOKO_BOT_MIN_TURN_CREDITS: z.coerce.number().positive().default(0.1),
   /**
@@ -673,7 +851,6 @@ const baseEnvSchema = z.object({
 
   // Omi Beta (private voice capture integration)
   OMI_API_KEY: optionalTrimmedSecretSchema,
-  OMI_MCP_API_KEY: optionalTrimmedSecretSchema,
   OMI_WEBHOOK_SECRET: optionalTrimmedSecretSchema,
 });
 

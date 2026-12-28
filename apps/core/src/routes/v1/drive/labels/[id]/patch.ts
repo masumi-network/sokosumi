@@ -21,13 +21,7 @@ import {
   updateWorkspaceLabelRequestSchema,
   workspaceLabelSchema,
 } from "@/schemas/file-resource.schema";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({ param: { name: "id", in: "path" } }),
-});
+import { driveIdParamsSchema } from "../../params";
 
 const bodySchema = updateWorkspaceLabelRequestSchema.extend({
   scope: driveFileScopeSchema,
@@ -47,7 +41,7 @@ const route = withCoworkerContextHeaderParameters(
     ].join("\n"),
     tags: ["Drive"],
     request: {
-      params: paramsSchema,
+      params: driveIdParamsSchema,
       body: {
         required: true,
         content: { "application/json": { schema: bodySchema } },

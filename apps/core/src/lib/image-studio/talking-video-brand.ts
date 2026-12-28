@@ -1,7 +1,15 @@
 import { ssrfSafeFetch } from "@sokosumi/net";
 import { isOwnedProjectLogoUrl } from "@sokosumi/utils";
 
-import { capturePage, withBrowser } from "@/lib/site-capture";
+import { projectBrandName } from "@/helpers/cmo-project-name";
+import {
+  BrowserBusy,
+  type CaptureMiss,
+  capturePage,
+  SiteShotUnavailable,
+  withBrowser,
+} from "@/lib/site-capture";
+import { isDiskFull } from "@/lib/temp-space";
 
 import { END_CARD_LOGO_BOX } from "./talking-video-edit";
 
@@ -21,32 +29,57 @@ const PHONE = { width: 360, height: 640, scale: 3, screens: 3 } as const;
 const DESKTOP_PAGE = { width: 1280, height: 720, scale: 1.5, screens: 3 };
 const WIDE_FRAME = { width: 1920, height: 1080 } as const;
 const CAPTURE_TIMEOUT_MS = 40_000;
+const BROWSER_WAIT_MS = 20_000;
 const LOGO_TIMEOUT_MS = 15_000;
 const MAX_LOGO_BYTES = 5_000_000;
+/**
+ * How our browser names itself on the brand's own site when it takes a
+ * video's page shots. Stable on purpose: an owner whose firewall turns
+ * automated visitors away allows this name. Changing it breaks their rules.
+ */
+export const SITE_SHOT_AGENT = "CMOxyzBot/1.0 (+https://cmo.xyz)";
 
 /**
  * The site's first screens as a phone shows them, as a JPEG 1080 wide and at
  * least 1920 high, or as a desktop shows them, 1920 wide and at least 1080
- * high. Null when the page does not load in time.
+ * high. Throws `SiteShotUnavailable` with the reason when the page gives no
+ * picture, and `BrowserBusy` when no browser on this instance came free in
+ * time.
  */
 export async function captureTalkingVideoSitePage(
   websiteUrl: string,
   device: "phone" | "desktop" = "phone",
-): Promise<Uint8Array | null> {
+): Promise<Uint8Array> {
   const desktop = device === "desktop";
-  const capture = await Promise.race([
-    withBrowser((browser) =>
-      capturePage(browser, websiteUrl, desktop ? DESKTOP_PAGE : PHONE),
-    ).catch(() => null),
-    new Promise<null>((resolve) =>
-      setTimeout(() => resolve(null), CAPTURE_TIMEOUT_MS),
-    ),
-  ]);
-  if (!capture) return null;
+  let miss: CaptureMiss = { reason: "timed_out" };
+  // The wait for the instance's browser has its own budget: running out of it
+  // is capacity (`BrowserBusy` propagates), not a page that did not load.
+  const capture = await withBrowser(
+    (browser) =>
+      Promise.race([
+        capturePage(browser, websiteUrl, {
+          ...(desktop ? DESKTOP_PAGE : PHONE),
+          agent: SITE_SHOT_AGENT,
+          onMiss: (reason) => {
+            miss = reason;
+          },
+        }),
+        new Promise<null>((resolve) =>
+          setTimeout(() => resolve(null), CAPTURE_TIMEOUT_MS).unref(),
+        ),
+      ]),
+    { signal: AbortSignal.timeout(BROWSER_WAIT_MS + CAPTURE_TIMEOUT_MS) },
+  ).catch((error: unknown) => {
+    if (error instanceof BrowserBusy || isDiskFull(error)) throw error;
+    if (!(error instanceof Error && error.name === "TimeoutError"))
+      miss = { reason: "failed" };
+    return null;
+  });
+  if (!capture) throw new SiteShotUnavailable(miss);
   try {
     return await fitSitePage(capture.screenshot, desktop ? WIDE_FRAME : FRAME);
   } catch {
-    return null;
+    throw new SiteShotUnavailable({ reason: "failed" });
   }
 }
 
@@ -129,7 +162,7 @@ export async function loadTalkingVideoEndCard(project: {
     if (bytes.byteLength > MAX_LOGO_BYTES) return null;
     return {
       ...(await fitEndCardLogo(bytes)),
-      text: siteAddress(project.websiteUrl) ?? project.name,
+      text: siteAddress(project.websiteUrl) ?? projectBrandName(project.name),
     };
   } catch {
     return null;

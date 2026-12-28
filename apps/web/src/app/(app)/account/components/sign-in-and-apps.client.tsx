@@ -11,8 +11,8 @@ import { SocialAccounts } from "./social-accounts";
 
 /**
  * What lets a person in, and which apps they let in: the accounts they sign
- * in with, and the apps (MCP clients, the CLI) they authorized. Both used to
- * sit under Connections; Connections is for what Sokosumi connects to.
+ * in with, and the apps (MCP clients, the CLI) they authorized. Neither belongs
+ * under Connections, which is for what Sokosumi connects to.
  */
 export function SignInAndApps({
   accounts,

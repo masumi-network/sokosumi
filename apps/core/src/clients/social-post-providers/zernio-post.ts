@@ -34,25 +34,18 @@ export async function publishZernioPost(input: {
   if (!context.postId)
     throw new Error(`${label} publishing requires a Social post ID`);
   const postResponse = z.object({
-    post: z.object({
-      _id: z.string().min(1),
-      platforms: z.tuple([
-        z.object({
-          platform: z.literal(platform),
-          accountId: z
-            .union([
-              z.string(),
-              z.object({ _id: z.string() }).transform((account) => account._id),
-            ])
-            .optional(),
-          status: z.string(),
-          platformPostUrl: z
-            .url({ protocol: /^https$/, hostname: input.urlHost })
-            .nullish()
-            .catch(null),
-        }),
-      ]),
-    }),
+    id: z.string().min(1),
+    platforms: z.tuple([
+      z.object({
+        platform: z.literal(platform),
+        accountId: z.string(),
+        status: z.string(),
+        platformPostUrl: z
+          .url({ protocol: /^https$/, hostname: input.urlHost })
+          .nullish()
+          .catch(null),
+      }),
+    ]),
   });
 
   let response: unknown;
@@ -82,14 +75,14 @@ export async function publishZernioPost(input: {
     const result = postResponse.safeParse(response);
     if (!result.success) throw new ComposioPublishOutcomeUnknownError(label);
     const {
-      _id,
+      id,
       platforms: [entry],
-    } = result.data.post;
-    if (entry.accountId && entry.accountId !== accountId)
+    } = result.data;
+    if (entry.accountId !== accountId)
       throw new ComposioPublishOutcomeUnknownError(label);
     if (entry.status === "published") {
       return {
-        externalId: _id,
+        externalId: id,
         publishedUrl: entry.platformPostUrl ?? null,
         ...(input.providerOutcome && {
           providerOutcome: input.providerOutcome,
@@ -105,7 +98,7 @@ export async function publishZernioPost(input: {
     }
     try {
       await delay(5_000, undefined, { signal: context.signal });
-      response = await zernioRequest(`/posts/${encodeURIComponent(_id)}`, {
+      response = await zernioRequest(`/posts/${encodeURIComponent(id)}`, {
         signal: context.signal,
       });
     } catch {

@@ -15,6 +15,8 @@ interface ProjectsFilterProps {
   labels: ProjectsFilterLabels;
   /** `ProjectsView`'s transition, so the list shows it is loading. */
   startTransition: TransitionStartFunction;
+  /** That transition is pending. */
+  loading?: boolean;
 }
 
 /**
@@ -28,6 +30,7 @@ interface ProjectsFilterProps {
 export function ProjectsFilter({
   labels,
   startTransition,
+  loading,
 }: ProjectsFilterProps) {
   return (
     <PageQuerySearchField
@@ -35,6 +38,7 @@ export function ProjectsFilter({
       placeholder={labels.placeholder}
       clearLabel={labels.clear}
       startTransition={startTransition}
+      loading={loading}
       maxLength={MAX_QUERY_LENGTH}
     />
   );

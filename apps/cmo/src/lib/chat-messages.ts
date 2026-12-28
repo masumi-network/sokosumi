@@ -1,5 +1,6 @@
 import type { ChatRoomMessage, CmoOverview } from "@sokosumi/core-client";
 import { type CmoCompetitorWeek, readCmoCompetitorWeek } from "@sokosumi/utils";
+import { type ChatPicture, splitChatPictures } from "./chat-pictures";
 import { type CusoTrace, traceOf } from "./trace";
 
 export interface CusoMessage {
@@ -7,6 +8,8 @@ export interface CusoMessage {
   fromCuso: boolean;
   author: string;
   content: string;
+  /** Pictures a member sent with it, taken out of `content`. */
+  pictures?: ChatPicture[];
   createdAt: string;
   /** How Cuso got to this reply, when Core kept it. */
   trace?: CusoTrace | null;
@@ -16,6 +19,12 @@ export interface CusoMessage {
   week?: CmoCompetitorWeek | null;
   /** The owner's own message on its way, shown before Core has stored it. */
   sending?: boolean;
+  /** A member wrote it by email to Cuso (ADR 0093). */
+  byEmail?: boolean;
+  /** True when Core recorded a turn failure/cancellation notice on this message. */
+  failed?: boolean;
+  /** The rest of its email thread, oldest first, folded under it. */
+  replies?: CusoMessage[];
 }
 
 /** Where a message to Cuso goes: his room, and who it mentions. */
@@ -98,39 +107,81 @@ export function cusoText(content: string): string {
   return text.replace(/^DONE:\s*/, "");
 }
 
-/** Chat messages as CMO shows them: top level, not deleted, oldest first. */
-export function toCusoMessages(messages: ChatRoomMessage[]): CusoMessage[] {
+function byEmail(message: ChatRoomMessage): boolean {
+  return message.metadata?.source === "email";
+}
+
+function toCusoMessage(message: ChatRoomMessage): CusoMessage {
+  const fromCuso = message.sender.type === "sokoBot";
+  const failureText = fromCuso ? replyFailureOf(message.metadata) : null;
+  const { text, pictures } = fromCuso
+    ? { text: message.content, pictures: [] }
+    : splitChatPictures(message.content);
+  return {
+    id: message.id,
+    fromCuso,
+    author:
+      message.sender.type === "sokoBot"
+        ? message.sender.sokoBot.name
+        : message.sender.type === "user"
+          ? message.sender.user.name
+          : message.sender.type === "coworker"
+            ? message.sender.coworker.name
+            : "Team",
+    content: fromCuso
+      ? (failureText ?? cusoText(text))
+      : withoutIdMentions(text),
+    ...(pictures.length > 0 ? { pictures } : {}),
+    createdAt: new Date(message.createdAt).toISOString(),
+    trace: fromCuso ? traceOf(message.metadata) : null,
+    turnId: fromCuso ? turnOf(message.metadata) : null,
+    week: fromCuso ? readCmoCompetitorWeek(message.metadata) : null,
+    byEmail: byEmail(message),
+    ...(failureText ? { failed: true } : {}),
+  };
+}
+
+/** Not deleted, has words or pictures, and is not a run with nothing to add; oldest first. */
+function shown(messages: ChatRoomMessage[]): CusoMessage[] {
   return messages
+    .filter((message) => message.deletedAt === null)
+    .map(toCusoMessage)
     .filter(
       (message) =>
-        message.parentMessageId === null && message.deletedAt === null,
-    )
-    .map((message) => {
-      const fromCuso = message.sender.type === "sokoBot";
-      return {
-        id: message.id,
-        fromCuso,
-        author:
-          message.sender.type === "sokoBot"
-            ? message.sender.sokoBot.name
-            : message.sender.type === "user"
-              ? message.sender.user.name
-              : message.sender.type === "coworker"
-                ? message.sender.coworker.name
-                : "Team",
-        content: fromCuso
-          ? (replyFailureOf(message.metadata) ?? cusoText(message.content))
-          : withoutIdMentions(message.content),
-        createdAt: new Date(message.createdAt).toISOString(),
-        trace: fromCuso ? traceOf(message.metadata) : null,
-        turnId: fromCuso ? turnOf(message.metadata) : null,
-        week: fromCuso ? readCmoCompetitorWeek(message.metadata) : null,
-      };
-    })
-    .filter(
-      (message) =>
-        message.content.length > 0 &&
+        (message.content.length > 0 || message.pictures !== undefined) &&
         !(message.fromCuso && NOTHING_TO_ADD.test(message.content)),
     )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/**
+ * Chat messages as CMO shows them: top level, not deleted, oldest first. An
+ * email thread's replies (`replies`, by first message id) fold under it.
+ */
+export function toCusoMessages(
+  messages: ChatRoomMessage[],
+  replies: Readonly<Record<string, ChatRoomMessage[]>> = {},
+): CusoMessage[] {
+  return shown(
+    messages.filter((message) => message.parentMessageId === null),
+  ).map((message) => {
+    const thread = shown(replies[message.id] ?? []);
+    return thread.length > 0 ? { ...message, replies: thread } : message;
+  });
+}
+
+/**
+ * The top-level emails whose threads have replies to read: the chat lists
+ * only the first message of a thread (ADR 0093 decision 3).
+ */
+export function emailThreadRoots(messages: ChatRoomMessage[]): string[] {
+  return messages
+    .filter(
+      (message) =>
+        message.parentMessageId === null &&
+        message.deletedAt === null &&
+        message.threadReplyCount > 0 &&
+        byEmail(message),
+    )
+    .map((message) => message.id);
 }
