@@ -22,6 +22,10 @@ export default mergeConfig(
           replacement: resolve(import.meta.dirname, "src/app/(app)"),
         },
         {
+          find: "@/auth",
+          replacement: resolve(import.meta.dirname, "src/app/(auth)"),
+        },
+        {
           find: "@/messages",
           replacement: resolve(import.meta.dirname, "messages"),
         },

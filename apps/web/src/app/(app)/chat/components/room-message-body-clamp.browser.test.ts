@@ -1,7 +1,7 @@
 import "@/test/chat-browser-mocks";
 import { render } from "@testing-library/react";
 import { createElement } from "react";
-import { beforeAll, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { ClampPage } from "./__tests__/room-message-body-clamp-page";
 
@@ -15,6 +15,17 @@ declare module "vitest/browser" {
 
 beforeAll(async () => {
   await commands.serveClampPicture();
+});
+
+// The caps are rem. WebKit's default root is under 16px, where shorter lines
+// let a body fit that a phone would fold.
+beforeEach(() => {
+  const { style } = document.documentElement;
+  const previous = style.fontSize;
+  style.fontSize = "16px";
+  return () => {
+    style.fontSize = previous;
+  };
 });
 
 it.each([

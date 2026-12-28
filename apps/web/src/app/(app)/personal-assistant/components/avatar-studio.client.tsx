@@ -209,8 +209,8 @@ export function AvatarStudio({
   // below the screen. Once the fold has its height, bring it up.
   const moreDetailsRef = useRef<HTMLButtonElement>(null);
   // Setup hides this step with CSS; showing it again replays the open fold's
-  // animation, and only the press that opened the fold may scroll.
-  const justOpenedRef = useRef(false);
+  // animation, and only the run that the opening press started may scroll.
+  const openingRef = useRef<"pressed" | "running" | null>(null);
   const showMoreDetails = (behavior: ScrollBehavior) =>
     moreDetailsRef.current?.scrollIntoView({ block: "start", behavior });
   const code = formatAvatarCode(look);
@@ -390,7 +390,7 @@ export function AvatarStudio({
             <Collapsible
               onOpenChange={(open) => {
                 onMoreDetailsChange?.(open);
-                justOpenedRef.current = open;
+                openingRef.current = open ? "pressed" : null;
                 // Without motion there is no animation to wait for.
                 if (open && matchesMediaQuery(REDUCED_MOTION_MEDIA_QUERY))
                   requestAnimationFrame(() => showMoreDetails("auto"));
@@ -412,14 +412,17 @@ export function AvatarStudio({
               {/* Room in the fold's own clip box for the 4 px selected and focus rings. */}
               <DisclosureContent
                 className="-mx-2 px-2"
+                onAnimationStart={(event) => {
+                  if (event.target === event.currentTarget)
+                    openingRef.current =
+                      openingRef.current === "pressed" ? "running" : null;
+                }}
                 onAnimationEnd={(event) => {
                   if (
                     event.target === event.currentTarget &&
-                    justOpenedRef.current
-                  ) {
-                    justOpenedRef.current = false;
+                    openingRef.current === "running"
+                  )
                     showMoreDetails("smooth");
-                  }
                 }}
               >
                 <div className="flex flex-col gap-5 pt-4 pb-2">{details}</div>

@@ -435,11 +435,11 @@ describe("AvatarStudio", () => {
     await user.click(trigger);
     // The fold is still growing; there is nothing below to scroll to yet.
     expect(scrollIntoView).not.toHaveBeenCalled();
-    fireEvent.animationEnd(
-      screen
-        .getByRole("radiogroup", { name: "Background" })
-        .closest("[data-state]") as Element,
-    );
+    const fold = screen
+      .getByRole("radiogroup", { name: "Background" })
+      .closest("[data-state]") as Element;
+    fireEvent.animationStart(fold);
+    fireEvent.animationEnd(fold);
 
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(scrollIntoView.mock.contexts[0]).toBe(trigger);
@@ -470,12 +470,43 @@ describe("AvatarStudio", () => {
     const fold = screen
       .getByRole("radiogroup", { name: "Background" })
       .closest("[data-state]") as Element;
+    fireEvent.animationStart(fold);
     fireEvent.animationEnd(fold);
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
 
+    fireEvent.animationStart(fold);
     fireEvent.animationEnd(fold);
 
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  // Back pressed while the fold still grows cancels its animation, so only the
+  // replay ends.
+  it("in setup stays put when the fold was hidden before it had opened", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {});
+    render(
+      withIntl(
+        <AvatarStudio
+          compact
+          code={formatAvatarCode(fox)}
+          onChange={vi.fn()}
+        />,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: /More details/ }));
+    const fold = screen
+      .getByRole("radiogroup", { name: "Background" })
+      .closest("[data-state]") as Element;
+    fireEvent.animationStart(fold);
+
+    fireEvent.animationStart(fold);
+    fireEvent.animationEnd(fold);
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 
