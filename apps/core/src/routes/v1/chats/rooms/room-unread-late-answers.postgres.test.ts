@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import prisma from "@/lib/db/prisma";
 
@@ -162,6 +162,13 @@ describe.skipIf(!enabled)("late answers in Room unread on PostgreSQL", () => {
     });
   });
 
+  // Each test brings its own messages; their mentions go with them.
+  beforeEach(async () => {
+    await prisma.chatRoomMessage.deleteMany({
+      where: { roomId: { in: ROOMS } },
+    });
+  });
+
   afterAll(async () => {
     await prisma.chatRoom.deleteMany({ where: { id: { in: ROOMS } } });
     await prisma.coworker.deleteMany({ where: { id: COWORKER } });
@@ -190,6 +197,30 @@ describe.skipIf(!enabled)("late answers in Room unread on PostgreSQL", () => {
 
     await prisma.chatRoomMessage.delete({ where: { id: elsewhere } });
     expect(await roomOf(mentionId)).toBe(ROOM);
+  });
+
+  it("refuses to move a message to another room, so its answer stays counted", async () => {
+    const late = await message(ROOM, at(-40));
+    const mentionId = await ask(ROOM, {
+      status: "responded",
+      responseMessageId: late,
+      updatedAt: at(10),
+    });
+
+    await expect(
+      prisma.chatRoomMessage.update({
+        where: { id: late },
+        data: { roomId: OTHER_ROOM },
+      }),
+    ).rejects.toThrow("cannot move to another room");
+    // Writing the same room again is not a move.
+    await prisma.chatRoomMessage.update({
+      where: { id: late },
+      data: { roomId: ROOM, content: "edited" },
+    });
+
+    expect(await roomOf(mentionId)).toBe(ROOM);
+    expect(await expectUnreadMatchesRule()).toEqual([late]);
   });
 
   it("counts the messages the attention rule names, in every state of an answer", async () => {
@@ -250,7 +281,12 @@ describe.skipIf(!enabled)("late answers in Room unread on PostgreSQL", () => {
   });
 
   it("backfills older rows across batches, skips a held row and returns to it", async () => {
-    const expected = await expectUnreadMatchesRule();
+    const late = await message(ROOM, at(-40));
+    await ask(ROOM, {
+      status: "responded",
+      responseMessageId: late,
+      updatedAt: at(10),
+    });
     await prisma.$executeRaw`
       WITH question AS (
         INSERT INTO ${sharedTable("chat_room_message")} (id, "roomId", "senderUserId", content, "createdAt")
@@ -266,7 +302,7 @@ describe.skipIf(!enabled)("late answers in Room unread on PostgreSQL", () => {
       where: mine,
       orderBy: { id: "asc" },
     });
-    expect(before.length).toBeGreaterThan(1200);
+    expect(before).toHaveLength(1201);
     expect(before.every((row) => row.roomId)).toBe(true);
     await prisma.chatRoomMention.updateMany({
       where: mine,
@@ -315,6 +351,6 @@ describe.skipIf(!enabled)("late answers in Room unread on PostgreSQL", () => {
       orderBy: { id: "asc" },
     });
     expect(after).toEqual(before);
-    expect(await expectUnreadMatchesRule()).toEqual(expected);
+    expect(await expectUnreadMatchesRule()).toEqual([late]);
   });
 });

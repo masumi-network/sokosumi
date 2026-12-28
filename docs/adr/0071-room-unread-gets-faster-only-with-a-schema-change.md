@@ -26,6 +26,8 @@
 ## Implementation
 
 - `chat_room_mention."roomId"` is the Room of the answer, or of the asking message until there is one. The trigger `chat_room_mention_set_room` sets it for every writer. Core never writes it.
+- A message cannot change Room: the trigger `chat_room_message_keep_room` refuses it. Otherwise the copy on the mention would go stale.
 - A partial index on `("roomId", "updatedAt")` holds the responded mentions. The query starts from it and looks up only the messages answered since the last read. Keep both `OFFSET 0`: without either one, PostgreSQL scans all messages or all mentions.
 - Every write that sets a mention's `updatedAt` now adds an entry to each of the table's indexes, because an indexed column changes.
+- The same query without the column, starting from every answer since the reader's oldest last read, was measured with 51,000 messages and 1,950 mentions. It is as fast while every Room was read recently. One Room left unread for long takes the gain away.
 - Thread unread still checks every reply.

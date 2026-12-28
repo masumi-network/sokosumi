@@ -5200,6 +5200,7 @@ model ChatRoomSokoBotMember {
 
 model ChatRoomMessage {
   id     String   @id @default(uuid(7)) @db.Uuid
+  /// Never changes: the SQL trigger `chat_room_message_keep_room` refuses it.
   roomId String   @db.Uuid
   room   ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
 

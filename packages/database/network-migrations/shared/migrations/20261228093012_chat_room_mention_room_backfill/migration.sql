@@ -20,7 +20,7 @@ BEGIN
     SELECT array_agg(batch.id ORDER BY batch.id) INTO batch_ids
     FROM (
       SELECT id FROM shared."chat_room_mention"
-      WHERE id > last_id AND "roomId" IS NULL
+      WHERE id >= last_id AND "roomId" IS NULL
       ORDER BY id
       LIMIT 500
       FOR NO KEY UPDATE SKIP LOCKED
