@@ -57,8 +57,14 @@ export function TaskMetadataStatusField({
   const [isPending, startTransition] = useTransition();
   const [isReopenDialogOpen, setIsReopenDialogOpen] = useState(false);
   const [reopenComment, setReopenComment] = useState("");
+  // What the viewer saw on opening: a refresh can move the status under the dialog.
+  const [reopenFromStatus, setReopenFromStatus] = useState(status);
 
-  function applyStatusChange(desiredStatus: TaskStatus, comment?: string) {
+  function applyStatusChange(
+    desiredStatus: TaskStatus,
+    comment?: string,
+    expectedStatus: TaskStatus = currentStatus,
+  ) {
     startTransition(async () => {
       // Shown here and in the header menu until the write has its answer.
       showStatus(desiredStatus);
@@ -66,7 +72,7 @@ export function TaskMetadataStatusField({
         const result = await setTaskStatusFromDrag({
           taskId,
           desiredStatus,
-          expectedStatus: currentStatus,
+          expectedStatus,
           comment,
         });
         if (!result.ok) {
@@ -106,6 +112,7 @@ export function TaskMetadataStatusField({
       )
     ) {
       setReopenComment("");
+      setReopenFromStatus(currentStatus);
       setIsReopenDialogOpen(true);
       return;
     }
@@ -121,7 +128,7 @@ export function TaskMetadataStatusField({
     }
 
     setIsReopenDialogOpen(false);
-    applyStatusChange(TaskStatus.READY, trimmedComment);
+    applyStatusChange(TaskStatus.READY, trimmedComment, reopenFromStatus);
     setReopenComment("");
   }
 

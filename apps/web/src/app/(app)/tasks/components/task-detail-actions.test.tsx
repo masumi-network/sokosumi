@@ -1250,6 +1250,41 @@ describe("TaskDetailActions", () => {
     expect(refreshMock).toHaveBeenCalled();
   });
 
+  it("confirms a reopen against the status its dialog opened on", async () => {
+    const user = userEvent.setup();
+    vi.mocked(setTaskStatusFromDrag).mockResolvedValueOnce({
+      ok: false,
+      error: { kind: "task_status_conflict" },
+    });
+    const at = (status: TaskStatus) =>
+      renderActionsElement({
+        status,
+        defaultAssigneeId: "cow-1",
+        organizations: undefined,
+      });
+    const { rerender } = render(at(TaskStatus.COMPLETED));
+
+    await user.click(screen.getByRole("button", { name: actionsMenuLabel }));
+    await user.click(
+      screen.getByRole("menuitem", { name: labels.reopenToReady }),
+    );
+    // Someone else starts the work while the dialog is open.
+    rerender(at(TaskStatus.RUNNING));
+    await user.type(screen.getByLabelText("commentLabel"), "Please continue");
+    await user.click(screen.getByRole("button", { name: "confirm" }));
+
+    expect(setTaskStatusFromDrag).toHaveBeenCalledWith({
+      taskId: "task-1",
+      desiredStatus: TaskStatus.READY,
+      expectedStatus: TaskStatus.COMPLETED,
+      comment: "Please continue",
+    });
+    await waitFor(() =>
+      expect(screen.queryByLabelText("commentLabel")).toBeNull(),
+    );
+    expect(toast.error).toHaveBeenCalledWith("Errors.statusChanged");
+  });
+
   it("hides share and overflow actions in read-only workspace mode", () => {
     renderActions({
       isReadOnly: true,

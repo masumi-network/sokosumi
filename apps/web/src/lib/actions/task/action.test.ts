@@ -1271,13 +1271,13 @@ describe("marking a Task Ready from a stale view", () => {
   it.each([
     { runAt: undefined, expected: TaskStatus.DRAFT },
     // Clearing the Run at moved a Queued Task to Draft in this same save.
-    { runAt: null, expected: TaskStatus.QUEUED },
+    { runAt: null, expected: TaskStatus.DRAFT },
   ])(
     "edit form sends $expected when runAt is $runAt",
     async ({ runAt, expected }) => {
       taskServiceMock.patchTask.mockResolvedValue({
         id: "task-1",
-        status: runAt === null ? expected : TaskStatus.QUEUED,
+        status: runAt === null ? TaskStatus.DRAFT : TaskStatus.QUEUED,
       });
       taskServiceMock.createTaskEvent.mockRejectedValue(await refusal());
       const { updateTask } = await import("./action");

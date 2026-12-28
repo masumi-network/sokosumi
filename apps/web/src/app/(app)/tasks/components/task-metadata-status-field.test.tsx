@@ -1,7 +1,9 @@
 import { TaskStatus } from "@sokosumi/core-client";
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { startTransition } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { setTaskStatusFromDrag } from "@/lib/actions/task/action";
 import {
   TaskDetailStatusProvider,
   useOptimisticTaskStatus,
@@ -35,6 +37,14 @@ const labels = {
   status: "Status",
   statusLabels,
 } as TaskMetadataStatusFieldLabels;
+
+const columnLabels = {
+  backlog: "Backlog",
+  todo: "Todo",
+  "in-progress": "In progress",
+  "input-required": "Input required",
+  done: "Done",
+};
 
 let finishWrite: () => void = () => {};
 
@@ -122,5 +132,39 @@ describe("TaskMetadataStatusField", () => {
     await act(async () => finishWrite());
 
     expect(screen.getByText(old)).toBeTruthy();
+  });
+
+  it("confirms a reopen against the status its dialog opened on", async () => {
+    const user = userEvent.setup();
+    vi.mocked(setTaskStatusFromDrag).mockResolvedValue({
+      ok: true,
+      value: { taskId: "task-1" },
+    });
+    const at = (status: TaskStatus) => (
+      <TaskMetadataStatusField
+        taskId="task-1"
+        status={status}
+        selectableStatuses={[status, TaskStatus.READY]}
+        agentAssigneeName="Writer"
+        labels={{ ...labels, columnLabels }}
+      />
+    );
+    const { rerender } = render(at(TaskStatus.COMPLETED));
+
+    await user.click(
+      screen.getByRole("combobox", { name: "Status: COMPLETED" }),
+    );
+    await user.click(screen.getByRole("option", { name: /READY/ }));
+    // Someone else starts the work while the dialog is open.
+    rerender(at(TaskStatus.RUNNING));
+    await user.type(screen.getByLabelText("commentLabel"), "Please continue");
+    await user.click(screen.getByRole("button", { name: "confirm" }));
+
+    expect(setTaskStatusFromDrag).toHaveBeenCalledWith({
+      taskId: "task-1",
+      desiredStatus: TaskStatus.READY,
+      expectedStatus: TaskStatus.COMPLETED,
+      comment: "Please continue",
+    });
   });
 });
