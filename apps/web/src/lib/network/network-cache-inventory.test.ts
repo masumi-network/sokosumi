@@ -525,6 +525,7 @@ src/app/(app)/chat/utils/room-transcript-cache.ts#prefetch/<callback>|query-clie
 src/app/(app)/chat/utils/room-transcript-cache.ts#update|query-client|setQueryData|1
 src/app/(app)/company/components/fundraising-panel.tsx#FundraisingPanel|query-wrapper|useCompany|1
 src/app/(app)/company/components/holidays-panel.tsx#HolidaysPanel|query-wrapper|useCompany|1
+src/app/(app)/company/components/leave-meetings.tsx#LeaveMeetings|query-wrapper|useScopedQuery|1
 src/app/(app)/company/components/person-sheet.tsx#PersonSheet/save|query-client|invalidateQueries|1
 src/app/(app)/company/components/person-sheet.tsx#PersonSheet|query-wrapper|useScopedQuery|1
 src/app/(app)/company/components/profile-panel.tsx#ProfilePanel|query-wrapper|useCompany|1

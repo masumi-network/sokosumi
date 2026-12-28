@@ -34,6 +34,7 @@ import { personKey, personNameOf } from "../company-view";
 import { useCompany, useCompanyWrite } from "../use-company";
 import { CompanyPage } from "./company-page";
 import { Field } from "./field";
+import { LeaveMeetings } from "./leave-meetings";
 
 const KINDS: CompanyLeaveKind[] = ["HOLIDAY", "SICK", "OTHER"];
 
@@ -42,9 +43,11 @@ type LeaveColumn = "from" | "to" | "kind" | "days" | "note";
 /** Days away per person, with the year's allowance, and the Calendar filtered to them. */
 export function HolidaysPanel({
   company: initialData,
+  viewerUserId,
   calendar,
 }: {
   company: Company;
+  viewerUserId: string;
   /** The workspace Calendar, filtered to leave, rendered by the page. */
   calendar?: ReactNode;
 }) {
@@ -217,7 +220,11 @@ export function HolidaysPanel({
       ) : null}
 
       {adding ? (
-        <AddLeaveDialog company={company} onClose={() => setAdding(false)} />
+        <AddLeaveDialog
+          company={company}
+          viewerUserId={viewerUserId}
+          onClose={() => setAdding(false)}
+        />
       ) : null}
     </CompanyPage>
   );
@@ -225,9 +232,11 @@ export function HolidaysPanel({
 
 function AddLeaveDialog({
   company,
+  viewerUserId,
   onClose,
 }: {
   company: Company;
+  viewerUserId: string;
   onClose: () => void;
 }) {
   const t = useTranslations("App.Company.holidays");
@@ -235,9 +244,13 @@ function AddLeaveDialog({
   const { run, busy } = useCompanyWrite();
   const today = new Date().toISOString().slice(0, 10);
   // The account or the row: a member's row is made with their first leave.
-  const [personKeyValue, setPersonKeyValue] = useState(
-    company.people[0] ? personKey(company.people[0]) : "",
-  );
+  // It opens on yourself, the person most days away are recorded for.
+  const [personKeyValue, setPersonKeyValue] = useState(() => {
+    const first =
+      company.people.find((person) => person.userId === viewerUserId) ??
+      company.people[0];
+    return first ? personKey(first) : "";
+  });
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [kind, setKind] = useState<CompanyLeaveKind>("HOLIDAY");
@@ -271,7 +284,7 @@ function AddLeaveDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
-        <form onSubmit={handleSubmit} className="grid gap-4">
+        <form onSubmit={handleSubmit} className="grid min-w-0 gap-4">
           <DialogHeader>
             <DialogTitle>{t("dialog.title")}</DialogTitle>
             <DialogDescription>{t("dialog.description")}</DialogDescription>
@@ -312,6 +325,10 @@ function AddLeaveDialog({
               required
             />
           </div>
+          {/* Your own calendar only: a teammate's meetings are theirs. */}
+          {personKeyValue === viewerUserId ? (
+            <LeaveMeetings from={from} to={to} viewerUserId={viewerUserId} />
+          ) : null}
           <div className="grid gap-1.5">
             <Label>{t("fields.kind")}</Label>
             <Select

@@ -31,7 +31,7 @@ export default async function CompanyHolidaysPage({
 }: {
   searchParams: Promise<CalendarPageSearchParams>;
 }) {
-  const [{ company }, t] = await Promise.all([
+  const [{ session, company }, t] = await Promise.all([
     loadCompanyPage(),
     getTranslations("App.Company"),
   ]);
@@ -44,6 +44,7 @@ export default async function CompanyHolidaysPage({
   return (
     <HolidaysPanel
       company={company}
+      viewerUserId={session.user.id}
       calendar={
         <CalendarUrlAdapter>
           <WorkspaceCalendar

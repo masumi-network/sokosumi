@@ -15314,7 +15314,19 @@
           "description": "First and last day, inclusive. Weekends do not count."
         },
         "days": "{count, plural, one {# day} other {# days}}",
-        "calendarTitle": "On the calendar"
+        "calendarTitle": "On the calendar",
+        "meetings": {
+          "loading": "Checking your meetings…",
+          "none": "No meetings on these days in the calendars Sokosumi can see.",
+          "found": "{count, plural, one {You have # meeting on these days:} other {You have # meetings on these days:}}",
+          "failed": "Your meetings couldn't be checked. You can still record the days.",
+          "limit": "Days after {date} can't be checked yet.",
+          "retry": "Check again",
+          "allDay": "All day",
+          "untitled": "Untitled event",
+          "more": "See {count} more in the Calendar",
+          "newTab": "(opens in a new tab)"
+        }
       },
       "fundraising": {
         "roundsTitle": "Rounds",

@@ -1,13 +1,13 @@
 "use client";
 
-import { CALENDAR_MAX_PAGE_LIMIT } from "@sokosumi/utils";
 import { CalendarClock } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { addDays, dayKeyOf, hourOf } from "@/app/calendar/calendar-model";
-import { BASE_TYPES, calendarTypesQuery } from "@/app/calendar/calendar-types";
+import { BASE_TYPES } from "@/app/calendar/calendar-types";
 import { freeRanges } from "@/app/calendar/find-a-time";
+import { readOwnCalendar } from "@/app/calendar/read-own-calendar";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -15,66 +15,24 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { copyTextWithToast } from "@/hooks/use-clipboard";
-import { coreClient } from "@/lib/clients/core.browser.client";
-import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
 import { cn } from "@/lib/utils";
-import { collectCursorPages } from "@/lib/utils/collect-cursor-pages";
 
 const LENGTHS = [30, 60] as const;
 /** Two weeks always hold five weekdays, even around a weekend. */
 const READ_DAYS = 14;
-/** Core answers before a connected calendar is read; ask again this often, this many times. */
-const MEETINGS_RETRY_MS = 1_000;
-const MEETINGS_TRIES = 10;
 
-/**
- * Your meetings and days away for the next two weeks, fresh from Core. It
- * waits for connected calendars still loading and fails on one that cannot
- * be read: a calendar not read would look free.
- */
-async function readOwnWeeks(timeZone: string) {
+/** Your meetings and days away for the next two weeks, fresh from Core. */
+async function readOwnWeeks(timeZone: string, viewerId: string) {
   const today = dayKeyOf(new Date(), timeZone);
   const toDay = addDays(today, READ_DAYS);
-  const from = zonedDateTimeLocalToUtc(`${today}T00:00`, timeZone);
-  const to = zonedDateTimeLocalToUtc(`${toDay}T00:00`, timeZone);
-  if (!from || !to) throw new Error("Free time range could not be placed");
-  const read = (cursor?: string) =>
-    coreClient.getWorkspaceCalendar({
-      from,
-      to,
-      types: calendarTypesQuery(BASE_TYPES),
-      timeZone,
-      limit: CALENDAR_MAX_PAGE_LIMIT,
-      ...(cursor && { cursor }),
-    });
-  // Every page reports its connected calendars; one gap on any page means
-  // the whole read is not yet complete, so it is read again from the start.
-  for (let tries = 1; ; tries++) {
-    let loading = false;
-    const note = (page: Awaited<ReturnType<typeof read>>) => {
-      const missing = page.meta?.pagination?.connectedCalendars;
-      if (missing?.unreadable.length)
-        throw new Error("A connected calendar could not be read");
-      if (missing?.loading.length) loading = true;
-      return page;
-    };
-    const first = note(await read());
-    const entries = await collectCursorPages(
-      first.data,
-      first.meta?.pagination?.nextCursor,
-      async (cursor) => {
-        const page = note(await read(cursor));
-        return {
-          items: page.data,
-          nextCursor: page.meta?.pagination?.nextCursor,
-        };
-      },
-    );
-    if (!loading) return { entries, range: { fromDay: today, toDay } };
-    if (tries >= MEETINGS_TRIES)
-      throw new Error("A connected calendar is still loading");
-    await new Promise((resolve) => setTimeout(resolve, MEETINGS_RETRY_MS));
-  }
+  const entries = await readOwnCalendar({
+    fromDay: today,
+    toDay,
+    timeZone,
+    types: BASE_TYPES,
+    viewerId,
+  });
+  return { entries, range: { fromDay: today, toDay } };
 }
 
 /** Copies your own free time on the first five weekdays that have some, as text to paste anywhere. */
@@ -102,7 +60,7 @@ export function CalendarCopyFreeTimes({
     setRead(null);
     const id = ++opening.current;
     if (!next) return;
-    readOwnWeeks(timeZone).then(
+    readOwnWeeks(timeZone, viewerId).then(
       (result) => {
         if (opening.current === id) setRead(result);
       },
