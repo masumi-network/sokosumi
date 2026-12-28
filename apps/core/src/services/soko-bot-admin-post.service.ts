@@ -21,6 +21,10 @@ import prisma from "@/lib/db/prisma";
 import { driveExists, driveHead, driveWriteStore } from "@/lib/drive-blob";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
 import { sanitizePersistedValue } from "@/lib/soko-bot/persisted-value";
+import {
+  chatRoomMessageInclude,
+  withChatRoomReplyCounts,
+} from "@/routes/v1/chats/rooms/helpers";
 import { ADMIN_POST_MESSAGE_ACTION } from "@/schemas/admin-soko-bot-post.schema";
 import { resolveChatResultReference } from "@/services/chat-result-preview.service";
 import {
@@ -252,6 +256,17 @@ export async function postAdminSokoBotMessage(input: {
     },
   });
   return { messageId, replayed: false };
+}
+
+/** A posted message as the chat routes read it. */
+export async function readPostedMessage(messageId: string) {
+  const posted = await prisma.chatRoomMessage.findUniqueOrThrow({
+    where: { id: messageId },
+    include: chatRoomMessageInclude,
+  });
+  const [message = { ...posted, threadReplyCount: 0 }] =
+    await withChatRoomReplyCounts(prisma, [posted]);
+  return message;
 }
 
 async function fileSnapshot(input: {

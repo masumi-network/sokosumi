@@ -2,20 +2,18 @@ import { createRoute, z } from "@hono/zod-openapi";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireAdminAuthContext } from "@/middleware/auth";
 import {
   adminSokoBotMessageRequestSchema,
   adminSokoBotMessageSchema,
 } from "@/schemas/admin-soko-bot-post.schema";
-import { postAdminSokoBotMessage } from "@/services/soko-bot-admin-post.service";
-
 import {
-  chatRoomMessageInclude,
-  mapChatRoomMessage,
-  withChatRoomReplyCounts,
-} from "../../../../../../chats/rooms/helpers";
+  postAdminSokoBotMessage,
+  readPostedMessage,
+} from "@/services/soko-bot-admin-post.service";
+
+import { mapChatRoomMessage } from "../../../../../../chats/rooms/helpers";
 import { botParams } from "../../../../helpers.js";
 
 const paramsSchema = botParams.extend({
@@ -66,16 +64,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       requestId: c.var.requestId,
       ...body,
     });
-    const posted = await prisma.chatRoomMessage.findUniqueOrThrow({
-      where: { id: messageId },
-      include: chatRoomMessageInclude,
-    });
-    const [message = { ...posted, threadReplyCount: 0 }] =
-      await withChatRoomReplyCounts(prisma, [posted]);
     return ok(
       c,
       adminSokoBotMessageSchema.parse({
-        message: mapChatRoomMessage(message),
+        message: mapChatRoomMessage(await readPostedMessage(messageId)),
         replayed,
       }),
     );
