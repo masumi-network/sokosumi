@@ -90,7 +90,9 @@ test("a user creates an API key and an OAuth client", async ({
   await expectNoSidewaysScroll(page);
 
   if (size === "phone") {
-    await page.getByRole("link", { name: "Back", exact: true }).click();
+    await page
+      .getByRole("link", { name: "Back to Developer", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/you\/developer$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Developer" }),

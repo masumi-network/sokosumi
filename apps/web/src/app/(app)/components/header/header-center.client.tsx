@@ -31,6 +31,22 @@ export function HeaderMobileActions({ children }: HeaderCenterProps) {
 }
 
 /**
+ * New task's place in the phone's top bar. Tasks has its own round New task
+ * button, so it is hidden there, and not unmounted for the same Alt+N.
+ */
+export function HeaderMobileNewTask({ children }: HeaderCenterProps) {
+  const pathname = useChromePathname();
+  return (
+    <div
+      data-testid="header-mobile-new-task"
+      className={pathname === "/tasks" ? "hidden" : "contents"}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
  * App-header center: mobile room toolbar slot + the project selector.
  * Room slot only claims space on chat room routes below `md`. The selector
  * starts at `md`: below it the header's scope chip stands in, so it never sits

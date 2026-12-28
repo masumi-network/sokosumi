@@ -35,7 +35,6 @@ import {
   type SidebarDestinationAccess,
   visibleSidebarDestinations,
 } from "@/app/components/sidebar/components/sidebar-sections";
-import WorkspaceSwitcherMenu from "@/app/components/workspace-switcher/workspace-switcher-menu.client";
 import {
   YOU_DEVELOPER_PATH,
   YOU_HELP_PATH,
@@ -124,12 +123,7 @@ export function YouPageClient({
   return (
     <div className="w-full pb-6 md:pb-8" data-testid="you-page">
       <div className="space-y-6">
-        {/* From md the sidebar holds the switcher and the announcement. */}
-        <div className="md:hidden">
-          <MobileStackedMenuGroup>
-            <WorkspaceSwitcherMenu placement="menu" />
-          </MobileStackedMenuGroup>
-        </div>
+        {/* From md the sidebar holds the announcement. */}
         <AnnouncementCard className="md:hidden" />
         <header className="flex items-start gap-4">
           <YouPageAvatar sessionUser={sessionUser} displayName={displayName} />

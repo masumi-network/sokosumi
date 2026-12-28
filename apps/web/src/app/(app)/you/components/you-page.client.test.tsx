@@ -37,18 +37,6 @@ vi.mock("@/app/components/project-scope/use-project-scope", async () => {
   };
 });
 
-// Each has its own tests; here only that Menu shows it matters.
-vi.mock(
-  "@/app/components/workspace-switcher/workspace-switcher-menu.client",
-  () => ({
-    default: ({ placement }: { placement: string }) => (
-      <button type="button" data-testid="workspace-switcher">
-        {placement}
-      </button>
-    ),
-  }),
-);
-
 vi.mock("@/app/components/notice-dialog-context", () => ({
   useNoticeDialog: () => ({
     announcementNotices: announcements,
@@ -332,13 +320,10 @@ describe("YouPageClient", () => {
     });
   });
 
-  it("holds the workspace switcher and the announcement on phones only", () => {
+  it("shows the announcement on phones only", () => {
     announcements = [{ id: "n-1", bodyMarkdown: "# Meet Tables" }];
     renderYouPage();
 
-    const switcher = screen.getByTestId("workspace-switcher");
-    expect(switcher).toHaveTextContent("menu");
-    expect(switcher.closest(".md\\:hidden")).not.toBeNull();
     expect(screen.getByRole("article").className).toContain("md:hidden");
   });
 

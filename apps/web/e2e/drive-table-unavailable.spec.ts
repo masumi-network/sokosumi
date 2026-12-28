@@ -27,7 +27,7 @@ function isPhone(page: Page) {
   return page.viewportSize()!.width < 768;
 }
 
-/** The workspace switcher this width shows: the rail icon, the sidebar row or, on a phone, Menu's. */
+/** The workspace switcher this width shows: the rail icon, the sidebar row or, on a phone, the top bar's on a tab. */
 async function workspaceTrigger(page: Page) {
   if (isPhone(page) && !page.url().endsWith("/you")) await page.goto("/you");
   const show = page.getByRole("button", { name: "Show sidebar" });

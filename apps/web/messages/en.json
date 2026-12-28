@@ -11442,6 +11442,7 @@
         "ariaLabel": "Main navigation",
         "backToChats": "Back to chats",
         "back": "Back",
+        "backTo": "Back to {name}",
         "backToYou": "Back to Menu",
         "goHome": "Go to home",
         "home": "Home"

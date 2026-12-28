@@ -5,12 +5,10 @@ import { SidebarScopeMobileChip } from "@/app/components/project-scope/sidebar-p
 import {
   HeaderCenter,
   HeaderMobileActions,
+  HeaderMobileNewTask,
 } from "./header/header-center.client";
 import { HeaderChrome } from "./header/header-chrome.client";
-import {
-  HeaderLeadingBrandFallback,
-  HeaderLeadingControl,
-} from "./header/header-leading-control.client";
+import { HeaderLeadingControl } from "./header/header-leading-control.client";
 import { HeaderMobileSearchControl } from "./header/header-mobile-search.client";
 import HeaderProfileSection from "./header/header-profile-section";
 import { HeaderProjectScopeFallback } from "./header/header-project-scope-fallback";
@@ -26,11 +24,7 @@ interface HeaderProps {
 export default function Header({ className, isPreprod = false }: HeaderProps) {
   return (
     <HeaderChrome className={className} isPreprod={isPreprod}>
-      <div className="flex h-8 min-w-8 shrink-0 items-center justify-center md:hidden">
-        <Suspense fallback={<HeaderLeadingBrandFallback />}>
-          <HeaderLeadingControl />
-        </Suspense>
-      </div>
+      <HeaderLeadingControl />
 
       <div
         className="flex min-w-0 shrink-0 items-center gap-1"
@@ -39,7 +33,9 @@ export default function Header({ className, isPreprod = false }: HeaderProps) {
         <SidebarToggle />
         <HeaderMobileActions>
           <HeaderMobileSearchControl />
-          <SidebarNewTaskButton mobile />
+          <HeaderMobileNewTask>
+            <SidebarNewTaskButton mobile />
+          </HeaderMobileNewTask>
         </HeaderMobileActions>
       </div>
 

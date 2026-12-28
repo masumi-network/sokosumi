@@ -92,14 +92,11 @@ function renderChrome(activeOrganizationId: string | null = "org-a") {
       <header data-testid="top-bar">
         <WorkspaceSwitcherMenu placement="topBar" />
       </header>
-      <main data-testid="menu">
-        <WorkspaceSwitcherMenu placement="menu" />
-      </main>
     </WorkspaceSwitcherProvider>,
   );
 }
 
-function trigger(placement: "sidebar" | "drawer" | "top-bar" | "menu") {
+function trigger(placement: "sidebar" | "drawer" | "top-bar") {
   return within(screen.getByTestId(placement)).getByRole("button");
 }
 
@@ -163,22 +160,20 @@ describe("WorkspaceSwitcherProvider", () => {
     ]);
   });
 
-  // Under the trigger's own edge: its start in the sidebar, its end at the
-  // top bar's right. The placement says which, not the viewport.
-  it.each([
-    ["sidebar", "start"],
-    ["top-bar", "end"],
-  ] as const)("aligns the %s menu to its %s", async (placement, align) => {
-    const user = userEvent.setup();
-    renderChrome();
+  it.each(["sidebar", "top-bar"] as const)(
+    "opens the %s menu under the trigger's start",
+    async (placement) => {
+      const user = userEvent.setup();
+      renderChrome();
 
-    await user.click(trigger(placement));
+      await user.click(trigger(placement));
 
-    expect(screen.getByRole("menu")).toHaveAttribute("data-align", align);
-  });
+      expect(screen.getByRole("menu")).toHaveAttribute("data-align", "start");
+    },
+  );
 
   it.each([
-    ["menu", null],
+    ["top-bar", null],
     ["sidebar", "proj-1"],
   ] as const)(
     "leaves the project filter after a switch from the %s at %s",
@@ -218,7 +213,7 @@ describe("WorkspaceSwitcherProvider", () => {
     const user = userEvent.setup();
     renderChrome();
 
-    await user.click(trigger("menu"));
+    await user.click(trigger("top-bar"));
     await user.click(screen.getByRole("menuitem", { name: "Org A" }));
 
     // The last step of a selection: whatever it clears is cleared by now.

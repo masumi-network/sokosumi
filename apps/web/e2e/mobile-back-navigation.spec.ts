@@ -281,7 +281,9 @@ for (const { name, browserType, device } of PHONES) {
         );
         expect(created.status(), await created.text()).toBe(201);
         const taskId: string = (await created.json()).data.id;
-        const back = page.getByRole("link", { name: "Back", exact: true });
+        // Exact: the wider screens' own link is "Back to tasks".
+        const backTo = (name: string) =>
+          page.getByRole("link", { name: `Back to ${name}`, exact: true });
 
         // A task opened from the Calendar goes back to that view, by history.
         await page.goto(`/calendar?view=agenda&entry=${taskId}`);
@@ -290,7 +292,7 @@ for (const { name, browserType, device } of PHONES) {
         await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
         await expect(tabBar(page), "tab bar shows on a task").toBeHidden();
         const lengthOnTask = await historyLength(page);
-        await back.click();
+        await backTo("Calendar").click();
         await expect(page).toHaveURL(/\/calendar\?.*view=agenda/);
         await expect(tabBar(page)).toBeVisible();
         expect(await historyLength(page), "Back pushed history").toBe(
@@ -299,7 +301,7 @@ for (const { name, browserType, device } of PHONES) {
 
         // The same task opened directly in this tab goes up to Tasks.
         await page.goto(`/tasks/${taskId}`);
-        await back.click();
+        await backTo("Tasks").click();
         await expect(page).toHaveURL(/\/tasks(\?.*)?$/);
 
         // The phone's Back ends at 768px: from there a task opened from the
@@ -313,10 +315,7 @@ for (const { name, browserType, device } of PHONES) {
           await page.goto(`/calendar?view=week&entry=${taskId}`);
           await page.getByRole("link", { name: "Open task" }).click();
           await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
-          await (width < 768
-            ? back
-            : page.getByRole("link", { name: "Back to tasks", exact: true })
-          ).click();
+          await backTo(width < 768 ? "Calendar" : "tasks").click();
           await expect(page, `Back at ${width}px`).toHaveURL(target);
         }
         await page.setViewportSize(device.viewport);
@@ -325,7 +324,9 @@ for (const { name, browserType, device } of PHONES) {
         // swipe back does not reopen it.
         const linked = await context.newPage();
         await linked.goto(`/tasks/${taskId}`);
-        await linked.getByRole("link", { name: "Back", exact: true }).click();
+        await linked
+          .getByRole("link", { name: "Back to Tasks", exact: true })
+          .click();
         await expect(linked).toHaveURL(/\/tasks(\?.*)?$/);
         await expect(tabBar(linked)).toBeVisible();
         await linked.goBack().catch(() => null);
