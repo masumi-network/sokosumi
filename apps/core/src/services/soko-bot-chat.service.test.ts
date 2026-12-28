@@ -106,6 +106,7 @@ import { guestContextPacket } from "@/lib/soko-bot/context-packet";
 
 import {
   ANSWERED_DIRECTLY,
+  failUndeliveredSokoBotChatReply,
   introduceSokoBot,
   persistSokoBotChatTurn,
   postSokoBotOwnerNotice,
@@ -383,14 +384,12 @@ describe("persistSokoBotChatTurn", () => {
       completedTurn({ status: "FAILED", finalAnswer: null }),
     );
     await prisma.$transaction((tx) => persistSokoBotChatTurn("turn-a", tx));
-    expect(messageUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          content: "",
-          metadata: expect.objectContaining({ mention_failed: true }),
-        }),
-      }),
-    );
+    expect(messageUpdate).toHaveBeenCalledWith({
+      where: { id: "response-a", content: "", deletedAt: null },
+      data: {
+        metadata: expect.objectContaining({ mention_failed: true }),
+      },
+    });
     expect(roomUpdate).not.toHaveBeenCalled();
   });
 
@@ -758,6 +757,50 @@ describe("publishSokoBotChatProgress", () => {
     );
     expect(messageUpdate).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
+  });
+});
+
+describe("failUndeliveredSokoBotChatReply", () => {
+  const run = () =>
+    prisma.$transaction((tx) => failUndeliveredSokoBotChatReply("turn-a", tx));
+
+  it("turns the empty reply of a failed turn into the failed card", async () => {
+    turnFindUnique.mockResolvedValue(
+      completedTurn({ status: "FAILED", finalAnswer: null }),
+    );
+    messageUpdate.mockResolvedValue({ count: 1 });
+
+    await expect(run()).resolves.toBe("response-a");
+
+    expect(mentionUpdateMany).toHaveBeenCalledWith({
+      where: { id: "mention-a", status: { in: ["pending", "sent"] } },
+      data: { status: "failed", error: "Soko Bot could not answer" },
+    });
+    expect(messageUpdate).toHaveBeenCalledWith({
+      where: { id: "response-a", content: "", deletedAt: null },
+      data: {
+        metadata: expect.objectContaining({
+          mention_id: "mention-a",
+          in_reply_to_message_id: "source-a",
+          mention_failed: true,
+        }),
+      },
+    });
+  });
+
+  it("leaves an answered mention alone", async () => {
+    mentionUpdateMany.mockResolvedValue({ count: 0 });
+
+    await expect(run()).resolves.toBeNull();
+    expect(messageUpdate).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing once the turn no longer holds the mention", async () => {
+    holdsMention.mockResolvedValueOnce(false);
+
+    await expect(run()).resolves.toBeNull();
+    expect(mentionUpdateMany).not.toHaveBeenCalled();
+    expect(messageUpdate).not.toHaveBeenCalled();
   });
 });
 

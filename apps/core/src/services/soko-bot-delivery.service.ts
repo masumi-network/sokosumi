@@ -45,7 +45,10 @@ import {
   cusoEmailThreadForTurn,
   sendCusoEmailReply,
 } from "./cuso-email-reply.service";
-import { persistSokoBotChatTurn } from "./soko-bot-chat.service";
+import {
+  failUndeliveredSokoBotChatReply,
+  persistSokoBotChatTurn,
+} from "./soko-bot-chat.service";
 import { deliverSokoBotEffect } from "./soko-bot-effect-outbox.service";
 
 const audienceSchema = z.object({
@@ -821,7 +824,11 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
   } catch (error) {
     const delivery = await prisma.sokoBotDelivery.findFirst({
       where: { id, leaseToken },
-      include: { turn: { select: { destinationRoomId: true } } },
+      include: {
+        turn: {
+          select: { destinationRoomId: true, source: true, parentTurnId: true },
+        },
+      },
     });
     if (!delivery) return false;
     const invalidDestination =
@@ -831,7 +838,9 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
       RETRY_DELAYS_MS[
         Math.min(delivery.attempts - 1, RETRY_DELAYS_MS.length - 1)
       ] ?? 60_000;
+    const abandoned: { replyId: string | null } = { replyId: null };
     await serializableTransaction(async (tx) => {
+      abandoned.replyId = null;
       const changed = await tx.sokoBotDelivery.updateMany({
         where: { id, leaseToken },
         data: {
@@ -857,9 +866,36 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         (invalidDestination || expired) &&
         delivery.purpose === "FINAL" &&
         delivery.destinationId === delivery.turn.destinationRoomId
-      )
+      ) {
         await releasePendingNudges(tx, delivery.turnId);
+        // Given up for good: the "Thinking…" reply becomes the failed card
+        // rather than an empty bubble nothing will ever fill.
+        if (fillsChatPlaceholder(delivery.turn))
+          abandoned.replyId = await failUndeliveredSokoBotChatReply(
+            delivery.turnId,
+            tx,
+          );
+      }
     }, "Delivery failure collided with reminder staging");
+    if (abandoned.replyId) {
+      const { publishChatRoomMessageRealtimeById } = await import(
+        "@/helpers/chat-room-message-realtime"
+      );
+      await publishChatRoomMessageRealtimeById(
+        abandoned.replyId,
+        "update",
+      ).catch((publishError: unknown) =>
+        emitCoreWarning(
+          { operation: "soko_bot_delivery", deliveryId: id },
+          {
+            message: "Could not announce a failed Soko Bot reply",
+            why: "Publishing the failed card over realtime threw",
+            fix: "The card is saved; readers see it when they next load the room.",
+          },
+          { failure: messageSafeErrorFields(publishError) },
+        ),
+      );
+    }
     return false;
   }
 }

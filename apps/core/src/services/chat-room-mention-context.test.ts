@@ -179,6 +179,25 @@ describe("loadRoomContextMessages", () => {
       },
     ]);
   });
+
+  it("leaves out empty bot replies, still thinking or failed, but keeps people's", async () => {
+    findMany.mockResolvedValue([]);
+
+    await loadRoomContextMessages({
+      roomId: "room-a",
+      messageId: "mention-a",
+      createdAt: new Date("2026-12-28T01:10:00.000Z"),
+      threadRootId: null,
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          NOT: { content: "", senderUserId: null },
+        }),
+      }),
+    );
+  });
 });
 
 describe("withAttachmentNote", () => {

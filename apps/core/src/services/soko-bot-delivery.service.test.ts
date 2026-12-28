@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   publish: vi.fn(),
   invalidate: vi.fn(),
   persistChat: vi.fn(),
+  failUndelivered: vi.fn(),
   storedContent: vi.fn(),
   nudge: vi.fn(),
   messageFind: vi.fn(),
@@ -99,6 +100,7 @@ vi.mock("./soko-bot-effect-outbox.service", () => ({
 }));
 vi.mock("./soko-bot-chat.service", () => ({
   persistSokoBotChatTurn: mocks.persistChat,
+  failUndeliveredSokoBotChatReply: mocks.failUndelivered,
 }));
 
 import prisma from "@/lib/db/prisma";
@@ -1099,6 +1101,54 @@ describe("durable delivery", () => {
       status: "DEAD_LETTER",
       reason: "RETRY_EXHAUSTED",
     });
+    expect(mocks.failUndelivered).not.toHaveBeenCalled();
+  });
+
+  it("turns a chat reply into the failed card when its delivery gives up", async () => {
+    const chatTurn = turn({
+      source: "CHAT",
+      parentTurnId: null,
+      status: "FAILED",
+      chatResponseMessageId: "placeholder",
+      chatMentionId: "mention",
+    });
+    mocks.persistChat.mockRejectedValue(new Error("write failed"));
+    mocks.messageFind.mockResolvedValue({ id: "placeholder" });
+    mocks.find.mockResolvedValue(delivery({ turn: chatTurn }));
+    mocks.findOwned.mockResolvedValue(
+      delivery({
+        turn: chatTurn,
+        createdAt: new Date(Date.now() - 25 * 60 * 60_000),
+      }),
+    );
+    mocks.failUndelivered.mockResolvedValue("placeholder");
+    mocks.publish.mockResolvedValue(undefined);
+
+    expect(await deliverSokoBotDelivery("delivery")).toBe(false);
+
+    expect(mocks.claim.mock.calls.at(-1)?.[0].data).toMatchObject({
+      status: "DEAD_LETTER",
+    });
+    expect(mocks.failUndelivered).toHaveBeenCalledWith("turn", prisma);
+    expect(mocks.publish).toHaveBeenCalledWith("placeholder", "update");
+  });
+
+  it("leaves a chat reply alone while its delivery still retries", async () => {
+    const chatTurn = turn({
+      source: "CHAT",
+      parentTurnId: null,
+      status: "FAILED",
+      chatResponseMessageId: "placeholder",
+      chatMentionId: "mention",
+    });
+    mocks.persistChat.mockRejectedValue(new Error("write failed"));
+    mocks.messageFind.mockResolvedValue({ id: "placeholder" });
+    mocks.find.mockResolvedValue(delivery({ turn: chatTurn }));
+    mocks.findOwned.mockResolvedValue(delivery({ turn: chatTurn }));
+
+    await deliverSokoBotDelivery("delivery");
+
+    expect(mocks.failUndelivered).not.toHaveBeenCalled();
   });
 });
 
