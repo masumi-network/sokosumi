@@ -20,6 +20,7 @@ import { useIsAgentUnavailable } from "@/app/components/unavailable-agent.client
 import WorkspaceSwitcherMenu from "@/app/components/workspace-switcher/workspace-switcher-menu.client";
 import { getStoredTasksReturnPath } from "@/app/tasks/components/task-navigation";
 import { useTasksReturnPath } from "@/app/tasks/components/use-tasks-return-path";
+import { YOU_COMPANY_PATH } from "@/app/you/you-submenu-paths";
 import { BackLink } from "@/components/back-link";
 import { navigateBack, openedFrom } from "@/lib/navigation/navigate-back";
 import { cn } from "@/lib/utils";
@@ -158,6 +159,8 @@ function usePageName(pathname: string): string | null {
   switch (pathname) {
     case "/account":
       return tAccount("account");
+    case YOU_COMPANY_PATH:
+      return tNav("groups.company");
     case "/you/developer":
       return tAccount("developer");
     case "/admin":

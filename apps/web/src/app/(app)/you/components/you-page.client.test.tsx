@@ -200,12 +200,8 @@ describe("YouPageClient", () => {
       ["drive", "/drive"],
       ["tables", "/tables"],
       ["contacts", "/contacts"],
-      ["company", "/company"],
-      ["company-team", "/company/team"],
-      ["company-profile", "/company/profile"],
-      ["company-holidays", "/company/holidays"],
-      ["company-data-rooms", "/company/data-rooms"],
-      ["company-fundraising", "/company/fundraising"],
+      // One row for all of Company: its own list has the pages.
+      ["company", "/you/company"],
       ["studio", "/studio"],
       ["tiktok-studio", "/tiktok-studio"],
       ["social", "/social"],
@@ -215,8 +211,6 @@ describe("YouPageClient", () => {
       ["competitors", "/competitors"],
     ];
     const keys = pages.map(([key]) => key);
-    const companyKeys = keys.filter((key) => key.startsWith("company"));
-    const managerKeys = ["company-profile", "company-fundraising"];
     const everything = { newsletterEnabled: true, omiBetaEnabled: true };
 
     it.each([
@@ -232,12 +226,12 @@ describe("YouPageClient", () => {
       {
         who: "a member",
         props: { ...everything, adminSettingsChrome: inOrganization },
-        hidden: managerKeys,
+        hidden: [] as string[],
       },
       {
         who: "a personal workspace",
         props: everything,
-        hidden: companyKeys,
+        hidden: ["company"],
       },
       {
         who: "a reader without beta access",
@@ -284,9 +278,17 @@ describe("YouPageClient", () => {
       // Mailboxes has a row for each Mailbox instead, tested below.
       expect(keys.toSorted()).toEqual(
         NAV_DESTINATIONS.map(({ key }) => key)
-          .filter((key) => key !== "mailboxes")
+          .filter((key) => key !== "mailboxes" && !key.startsWith("company-"))
           .toSorted(),
       );
+    });
+
+    it("says Company once, on its row and not as a heading", () => {
+      renderYouPage({ adminSettingsChrome: inOrganization });
+
+      expect(screen.getAllByText("groups.company")).toEqual([
+        screen.getByText("groups.company", { selector: "a *" }),
+      ]);
     });
 
     it("names Content Studio and Competitors", () => {

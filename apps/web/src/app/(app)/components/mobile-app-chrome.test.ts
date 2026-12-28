@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { NAV_DESTINATIONS } from "@/app/components/sidebar/components/sidebar-sections";
+import { isPathActive } from "@/lib/utils/is-path-active";
 import {
   mobileTabPath,
   resolveMobileAppBackTarget,
@@ -128,13 +129,13 @@ const PAGES: Record<
   "/chat/join/[token]": ["bar", CHATS, "/chat/rooms"],
   "/chat/rooms": ["bar", CHATS, null],
   "/chat/rooms/[roomId]": ["no bar", CHATS, "/chat/rooms"],
-  "/company": ["bar", MENU, "/you"],
-  "/company/data-rooms": ["bar", MENU, "/you"],
+  "/company": ["bar", MENU, "/you/company"],
+  "/company/data-rooms": ["bar", MENU, "/you/company"],
   "/company/data-rooms/[id]": ["no bar", MENU, "/company/data-rooms"],
-  "/company/fundraising": ["bar", MENU, "/you"],
-  "/company/holidays": ["bar", MENU, "/you"],
-  "/company/profile": ["bar", MENU, "/you"],
-  "/company/team": ["bar", MENU, "/you"],
+  "/company/fundraising": ["bar", MENU, "/you/company"],
+  "/company/holidays": ["bar", MENU, "/you/company"],
+  "/company/profile": ["bar", MENU, "/you/company"],
+  "/company/team": ["bar", MENU, "/you/company"],
   "/competitors": ["bar", MENU, "/you"],
   "/connections": ["bar", MENU, "/you"],
   "/contacts": ["bar", MENU, "/you"],
@@ -207,6 +208,7 @@ const PAGES: Record<
   "/tasks/archived/[taskId]": ["no bar", TASKS, "/tasks/archived"],
   "/tiktok-studio": ["bar", MENU, "/you"],
   "/you": ["bar", MENU, null],
+  "/you/company": ["bar", MENU, "/you"],
   "/you/developer": ["bar", MENU, "/you"],
   "/you/help": ["bar", MENU, "/you"],
   "/you/legal": ["bar", MENU, "/you"],
@@ -274,7 +276,8 @@ describe("every page on a phone", () => {
   it.each(
     NAV_DESTINATIONS.map(({ href }) => href).filter((href) => href !== TASKS),
   )("treats the nav destination %s as a Menu page", (href) => {
-    expect(PAGES[href]).toEqual(["bar", MENU, "/you"]);
+    const list = isPathActive(href, "/company") ? "/you/company" : "/you";
+    expect(PAGES[href]).toEqual(["bar", MENU, list]);
   });
 });
 

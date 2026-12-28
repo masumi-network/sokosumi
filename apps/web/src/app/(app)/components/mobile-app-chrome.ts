@@ -14,6 +14,7 @@ import {
   scopedHref,
 } from "@/app/components/project-scope/project-scope-href";
 import { NAV_DESTINATIONS } from "@/app/components/sidebar/components/sidebar-sections";
+import { YOU_COMPANY_PATH } from "@/app/you/you-submenu-paths";
 
 /**
  * One rule for the phone's bottom bar and Back: every page sits one step under
@@ -71,6 +72,12 @@ const PARENTS: Readonly<Record<string, string>> = {
   "/documents": "/drive",
   "/fundraising": "/contacts",
   "/soko-bots": "/agents",
+  // Menu lists the Company pages in a list of their own.
+  ...Object.fromEntries(
+    NAV_DESTINATIONS.filter(({ group }) => group === "company").map(
+      ({ href }) => [href, YOU_COMPANY_PATH],
+    ),
+  ),
 };
 
 /**

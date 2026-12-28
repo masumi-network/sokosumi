@@ -25,6 +25,7 @@ describe("mobile tab destinations Instant Nav contract", () => {
     "chat/page.tsx",
     "chat/rooms/page.tsx",
     "you/page.tsx",
+    "you/company/page.tsx",
     "you/developer/page.tsx",
     "you/help/page.tsx",
     "you/legal/page.tsx",
@@ -34,6 +35,7 @@ describe("mobile tab destinations Instant Nav contract", () => {
     "chat/loading.tsx",
     "chat/rooms/loading.tsx",
     "you/loading.tsx",
+    "you/company/loading.tsx",
     "you/developer/loading.tsx",
     "you/help/loading.tsx",
     "you/legal/loading.tsx",
@@ -86,6 +88,7 @@ describe("mobile tab destinations Instant Nav contract", () => {
 
   it("You submenu loadings return MobileStackedMenuSkeleton", () => {
     for (const rel of [
+      "you/company/loading.tsx",
       "you/developer/loading.tsx",
       "you/help/loading.tsx",
       "you/legal/loading.tsx",
