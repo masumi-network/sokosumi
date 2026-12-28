@@ -208,6 +208,9 @@ export function AvatarStudio({
   // Setup pins Create to the foot, right under More details, so its fold opens
   // below the screen. Once the fold has its height, bring it up.
   const moreDetailsRef = useRef<HTMLButtonElement>(null);
+  // Setup hides this step with CSS; showing it again replays the open fold's
+  // animation, and only the press that opened the fold may scroll.
+  const justOpenedRef = useRef(false);
   const showMoreDetails = (behavior: ScrollBehavior) =>
     moreDetailsRef.current?.scrollIntoView({ block: "start", behavior });
   const code = formatAvatarCode(look);
@@ -387,6 +390,7 @@ export function AvatarStudio({
             <Collapsible
               onOpenChange={(open) => {
                 onMoreDetailsChange?.(open);
+                justOpenedRef.current = open;
                 // Without motion there is no animation to wait for.
                 if (open && matchesMediaQuery(REDUCED_MOTION_MEDIA_QUERY))
                   requestAnimationFrame(() => showMoreDetails("auto"));
@@ -411,9 +415,11 @@ export function AvatarStudio({
                 onAnimationEnd={(event) => {
                   if (
                     event.target === event.currentTarget &&
-                    event.currentTarget.dataset.state === "open"
-                  )
+                    justOpenedRef.current
+                  ) {
+                    justOpenedRef.current = false;
                     showMoreDetails("smooth");
+                  }
                 }}
               >
                 <div className="flex flex-col gap-5 pt-4 pb-2">{details}</div>

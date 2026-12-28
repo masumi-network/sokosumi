@@ -52,9 +52,13 @@ export const ROOM_QUOTE_CLAMP_CLASSNAME = "line-clamp-4 max-h-[6.5rem]";
 /**
  * Collapsed preview height for primary message bodies (taller than quotes).
  * A height, not line-clamp: Chromium's line-clamp skips lines inside tables
- * and code blocks, so bodies made of them never collapsed. 16 lines at 24px.
+ * and code blocks, so bodies made of them never collapsed. 16 lines at 24px,
+ * or 32 below `md`: a phone wraps the same words to over three times the
+ * lines, which hid the end of ordinary Soko Bot answers. The transcript's row
+ * estimate (`transcript-viewport-model.ts`) counts the same lines.
  */
-export const MESSAGE_BODY_CLAMP_CLASS = "max-h-96 overflow-hidden";
+export const MESSAGE_BODY_CLAMP_CLASS =
+  "max-h-96 max-md:max-h-192 overflow-hidden";
 
 export interface DirectParticipantPreview {
   id: string;

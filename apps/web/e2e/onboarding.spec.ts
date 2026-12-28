@@ -295,6 +295,15 @@ test("a new visitor signs up and meets their Soko Bot", async ({
     "true",
     "a pick survives folding More details",
   );
+  // Back to the name and on again, with the fold open: the step starts at
+  // its heading, not where the fold once scrolled to.
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const look = page.getByRole("heading", { name: `Choose a look for ${BOT}` });
+  await look.waitFor();
+  // elapsed-time: outlast the fold's replayed animation and a smooth scroll.
+  await page.waitForTimeout(1_000);
+  await expect(look).toBeInViewport();
   const star = headwear.getByRole("radio", { name: "Star" });
   await star.focus();
   // Focusing scrolls the fold; read both boxes again until it has settled.

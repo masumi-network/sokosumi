@@ -226,12 +226,18 @@ describe("estimateTranscriptRowHeight", () => {
     expect(estimateTranscriptRowHeight(lines, PHONE)).toBe(80 + 2 * 24);
   });
 
-  it("stops at the 16 lines the body is clamped to", () => {
+  it("stops at the lines the body is clamped to: 32 on a phone, 16 above", () => {
     const huge = row(1);
     if (huge.kind === "message") {
       huge.message.content = "x".repeat(10_000);
     }
-    expect(estimateTranscriptRowHeight(huge, PHONE)).toBe(80 + 15 * 24);
+    expect(estimateTranscriptRowHeight(huge, PHONE)).toBe(80 + 31 * 24);
+    expect(
+      estimateTranscriptRowHeight(huge, {
+        listWidth: 700,
+        viewportWidth: 768,
+      }),
+    ).toBe(80 + 15 * 24);
   });
 
   it("treats a whitespace image URL as text-only", () => {

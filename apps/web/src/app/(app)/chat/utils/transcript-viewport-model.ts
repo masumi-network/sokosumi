@@ -28,8 +28,9 @@ const UNFURL_IMAGE_HEIGHT_PX = 250;
 /** Body `leading-6`. */
 const BODY_LINE_HEIGHT_PX = 24;
 
-/** The row caps a collapsed body at this many lines (`max-h-96`). */
+/** The lines `MESSAGE_BODY_CLAMP_CLASS` caps a collapsed body at. */
 const BODY_CLAMP_LINES = 16;
+const PHONE_BODY_CLAMP_LINES = 32;
 
 /** List `px-5` on both sides, the `size-8` avatar and the `gap-3.5` after it. */
 const ROW_INSET_PX = 86;
@@ -59,7 +60,8 @@ function estimateBodyLines(
     return 1;
   }
   const { listWidth, viewportWidth } = space;
-  const fontPx = viewportWidth < MOBILE_BREAKPOINT ? 16 : 14;
+  const isPhone = viewportWidth < MOBILE_BREAKPOINT;
+  const fontPx = isPhone ? 16 : 14;
   // Inter averages about half an em a character.
   const charsPerLine = Math.max(
     Math.floor((listWidth - ROW_INSET_PX) / (fontPx / 2)),
@@ -69,7 +71,7 @@ function estimateBodyLines(
   for (const paragraph of content.split("\n")) {
     lines += Math.max(Math.ceil(paragraph.length / charsPerLine), 1);
   }
-  return Math.min(lines, BODY_CLAMP_LINES);
+  return Math.min(lines, isPhone ? PHONE_BODY_CLAMP_LINES : BODY_CLAMP_LINES);
 }
 
 /**

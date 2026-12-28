@@ -100,6 +100,7 @@ interface MockSocialButtonProps {
   className?: string;
   disabled?: boolean;
   icon?: React.ComponentType<{ size: string | number; color: string }>;
+  iconSize?: string;
   onClick?: () => void;
   text?: string;
   children?: React.ReactNode;
@@ -109,6 +110,7 @@ function MockSocialButton({
   className,
   disabled,
   icon: Icon,
+  iconSize = "26px",
   onClick,
   text,
   children = text,
@@ -120,7 +122,7 @@ function MockSocialButton({
       disabled={disabled}
       onClick={onClick}
     >
-      {Icon ? <Icon size="26px" color="" /> : null}
+      {Icon ? <Icon size={iconSize} color="" /> : null}
       {children}
     </button>
   );
@@ -166,8 +168,8 @@ describe("SocialButtons", () => {
       });
       const xButton = screen.getByRole("button", { name: "continue-with-X" });
       const xSvg = xButton.querySelector("svg");
-      expect(xSvg).toHaveAttribute("width", "26px");
-      expect(xSvg).toHaveAttribute("height", "26px");
+      expect(xSvg).toHaveAttribute("width", "20px");
+      expect(xSvg).toHaveAttribute("height", "20px");
       expect(xSvg).toHaveAttribute("viewBox", "-4 -4 32 32");
       await userEvent.click(xButton);
       expect(mockSocialSignIn).toHaveBeenCalledWith(

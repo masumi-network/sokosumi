@@ -450,6 +450,35 @@ describe("AvatarStudio", () => {
     vi.restoreAllMocks();
   });
 
+  // Setup hides this step behind Name; showing it again replays the open fold's
+  // animation, which must not drag the reader past the heading.
+  it("in setup stays put when the open fold's animation replays", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {});
+    render(
+      withIntl(
+        <AvatarStudio
+          compact
+          code={formatAvatarCode(fox)}
+          onChange={vi.fn()}
+        />,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: /More details/ }));
+    const fold = screen
+      .getByRole("radiogroup", { name: "Background" })
+      .closest("[data-state]") as Element;
+    fireEvent.animationEnd(fold);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    fireEvent.animationEnd(fold);
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
   // Setup shows a small live preview in its pinned bar while the big one is scrolled away.
   it("in setup tells the caller when More details opens and closes", async () => {
     const user = userEvent.setup();
