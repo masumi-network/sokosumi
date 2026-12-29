@@ -25,7 +25,8 @@ function activitySignature(activity: Activity): string {
 /**
  * Polls `activityEndpoint` on mount, on a 2.5 s interval, and on tab
  * visibility return, invoking `onActivityChanged` whenever the bot's activity
- * signature moves or a turn is in flight.
+ * signature moves or a turn is in flight. A 401 pauses the interval; returning
+ * to the tab or window asks again.
  */
 export function useSokoBotActivityProbe(
   activityEndpoint: string,
@@ -36,6 +37,7 @@ export function useSokoBotActivityProbe(
   useEffect(() => {
     let stopped = false;
     let probing = false;
+    let signedOut = false;
 
     /**
      * Reads the probe. Bounded and one at a time, so a stalled proxy cannot
@@ -56,6 +58,7 @@ export function useSokoBotActivityProbe(
           cache: "no-store",
           signal: controller.signal,
         });
+        signedOut = response.status === 401;
         if (!response.ok) return null;
         const body = (await response.json()) as { activity?: Activity | null };
         return body.activity ?? null;
@@ -88,15 +91,22 @@ export function useSokoBotActivityProbe(
     // between the server render and hydration, and waiting a full interval to
     // ask would miss a short one entirely.
     void tick();
-    const interval = setInterval(() => void tick(), PROBE_MS);
+    const interval = setInterval(() => {
+      if (!signedOut) void tick();
+    }, PROBE_MS);
     const onVisibility = () => {
       if (document.visibilityState === "visible") void tick();
     };
+    const onFocus = () => {
+      if (signedOut) void tick();
+    };
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
     return () => {
       stopped = true;
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
     };
   }, [onActivityChanged, activityEndpoint]);
 }

@@ -29,6 +29,7 @@ export type LiveSokoBotFields = Omit<
 /**
  * Polls the sidebar Soko Bot's status and last activity while the tab is
  * visible, discarding any stale poll overlay when `botIdentity` changes.
+ * A 401 pauses the interval; returning to the tab or window asks again.
  */
 export function useLiveSokoBotPoll(
   botIdentity: unknown,
@@ -45,6 +46,7 @@ export function useLiveSokoBotPoll(
   useEffect(() => {
     let stopped = false;
     let asking = false;
+    let signedOut = false;
 
     async function ask() {
       if (stopped || asking || document.visibilityState !== "visible") return;
@@ -55,6 +57,7 @@ export function useLiveSokoBotPoll(
           cache: "no-store",
           signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
         });
+        signedOut = response.status === 401;
         if (!response.ok) return;
         const body = activityResponseSchema.safeParse(await response.json());
         if (body.success && !stopped) {
@@ -71,13 +74,20 @@ export function useLiveSokoBotPoll(
     }
 
     void ask();
-    const interval = setInterval(() => void ask(), POLL_MS);
+    const interval = setInterval(() => {
+      if (!signedOut) void ask();
+    }, POLL_MS);
     const onVisibility = () => void ask();
+    const onFocus = () => {
+      if (signedOut) void ask();
+    };
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
     return () => {
       stopped = true;
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
     };
   }, []);
 
