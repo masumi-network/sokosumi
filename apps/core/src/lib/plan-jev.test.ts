@@ -7,7 +7,10 @@ import {
   it,
   vi,
 } from "vitest";
+import { organizerJevTimeoutMs } from "@/services/cmo-context-organizer";
 import { expectCoreLogWhys } from "@/test/core-log";
+
+import { classifierAttemptTimeoutMs } from "./soko-bot/classifier";
 
 const JEV = "https://ai-gateway.vercel.sh/v4/ai/decision-model";
 
@@ -19,6 +22,8 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  // The static imports above load the Gateway guard; each test loads its own.
+  vi.resetModules();
   vi.stubEnv("SOKO_BOT_LOCAL_CHATGPT_PLAN", "1");
 });
 
@@ -87,13 +92,7 @@ describe("plan runs with real Jev", () => {
     ).toEqual({ environment: "local-chatgpt-plan-real-jev" });
   });
 
-  it("uses Jev's own timeouts with real Jev and the stand-in's otherwise", async () => {
-    const { classifierAttemptTimeoutMs } = await import(
-      "./soko-bot/classifier"
-    );
-    const { organizerJevTimeoutMs } = await import(
-      "@/services/cmo-context-organizer"
-    );
+  it("uses Jev's own timeouts with real Jev and the stand-in's otherwise", () => {
     const real = {
       ...process.env,
       SOKO_BOT_LOCAL_CHATGPT_PLAN: "1",
