@@ -541,6 +541,7 @@ export const invoiceAdminService = {
     credits: number;
     ttlDays: number | null;
     priceId: string | null;
+    grantedByUserId: string;
   }): Promise<InvoiceSummary> {
     if (!isPositiveIntegerCredits(params.credits)) {
       throw new InvoiceValidationError("Credits must be a positive integer");
@@ -585,6 +586,7 @@ export const invoiceAdminService = {
       priceId: price.id,
       currency: price.currency,
       ttlDays: params.ttlDays ?? undefined,
+      grantedByUserId: params.grantedByUserId,
     });
 
     // A non-free grant must cost something. Billing `quantity × price` lets
@@ -685,7 +687,10 @@ export const invoiceAdminService = {
    * `invoice.paid` webhook later arrives (or is retried). Returns null when
    * the invoice does not exist, so the caller can surface a 404.
    */
-  async markInvoicePaid(invoiceId: string): Promise<InvoiceSummary | null> {
+  async markInvoicePaid(
+    invoiceId: string,
+    paidByUserId: string,
+  ): Promise<InvoiceSummary | null> {
     let existing: Stripe.Invoice;
     try {
       existing = await stripeClient.getInvoice(invoiceId);
@@ -709,7 +714,7 @@ export const invoiceAdminService = {
     const paidInvoice =
       existing.status === "paid"
         ? existing
-        : await stripeClient.payInvoiceOutOfBand(invoiceId);
+        : await stripeClient.payInvoiceOutOfBand(invoiceId, paidByUserId);
 
     await grantCreditsForPaidInvoice(paidInvoice, target);
 

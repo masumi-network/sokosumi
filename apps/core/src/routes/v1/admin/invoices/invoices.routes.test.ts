@@ -215,7 +215,7 @@ describe("admin invoices routes", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.data.status).toBe("paid");
-    expect(markInvoicePaidMock).toHaveBeenCalledWith("in_1");
+    expect(markInvoicePaidMock).toHaveBeenCalledWith("in_1", "user_admin");
   });
 
   it("deletes an invoice and returns 204", async () => {

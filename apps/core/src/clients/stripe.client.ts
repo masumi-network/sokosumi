@@ -801,6 +801,8 @@ export const stripeClient = {
     priceId: string;
     currency: string;
     ttlDays?: number;
+    /** The admin who makes the invoice; the grant records them. */
+    grantedByUserId?: string;
     daysUntilDue?: number;
     description?: string;
     /** When set, applies this coupon as a discount on the credit line
@@ -811,6 +813,9 @@ export const stripeClient = {
       credits: String(params.credits),
       grant_source: "admin_one_time_credit",
       ...(params.ttlDays ? { ttl_days: String(params.ttlDays) } : {}),
+      ...(params.grantedByUserId
+        ? { granted_by_user_id: params.grantedByUserId }
+        : {}),
     };
 
     // Create the (empty) invoice first, then attach the line item to *this*
@@ -858,7 +863,14 @@ export const stripeClient = {
    * Stripe). Returns the updated invoice with line items expanded so callers
    * can run the invoice-paid automation directly.
    */
-  async payInvoiceOutOfBand(invoiceId: string): Promise<Stripe.Invoice> {
+  async payInvoiceOutOfBand(
+    invoiceId: string,
+    paidByUserId: string,
+  ): Promise<Stripe.Invoice> {
+    // Stripe merges metadata keys, so the grant's own keys stay.
+    await stripe.invoices.update(invoiceId, {
+      metadata: { paid_by_user_id: paidByUserId },
+    });
     return await stripe.invoices.pay(invoiceId, {
       paid_out_of_band: true,
       expand: ["lines.data.price.product"],

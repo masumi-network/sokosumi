@@ -150,10 +150,15 @@ describe("invoiceAdminService.createInvoice", () => {
       credits: 10,
       ttlDays: null,
       priceId: null,
+      grantedByUserId: "admin_1",
     });
 
     expect(createAdminInvoiceMock).toHaveBeenCalledWith(
-      expect.objectContaining({ customerId: "cus_org", credits: 10 }),
+      expect.objectContaining({
+        customerId: "cus_org",
+        credits: 10,
+        grantedByUserId: "admin_1",
+      }),
     );
     expect(createAdminInvoiceMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "couponId",
@@ -179,6 +184,7 @@ describe("invoiceAdminService.createInvoice", () => {
       credits: 5,
       ttlDays: null,
       priceId: null,
+      grantedByUserId: "admin_1",
     });
 
     expect(createAdminInvoiceMock).toHaveBeenCalledWith(
@@ -207,6 +213,7 @@ describe("invoiceAdminService.createInvoice", () => {
       credits: 5,
       ttlDays: null,
       priceId: null,
+      grantedByUserId: "admin_1",
     });
 
     expect(createUserCustomerMock).toHaveBeenCalledWith({
@@ -237,6 +244,7 @@ describe("invoiceAdminService.createInvoice", () => {
       credits: 10,
       ttlDays: null,
       priceId: null,
+      grantedByUserId: "admin_1",
     });
 
     expect(handleInvoicePaidEventMock).not.toHaveBeenCalled();
@@ -265,6 +273,7 @@ describe("invoiceAdminService.createInvoice", () => {
         credits: 1,
         ttlDays: null,
         priceId: null,
+        grantedByUserId: "admin_1",
       }),
     ).rejects.toThrow(InvoiceValidationError);
     // Must not silently grant free credits for a paid grant.
@@ -278,6 +287,7 @@ describe("invoiceAdminService.createInvoice", () => {
         credits: 1.5,
         ttlDays: null,
         priceId: null,
+        grantedByUserId: "admin_1",
       }),
     ).rejects.toThrow("Credits must be a positive integer");
   });
@@ -289,6 +299,7 @@ describe("invoiceAdminService.createInvoice", () => {
         credits: 10,
         ttlDays: 4000,
         priceId: null,
+        grantedByUserId: "admin_1",
       }),
     ).rejects.toThrow("Expiry must be a positive integer of at most 3650 days");
   });
@@ -314,6 +325,7 @@ describe("invoiceAdminService.createInvoice", () => {
         credits: 10,
         ttlDays: null,
         priceId: null,
+        grantedByUserId: "admin_1",
       }),
     ).rejects.toThrow(
       "Recipient billing address with country is required for invoicing",
@@ -341,6 +353,7 @@ describe("invoiceAdminService.createInvoice", () => {
         credits: 10,
         ttlDays: null,
         priceId: null,
+        grantedByUserId: "admin_1",
       }),
     ).rejects.toThrow(
       "Recipient billing address with country is required for invoicing",
@@ -661,7 +674,10 @@ describe("invoiceAdminService.markInvoicePaid", () => {
   it("returns null when the invoice cannot be retrieved", async () => {
     getInvoiceMock.mockRejectedValue(new Error("No such invoice"));
 
-    const summary = await invoiceAdminService.markInvoicePaid("missing");
+    const summary = await invoiceAdminService.markInvoicePaid(
+      "missing",
+      "admin_1",
+    );
 
     expect(summary).toBeNull();
     expect(payInvoiceOutOfBandMock).not.toHaveBeenCalled();
@@ -683,7 +699,10 @@ describe("invoiceAdminService.markInvoicePaid", () => {
     });
     creditBucketFindFirstMock.mockResolvedValue({ id: "cb_1" });
 
-    const summary = await invoiceAdminService.markInvoicePaid("in_1");
+    const summary = await invoiceAdminService.markInvoicePaid(
+      "in_1",
+      "admin_1",
+    );
 
     expect(getOrganizationByStripeCustomerIdMock).not.toHaveBeenCalled();
     expect(payInvoiceOutOfBandMock).not.toHaveBeenCalled();
@@ -718,7 +737,10 @@ describe("invoiceAdminService.markInvoicePaid", () => {
     });
     creditBucketFindFirstMock.mockResolvedValue({ id: "cb_1" });
 
-    const summary = await invoiceAdminService.markInvoicePaid("in_1");
+    const summary = await invoiceAdminService.markInvoicePaid(
+      "in_1",
+      "admin_1",
+    );
 
     expect(creditBucketFindFirstMock).toHaveBeenCalledWith({
       where: { organizationId: "org_1", referenceId: "org:ref" },
@@ -754,9 +776,12 @@ describe("invoiceAdminService.markInvoicePaid", () => {
     });
     creditBucketFindFirstMock.mockResolvedValue({ id: "cb_1" });
 
-    const summary = await invoiceAdminService.markInvoicePaid("in_1");
+    const summary = await invoiceAdminService.markInvoicePaid(
+      "in_1",
+      "admin_1",
+    );
 
-    expect(payInvoiceOutOfBandMock).toHaveBeenCalledWith("in_1");
+    expect(payInvoiceOutOfBandMock).toHaveBeenCalledWith("in_1", "admin_1");
     expect(handleInvoicePaidEventMock).toHaveBeenCalledTimes(1);
     expect(summary?.status).toBe("paid");
   });
@@ -771,9 +796,9 @@ describe("invoiceAdminService.markInvoicePaid", () => {
       amount_due: 1000,
     });
 
-    await expect(invoiceAdminService.markInvoicePaid("in_1")).rejects.toThrow(
-      "Invoice is not an admin invoice",
-    );
+    await expect(
+      invoiceAdminService.markInvoicePaid("in_1", "admin_1"),
+    ).rejects.toThrow("Invoice is not an admin invoice");
 
     expect(payInvoiceOutOfBandMock).not.toHaveBeenCalled();
   });

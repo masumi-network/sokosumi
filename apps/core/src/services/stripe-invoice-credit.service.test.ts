@@ -148,6 +148,7 @@ interface CreatedTransactionCall {
         referenceId: string;
         referenceType?: string;
         userId?: string | null;
+        grantedByUserId?: string;
       };
     };
     organization?: {
@@ -885,6 +886,29 @@ describe("handleInvoicePaidEvent", () => {
       },
     });
     expect(createTransactionMock).not.toHaveBeenCalled();
+  });
+
+  it("records on a top-up the admin who made its invoice", async () => {
+    mockOrganizationInvoiceContext([{ role: "owner", userId: "owner-1" }]);
+
+    const { handleInvoicePaidEvent } = await import(
+      "./stripe-invoice-credit.service"
+    );
+
+    await handleInvoicePaidEvent(
+      createInvoice({
+        billingReason: "manual",
+        id: "in_admin_topup",
+        lines: [{ productId: "prod_credit", quantity: 1 }],
+        metadata: { credits: "100", granted_by_user_id: "admin-1" },
+      }) as never,
+    );
+
+    const createCall = createTransactionMock.mock
+      .calls[0][0] as CreatedTransactionCall;
+    expect(createCall.data.sourceCreditBucket.create.grantedByUserId).toBe(
+      "admin-1",
+    );
   });
 
   it("keeps organization top-up grants shared", async () => {

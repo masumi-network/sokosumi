@@ -26,6 +26,8 @@ interface GrantFreeCreditsParams extends CreditBucketProjectOption {
   grantId: string;
   organizationId: string | null;
   referenceNote: string | null;
+  /** The admin who made the grant, when one did. */
+  grantedByUserId?: string;
   splitSql?: boolean;
   targetId: string;
   targetType: "user" | "organization";
@@ -98,6 +100,7 @@ export async function grantFreeCredits(
         projectId: params.projectId,
         referenceId,
         referenceNote: params.referenceNote,
+        grantedByUserId: params.grantedByUserId,
         referenceType: params.referenceType ?? CreditBucketReferenceType.FREE,
         transactionUserId: params.transactionUserId,
         userId: bucketUserId,
@@ -123,6 +126,9 @@ export async function grantFreeCredits(
           }),
           referenceId,
           referenceNote: params.referenceNote,
+          ...(params.grantedByUserId && {
+            grantedByUserId: params.grantedByUserId,
+          }),
           referenceType: params.referenceType ?? CreditBucketReferenceType.FREE,
           userId: bucketUserId,
         },

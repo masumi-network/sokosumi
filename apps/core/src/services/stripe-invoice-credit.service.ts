@@ -730,6 +730,8 @@ export async function handleInvoicePaidEvent(
   }
 
   const owner = invoiceCreditOwner(organizationId, userId, invoiceId);
+  // Set on admin invoices when they are made (`createAdminInvoice`).
+  const grantedByUserId = invoice.metadata?.granted_by_user_id;
   const scope = createNetworkScope("mainnet");
   let creditsGranted = false;
 
@@ -744,6 +746,7 @@ export async function handleInvoicePaidEvent(
         entry: item.entry,
         expiresAt: item.expiresAt,
         referenceType: item.referenceType,
+        ...(item.entry === "topup" && { grantedByUserId }),
         // A replay reads its existing reference without converting the amount.
         get cents() {
           return convertCreditsToCents(item.credits);

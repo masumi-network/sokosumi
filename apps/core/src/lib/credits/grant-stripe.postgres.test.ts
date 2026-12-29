@@ -515,7 +515,7 @@ describe.runIf(enabled)(
         const f = await fixture(`admin-pay-${org}`, org);
         state.invoice = invoice(f, "one-time");
         state.invoice.status = "open";
-        const pay = () => core.admin.markInvoicePaid(`in_${f.name}`);
+        const pay = () => core.admin.markInvoicePaid(`in_${f.name}`, "admin_1");
         await record(f, f.name, pay);
         state.invoice.status = "paid";
         await record(f, `${f.name} replay`, pay);
@@ -545,7 +545,9 @@ describe.runIf(enabled)(
     it("admin refuses to report a grant when the paid invoice gave nothing", async () => {
       const f = await fixture("admin-missing-grant", false);
       state.invoice = invoice(f, "nothing");
-      await record(f, f.name, () => core.admin.markInvoicePaid(`in_${f.name}`));
+      await record(f, f.name, () =>
+        core.admin.markInvoicePaid(`in_${f.name}`, "admin_1"),
+      );
     });
     it("mixed invoice with one reference already granted", async () => {
       const f = await fixture("mixed-replay", false);
@@ -564,7 +566,7 @@ describe.runIf(enabled)(
         amount_due: 0,
       };
       await record(f, "admin free", () =>
-        core.admin.markInvoicePaid(`in_${f.name}`),
+        core.admin.markInvoicePaid(`in_${f.name}`, "admin_1"),
       );
     });
     it("admin-issued paid invoice", async () => {
@@ -576,6 +578,7 @@ describe.runIf(enabled)(
           credits: 7,
           ttlDays: 3,
           priceId: null,
+          grantedByUserId: "admin_1",
         }),
       );
     });

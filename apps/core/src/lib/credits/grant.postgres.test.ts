@@ -969,6 +969,33 @@ describe.skipIf(!enabled)(
       });
 
       it(
+        "records the admin who made the grant, and none without one",
+        async () => {
+          const { userId } = await person("granted-by person");
+          const recordedBy = async (grantedByUserId?: string) => {
+            const { bucketId } = await freeCreditAdminService.grantFreeCredits({
+              ...toPerson(userId),
+              grantedByUserId,
+            });
+            const where = { id: bucketId };
+            // A default read, as the owner's routes make, never carries it.
+            expect(
+              await mainnet().creditBucket.findUniqueOrThrow({ where }),
+            ).not.toHaveProperty("grantedByUserId");
+            const bucket = await mainnet().creditBucket.findUniqueOrThrow({
+              where,
+              select: { grantedByUserId: true },
+            });
+            return bucket.grantedByUserId;
+          };
+
+          expect(await recordedBy("admin_1")).toBe("admin_1");
+          expect(await recordedBy()).toBeNull();
+        },
+        CASE_TIMEOUT,
+      );
+
+      it(
         "grants a person credits with a note and an expiry, and wakes their Task",
         async () => {
           const { userId, taskIds } = await person("admin's person");
