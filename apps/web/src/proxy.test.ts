@@ -313,6 +313,34 @@ describe("proxy", () => {
     expect(getSessionCookieMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "/signin",
+    "/signin?returnUrl=%2Fchat",
+    "/signup",
+    "/forgot-password",
+    "/reset-password",
+    "/health",
+  ])("answers 405 to a POST that is not a server action: %s", async (path) => {
+    const { NextRequest } = await import("next/server");
+    const { proxy } = await import("./proxy");
+    getSessionCookieMock.mockReturnValue(null);
+    const url = `https://app.example.com${path}`;
+
+    const refused = await proxy(new NextRequest(url, { method: "POST" }));
+    expect(refused.status).toBe(405);
+    expect(refused.headers.get("Allow")).toBe("GET, HEAD");
+    expect(refused.headers.get("X-Content-Type-Options")).toBe("nosniff");
+
+    const action = await proxy(
+      new NextRequest(url, {
+        method: "POST",
+        headers: { "Next-Action": "action-id" },
+      }),
+    );
+    expect(action.status).toBe(200);
+    expect((await proxy(new NextRequest(url))).status).toBe(200);
+  });
+
   it("passes Sentry tunnel posts through without a session", async () => {
     const { NextRequest } = await import("next/server");
     const { proxy } = await import("./proxy");

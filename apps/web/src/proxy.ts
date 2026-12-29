@@ -66,6 +66,15 @@ const EXCLUDED_PATHS = [
   "/maintenance",
 ];
 
+// Pages with no form that posts to them: only server actions send a POST here.
+const ACTION_ONLY_POST_PATHS = new Set([
+  "/signin",
+  "/signup",
+  "/forgot-password",
+  "/reset-password",
+  "/health",
+]);
+
 // Consent documents contain no workspace data. Their server actions still
 // require the authenticated initiating viewer and workspace. Match exactly so
 // callback credentials cannot enter a sign-in URL after a session expires.
@@ -116,6 +125,19 @@ export async function proxy(request: NextRequest) {
     const appRedirect = NextResponse.redirect(new URL("/", request.url));
     applyDocumentSecurityHeaders(appRedirect, securityHeaderOptions);
     return appRedirect;
+  }
+
+  if (
+    request.method === "POST" &&
+    ACTION_ONLY_POST_PATHS.has(pathname) &&
+    !request.headers.has("next-action")
+  ) {
+    const methodNotAllowed = new NextResponse(null, {
+      status: 405,
+      headers: { Allow: "GET, HEAD" },
+    });
+    applyDocumentSecurityHeaders(methodNotAllowed, securityHeaderOptions);
+    return methodNotAllowed;
   }
 
   const response = NextResponse.next();
