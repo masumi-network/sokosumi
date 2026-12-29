@@ -360,7 +360,7 @@ describe("launchSoundGraph", () => {
       shape,
       gain: 0.5,
     }).join(";");
-    expect(graph).toContain("atempo=1.00000,adelay=120:all=1,");
+    expect(graph).toContain("atempo=1.00000,adelay=120:all=1,asetpts=N/SR/TB,");
     expect(graph).not.toContain("atrim=start");
   });
 });

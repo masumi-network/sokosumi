@@ -43,8 +43,8 @@ const SCOPE = {
 };
 const RANGE = { from: "2026-10-01", to: "2026-10-04" };
 
-// The fixture tables roll back when this connection closes; never uses the application's DATABASE_URL.
-describe.runIf(process.env.NEWSLETTER_ANALYTICS_TEST_DATABASE_URL)(
+// The fixture tables roll back when this connection closes.
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
   "newsletter analytics SQL behaviour",
   () => {
     let client: Client;
@@ -52,7 +52,7 @@ describe.runIf(process.env.NEWSLETTER_ANALYTICS_TEST_DATABASE_URL)(
 
     beforeAll(async () => {
       client = new Client({
-        connectionString: process.env.NEWSLETTER_ANALYTICS_TEST_DATABASE_URL,
+        connectionString: process.env.DATABASE_URL,
       });
       await client.connect();
       const schema = `newsletter_analytics_${randomUUID().replaceAll("-", "")}`;
@@ -85,10 +85,15 @@ describe.runIf(process.env.NEWSLETTER_ANALYTICS_TEST_DATABASE_URL)(
     });
     beforeEach(async () => {
       await client.query("SAVEPOINT newsletter_analytics_case");
-      m.raw.mockImplementation(
-        async (query: Prisma.Sql) =>
-          (await client.query(query.text, query.values)).rows,
-      );
+      // The service reads in parallel; one connection takes one query at a time.
+      let last: Promise<unknown> = Promise.resolve();
+      m.raw.mockImplementation((query: Prisma.Sql) => {
+        const rows = last.then(
+          async () => (await client.query(query.text, query.values)).rows,
+        );
+        last = rows;
+        return rows;
+      });
     });
     afterEach(async () => {
       await client.query(

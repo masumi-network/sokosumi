@@ -1,38 +1,29 @@
 import { randomUUID } from "node:crypto";
 import type { createPrismaClient } from "@sokosumi/database/client";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
-vi.mock("@/lib/db/prisma", async () => {
-  const { createPrismaClient } = await import("@sokosumi/database/client");
-  const value = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-  if (!value) throw new Error("Explicit disposable local database required");
-  const url = new URL(value);
-  if (
-    url.hostname !== "127.0.0.1" ||
-    url.port !== "55439" ||
-    ![
-      "/soko_reliability_verified",
-      "/soko_reliability_integrated",
-      "/soko_reliability_integrated_6e",
-    ].includes(url.pathname)
-  ) {
-    throw new Error(
-      "Only the disposable local reliability database is allowed",
-    );
-  }
-  return { default: createPrismaClient(value) };
-});
 vi.mock("@/lib/ably/publish", () => ({
   publishTaskEventData: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/helpers/task-notifications", () => ({
   notifyTaskStatusEvent: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
+vi.mock("@vercel/functions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/functions")>()),
+  waitUntil: vi.fn(),
+}));
 
-const databaseUrl = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-describe.skipIf(!databaseUrl)(
-  "schedule receipt transactions (isolated local database)",
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
+  "schedule receipt transactions",
   () => {
     let db: ReturnType<typeof createPrismaClient>;
     let service: InstanceType<
@@ -45,9 +36,6 @@ describe.skipIf(!databaseUrl)(
     let turnId: string;
 
     beforeAll(async () => {
-      const { testNetworkScope } = await import(
-        "@/test-fixtures/network-scope"
-      );
       db = (await import("@/lib/db/prisma")).default;
       service = new (
         await import("./soko-bot-runtime.service")
@@ -66,6 +54,9 @@ describe.skipIf(!databaseUrl)(
       await db.sokoBot.create({
         data: { id: botId, userId, workspaceId, status: "RUNNING" },
       });
+    });
+    // Vitest restores spies between tests.
+    beforeEach(() => {
       vi.spyOn(service, "authorize").mockImplementation(async () => ({
         provenance: { network: "mainnet" },
         scope: testNetworkScope(),
@@ -109,12 +100,27 @@ describe.skipIf(!databaseUrl)(
     });
     afterAll(async () => {
       if (!db) return;
+      await db.taskSchedule.deleteMany({ where: { workspaceId } });
+      await db.task.deleteMany({ where: { workspaceId } });
       await db.user.deleteMany({ where: { id: userId } });
       await db.$disconnect();
     });
     async function fixture() {
       const turn = await db.sokoBotTurn.create({
         data: {
+          contextSnapshot: {
+            create: {
+              generatedAt: new Date(),
+              schemaVersion: 1,
+              hash: "fixture",
+              packet: { trigger: { askedBy: { kind: "OWNER" } } },
+              byteSize: 2,
+              tokenEstimate: 1,
+              counts: {},
+              omissions: [],
+            },
+          },
+          network: "mainnet",
           sokoBotId: botId,
           requestedByUserId: userId,
           workspaceId,
@@ -152,7 +158,7 @@ describe.skipIf(!databaseUrl)(
       await service.executeTool(input);
       await service.executeTool({ ...input, toolCallId: "retry" });
       expect(
-        await db.sokoBotSchedule.count({
+        await testNetworkScope().networkDb.sokoBotSchedule.count({
           where: { sokoBotId: botId, name: scheduleInput.name },
         }),
       ).toBe(1);
@@ -187,7 +193,9 @@ describe.skipIf(!databaseUrl)(
         }),
       ).rejects.toThrow("no longer writable");
       expect(
-        await db.sokoBotSchedule.findUnique({ where: { id: schedule.id } }),
+        await testNetworkScope().networkDb.sokoBotSchedule.findUnique({
+          where: { id: schedule.id },
+        }),
       ).toMatchObject({ prompt: scheduleInput.prompt });
       expect(
         await db.sokoBotToolCall.count({
@@ -213,15 +221,16 @@ describe.skipIf(!databaseUrl)(
         const bot = await db.sokoBot.create({
           data: { userId: other.id, workspaceId: workspace.id },
         });
-        const schedule = await db.sokoBotSchedule.create({
-          data: {
-            ...scheduleInput,
-            requestedByUserId: other.id,
-            workspaceId: workspace.id,
-            sokoBotId: bot.id,
-            nextRunAt: new Date(),
-          },
-        });
+        const schedule =
+          await testNetworkScope().networkDb.sokoBotSchedule.create({
+            data: {
+              ...scheduleInput,
+              requestedByUserId: other.id,
+              workspaceId: workspace.id,
+              sokoBotId: bot.id,
+              nextRunAt: new Date(),
+            },
+          });
         await expect(
           service.executeTool({
             sessionId,
@@ -232,7 +241,9 @@ describe.skipIf(!databaseUrl)(
           }),
         ).rejects.toThrow("Schedule not found");
         expect(
-          await db.sokoBotSchedule.findUnique({ where: { id: schedule.id } }),
+          await testNetworkScope().networkDb.sokoBotSchedule.findUnique({
+            where: { id: schedule.id },
+          }),
         ).toMatchObject({ enabled: true });
       } finally {
         await db.user.delete({ where: { id: other.id } });

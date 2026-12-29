@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import Redis from "ioredis";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   acquireExportLease,
   exportAdmissionKeys,
@@ -10,9 +18,9 @@ import {
 const mock = vi.hoisted(() => ({ client: vi.fn() }));
 vi.mock("@/lib/redis", () => ({ getRedisClient: mock.client }));
 
-// Explicit socket only. Never fall back to an application's Redis credentials.
-const socket = process.env.EXPORT_ADMISSION_REDIS_SOCKET;
-describe.skipIf(!socket)("export admission against disposable Redis", () => {
+// Explicit URL only. Never fall back to an application's Redis credentials.
+const url = process.env.REDIS_TEST_URL;
+describe.skipIf(!url)("export admission against disposable Redis", () => {
   let redis: Redis;
   const users: string[] = [];
   function user() {
@@ -21,12 +29,13 @@ describe.skipIf(!socket)("export admission against disposable Redis", () => {
     return id;
   }
   beforeAll(async () => {
-    redis = new Redis({
-      path: socket,
+    redis = new Redis(url ?? "", {
       lazyConnect: true,
       maxRetriesPerRequest: 0,
     });
     await redis.connect();
+  });
+  beforeEach(() => {
     mock.client.mockReturnValue(redis);
   });
   afterAll(async () => {

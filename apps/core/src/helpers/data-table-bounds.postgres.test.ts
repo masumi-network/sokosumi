@@ -16,18 +16,8 @@ import {
 // Bounds and fences that the other table suites do not reach: the saved-view
 // cap and optimistic version, the archive fences on rows, tables and views,
 // workspace-scoped listing pagination, and keyset paging over JSONB sort
-// values that repeat or are unknown. Run against the isolated
-// `native_tables` database described in docs/native-tables.md.
+// values that repeat or are unknown.
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-
-function requireIsolatedDatabase() {
-  const url = new URL(process.env.DATABASE_URL ?? "");
-  if (
-    !["localhost", "127.0.0.1"].includes(url.hostname) ||
-    !url.pathname.includes("native_tables")
-  )
-    throw new Error("Use the isolated native_tables database");
-}
 
 async function createFixture(label: string) {
   const userId = randomUUID();
@@ -71,7 +61,6 @@ describe.runIf(enabled)("table bounds and fences", () => {
     });
   }
   beforeAll(async () => {
-    requireIsolatedDatabase();
     const fixture = await createFixture("bounds");
     actor = fixture.actor;
     userId = fixture.userId;
@@ -492,7 +481,6 @@ describe.runIf(enabled)("bounded keyset reads over JSONB values", () => {
   let stage = "";
   let score = "";
   beforeAll(async () => {
-    requireIsolatedDatabase();
     const fixture = await createFixture("reads");
     actor = fixture.actor;
     userId = fixture.userId;

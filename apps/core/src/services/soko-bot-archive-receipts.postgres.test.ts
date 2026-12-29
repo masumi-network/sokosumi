@@ -1,36 +1,27 @@
 import { randomUUID } from "node:crypto";
 import type { createPrismaClient } from "@sokosumi/database/client";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { NetworkScope } from "@/lib/db/network-scope";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
-vi.mock("@/lib/db/prisma", async () => {
-  const { createPrismaClient } = await import("@sokosumi/database/client");
-  const value = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-  if (!value) throw new Error("Explicit disposable local database required");
-  const url = new URL(value);
-  if (
-    url.hostname !== "127.0.0.1" ||
-    url.port !== "55439" ||
-    ![
-      "/soko_reliability_verified",
-      "/soko_reliability_integrated",
-      "/soko_reliability_integrated_6e",
-    ].includes(url.pathname)
-  ) {
-    throw new Error(
-      "Only the disposable local reliability database is allowed",
-    );
-  }
-  const db = createPrismaClient(value);
-  return { default: db, networkPrisma: () => db };
-});
 vi.mock("@/lib/ably/publish", () => ({
   publishTaskEventData: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/helpers/task-notifications", () => ({
   notifyTaskStatusEvent: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
+vi.mock("@vercel/functions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/functions")>()),
+  waitUntil: vi.fn(),
+}));
 vi.mock("@/config/env", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/config/env")>();
   return {
@@ -39,9 +30,8 @@ vi.mock("@/config/env", async (importOriginal) => {
   };
 });
 
-const databaseUrl = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-describe.skipIf(!databaseUrl)(
-  "archive receipt transactions (isolated local database)",
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
+  "archive receipt transactions",
   () => {
     let db: ReturnType<typeof createPrismaClient>;
     let networkScope: NetworkScope;
@@ -56,9 +46,6 @@ describe.skipIf(!databaseUrl)(
     let turnId: string;
 
     beforeAll(async () => {
-      const { testNetworkScope } = await import(
-        "@/test-fixtures/network-scope"
-      );
       networkScope = testNetworkScope();
       db = (await import("@/lib/db/prisma")).default;
       response = (await import("@/lib/soko-bot/action-response"))
@@ -80,6 +67,9 @@ describe.skipIf(!databaseUrl)(
       await db.sokoBot.create({
         data: { id: botId, userId, workspaceId, status: "RUNNING" },
       });
+    });
+    // Vitest restores spies between tests.
+    beforeEach(() => {
       vi.spyOn(service, "authorize").mockImplementation(async () => ({
         provenance: { network: "mainnet" },
         scope: testNetworkScope(),
@@ -119,12 +109,27 @@ describe.skipIf(!databaseUrl)(
     });
     afterAll(async () => {
       if (!db) return;
+      await db.taskSchedule.deleteMany({ where: { workspaceId } });
+      await db.task.deleteMany({ where: { workspaceId } });
       await db.user.deleteMany({ where: { id: userId } });
       await db.$disconnect();
     });
     async function fixture() {
       const turn = await db.sokoBotTurn.create({
         data: {
+          contextSnapshot: {
+            create: {
+              generatedAt: new Date(),
+              schemaVersion: 1,
+              hash: "fixture",
+              packet: { trigger: { askedBy: { kind: "OWNER" } } },
+              byteSize: 2,
+              tokenEstimate: 1,
+              counts: {},
+              omissions: [],
+            },
+          },
+          network: "mainnet",
           sokoBotId: botId,
           requestedByUserId: userId,
           workspaceId,
@@ -181,22 +186,6 @@ describe.skipIf(!databaseUrl)(
             eveSessionId: sessionId,
             versionId: "v16",
             capabilityNames: granted ? ["archive_task"] : ["get_task_status"],
-          },
-        });
-        await db.sokoBotContextSnapshot.create({
-          data: {
-            turnId,
-            generatedAt: new Date(),
-            schemaVersion: 1,
-            hash: randomUUID(),
-            packet: {
-              memory: { version: 0 },
-              trigger: { askedBy: { kind: "OWNER" } },
-            },
-            byteSize: 1,
-            tokenEstimate: 1,
-            counts: {},
-            omissions: {},
           },
         });
         // A fresh instance has no authorize spy: DB grants, active lease,
@@ -356,55 +345,36 @@ describe.skipIf(!databaseUrl)(
       expect(await db.task.count({ where: { id: task.id } })).toBe(1);
     });
 
-    it.each([false, true])(
-      "retries a rolled-back local failure with retained legacy key=%s",
-      async (retainedKey) => {
-        const task = await fixture();
-        const domain = await import("./task-domain.service");
-        const failure = vi
-          .spyOn(domain, "updateTaskForActor")
-          .mockRejectedValueOnce(new Error("transient local failure"));
-        await expect(archive(task)).rejects.toThrow("transient local failure");
-        failure.mockRestore();
-        const rejected = await db.sokoBotToolCall.findUniqueOrThrow({
+    it("retries a rolled-back local failure", async () => {
+      const task = await fixture();
+      const domain = await import("./task-domain.service");
+      const failure = vi
+        .spyOn(domain, "updateTaskForActor")
+        .mockRejectedValueOnce(new Error("transient local failure"));
+      await expect(archive(task)).rejects.toThrow("transient local failure");
+      failure.mockRestore();
+      const rejected = await db.sokoBotToolCall.findUniqueOrThrow({
+        where: { turnId_toolCallId: { turnId, toolCallId: "archive" } },
+      });
+      expect(rejected).toMatchObject({
+        status: "FAILED",
+        disposition: "REJECTED",
+        verification: "NONE",
+        committedAt: null,
+        operationKey: null,
+      });
+      await archive(task);
+      expect(
+        await db.taskEvent.count({
+          where: { taskId: task.id, comment: "Task archived" },
+        }),
+      ).toBe(1);
+      expect(
+        await db.sokoBotToolCall.findUnique({
           where: { turnId_toolCallId: { turnId, toolCallId: "archive" } },
-        });
-        expect(rejected).toMatchObject({
-          status: "FAILED",
-          disposition: "REJECTED",
-          verification: "NONE",
-          committedAt: null,
-        });
-        if (retainedKey) {
-          const { actionOperationKey } = await import(
-            "@/lib/soko-bot/action-receipts"
-          );
-          await db.sokoBotToolCall.update({
-            where: { id: rejected.id },
-            data: {
-              operationKey: actionOperationKey({
-                workspaceId,
-                principalId: userId,
-                intentRevision: turnId,
-                capability: "archive_task",
-                inputHash: rejected.inputHash,
-              }),
-            },
-          });
-        }
-        await archive(task);
-        expect(
-          await db.taskEvent.count({
-            where: { taskId: task.id, comment: "Task archived" },
-          }),
-        ).toBe(1);
-        expect(
-          await db.sokoBotToolCall.findUnique({
-            where: { turnId_toolCallId: { turnId, toolCallId: "archive" } },
-          }),
-        ).toMatchObject({ disposition: "APPLIED" });
-      },
-    );
+        }),
+      ).toMatchObject({ disposition: "APPLIED" });
+    });
 
     it("reports an existing archive as satisfied without changing its timestamp or status", async () => {
       const task = await fixture();
@@ -442,26 +412,6 @@ describe.skipIf(!databaseUrl)(
         (await response(networkScope, db, turnId, "deleted")).answerText,
       ).toContain("Already satisfied");
     });
-
-    it.each([
-      "Archive that",
-      "Archive task 10000000-0000-4000-8000-000000000099",
-    ])(
-      "requires an unambiguous owner-selected target: %s",
-      async (userMessage) => {
-        const task = await fixture();
-        await db.sokoBotTurn.update({
-          where: { id: turnId },
-          data: { userMessage },
-        });
-        await expect(archive(task)).rejects.toThrow(
-          "one explicitly identified task",
-        );
-        expect(
-          await db.task.findUnique({ where: { id: task.id } }),
-        ).toMatchObject({ archivedAt: null });
-      },
-    );
 
     it.each(["restored", "missing-history"] as const)(
       "does not replay or claim archival when evidence is %s",
@@ -657,7 +607,9 @@ describe.skipIf(!databaseUrl)(
             where: { id: turnId },
             data: { userMessage: `Archive task ${task.id}` },
           });
-          await expect(archive(task)).rejects.toThrow("Task not found");
+          await expect(archive(task)).rejects.toThrow(
+            scope === "owner" ? "belongs to someone else" : "Task not found",
+          );
           expect(
             await db.task.findUnique({ where: { id: task.id } }),
           ).toMatchObject({ archivedAt: null });

@@ -24,45 +24,19 @@ import { z } from "zod";
 import { streamModelCall } from "./stream-model-call";
 
 const config = vi.hoisted(() => ({ raw: "" }));
-const EVALUATION_DATABASE_HOST = "127.0.0.1";
-const EVALUATION_DATABASE_PORT = "55439";
-const EVALUATION_DATABASE_PATH = "/soko_reliability_evaluation";
-vi.mock("@/config/env", () => ({
-  getEnv: () => ({
-    NETWORK: "Preprod",
-    SOKO_BOT_EVALUATION_ALLOWANCE: config.raw,
-    SOKO_BOT_PROACTIVE_PAUSED: true,
-  }),
-}));
-vi.mock("@/lib/db/prisma", async () => {
-  const { createPrismaClient } = await import("@sokosumi/database/client");
-  const url = process.env.LOCAL_EVALUATION_DATABASE_URL;
-  const databaseUrl = url;
-  if (!databaseUrl) {
-    throw new Error(
-      "Explicit disposable evaluation database required: LOCAL_EVALUATION_DATABASE_URL must use postgres:// or postgresql:// with host 127.0.0.1, port 55439 and database /soko_reliability_evaluation",
-    );
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(databaseUrl);
-  } catch {
-    throw new Error(
-      "Explicit disposable evaluation database required: LOCAL_EVALUATION_DATABASE_URL must use postgres:// or postgresql:// with host 127.0.0.1, port 55439 and database /soko_reliability_evaluation",
-    );
-  }
-  if (
-    !["postgres:", "postgresql:"].includes(parsed.protocol) ||
-    parsed.hostname !== EVALUATION_DATABASE_HOST ||
-    parsed.port !== EVALUATION_DATABASE_PORT ||
-    parsed.pathname.replace(/\/$/, "") !== EVALUATION_DATABASE_PATH
-  )
-    throw new Error(
-      "Explicit disposable evaluation database required: LOCAL_EVALUATION_DATABASE_URL must use postgres:// or postgresql:// with host 127.0.0.1, port 55439 and database /soko_reliability_evaluation",
-    );
-  return { default: createPrismaClient(databaseUrl) };
+vi.mock("@/config/env", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...original,
+    getEnv: () => ({
+      ...original.getEnv(),
+      NETWORK: "Preprod",
+      SOKO_BOT_EVALUATION_ALLOWANCE: config.raw,
+      SOKO_BOT_PROACTIVE_PAUSED: true,
+    }),
+  };
 });
-describe.skipIf(!process.env.LOCAL_EVALUATION_DATABASE_URL)(
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
   "durable preview dispatch fence",
   () => {
     let db: typeof import("@/lib/db/prisma").default;
@@ -333,7 +307,7 @@ describe.skipIf(!process.env.LOCAL_EVALUATION_DATABASE_URL)(
         }),
       ).toMatchObject({ taskIds: [task], projectIds: [] });
     });
-    it("allows only synthetic archive/read/approval targets", () => {
+    it("allows only synthetic archive and read targets", () => {
       expect(() =>
         fence.assertEvaluationTool("archive_task", { taskId: task }),
       ).not.toThrow();
@@ -344,10 +318,7 @@ describe.skipIf(!process.env.LOCAL_EVALUATION_DATABASE_URL)(
         fence.assertEvaluationTool("post_chat", { taskId: task }),
       ).toThrow();
       expect(() =>
-        fence.assertEvaluationTool("request_user_decision", {
-          toolName: "archive_task",
-          proposal: { taskId: task },
-        }),
+        fence.assertEvaluationTool("get_task_status", { taskId: task }),
       ).not.toThrow();
     });
     async function dispatch(

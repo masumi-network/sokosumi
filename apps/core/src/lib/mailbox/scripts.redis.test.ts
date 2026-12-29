@@ -1,5 +1,13 @@
 import Redis from "ioredis";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { countOnce, countUnitsOnce } from "@/lib/cuso-email/redis";
 import {
@@ -14,20 +22,28 @@ import { withReplyLock } from "./reply-draft";
 
 /**
  * The Lua scripts against a real Redis, which no fake reproduces:
- * `MAILBOX_REDIS_TEST_URL=redis://127.0.0.1:<port> pnpm exec vitest run <this file>`.
- * Use a throwaway server; each test flushes it.
+ * `REDIS_TEST_URL=redis://127.0.0.1:<port> pnpm exec vitest run <this file>`.
+ * Use a throwaway server; each test flushes its database 1. The other Redis
+ * suites run at the same time on database 0.
  */
-const url = process.env.MAILBOX_REDIS_TEST_URL;
+const url = process.env.REDIS_TEST_URL;
 const LISTS = Object.keys(MAILBOX_LIST_FOLDERS) as MailboxList[];
-const redis = url ? new Redis(url) : null;
+const redis = url ? new Redis(url, { db: 1 }) : null;
 
 vi.mock("@/lib/redis", () => ({ getRedisRateLimitClient: () => redis }));
 
 describe.skipIf(!redis)("Mailbox Redis scripts against Redis", () => {
+  beforeAll(async () => {
+    if (await redis?.dbsize())
+      throw new Error("REDIS_TEST_URL has data in database 1: not flushing it");
+  });
   beforeEach(async () => {
     await redis?.flushdb();
   });
-  afterAll(() => redis?.disconnect());
+  afterAll(async () => {
+    await redis?.flushdb();
+    redis?.disconnect();
+  });
 
   it("stores no key for concurrent uses over the cap", async () => {
     const counts = await Promise.all(

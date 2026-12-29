@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { expect, it, vi } from "vitest";
-import { runFfmpeg } from "@/lib/ffmpeg";
+import { readFfmpegLog, runFfmpeg } from "@/lib/ffmpeg";
 import { withBrowser } from "@/lib/site-capture";
 import {
   LAUNCH_HEIGHT,
@@ -344,6 +344,12 @@ it.runIf(process.env.FFMPEG_PATH)(
       const after = await toneDb(cwd, film, 9.2, 9.8);
       expect(during - before).toBeGreaterThan(20);
       expect(during - after).toBeGreaterThan(20);
+      expect(
+        await readFfmpegLog(["-i", "cut.mp4", "-t", "0", "-f", "null", "-"], {
+          cwd,
+          timeoutMs: 20_000,
+        }),
+      ).toMatch(/Video: h264.* 24 fps/);
     } finally {
       await rm(cwd, { recursive: true, force: true });
     }

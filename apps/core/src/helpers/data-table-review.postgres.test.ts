@@ -31,16 +31,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
   "table review regressions",
   () => {
     beforeAll(async () => {
-      if (
-        process.env.RUN_DATABASE_INTEGRATION_TESTS !== "true" ||
-        !(
-          ["127.0.0.1", "localhost"].includes(
-            new URL(process.env.DATABASE_URL!).hostname,
-          ) &&
-          new URL(process.env.DATABASE_URL!).pathname.includes("native_tables")
-        )
-      )
-        throw Error("Own isolated database required");
       await prisma.user.create({
         data: {
           id: userId,
@@ -527,6 +517,14 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             keyStart: "review-only",
           },
         });
+        await prisma.coworkerGrant.create({
+          data: {
+            coworkerId: coworker.id,
+            workspaceId,
+            status: "GRANTED",
+            scopes: ["workspace.data.read", "workspace.data.write"],
+          },
+        });
         const table = await make(),
           c = table.columns[0].id;
         const first = await insert(table.id, { [c]: "Selected" });
@@ -728,6 +726,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         }));
       const turn = await prisma.sokoBotTurn.create({
         data: {
+          network: "mainnet",
           requestedByUserId: userId,
           workspaceId,
           sokoBotId: bot.id,

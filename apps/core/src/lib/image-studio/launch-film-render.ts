@@ -263,13 +263,14 @@ export async function renderLaunchPart(
 
 function footageFilter(scene: LaunchScene, frames: number): string {
   return [
+    // First: since FFmpeg 7 setpts drops the frame rate, and the encoder takes 25.
+    "setpts=PTS-STARTPTS",
     `fps=${LAUNCH_FPS}`,
     `scale=${LAUNCH_WIDTH}:${LAUNCH_HEIGHT}:force_original_aspect_ratio=increase`,
     `crop=${LAUNCH_WIDTH}:${LAUNCH_HEIGHT}`,
     "setsar=1",
     "tpad=stop_mode=clone:stop_duration=2",
     `trim=end_frame=${frames}`,
-    "setpts=PTS-STARTPTS",
     ...(scene.grade === "bw"
       ? ["hue=s=0", "eq=contrast=1.15:brightness=0.03"]
       : []),

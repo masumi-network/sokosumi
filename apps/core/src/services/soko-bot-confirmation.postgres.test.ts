@@ -16,26 +16,10 @@ vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("ai")>()),
   experimental_evaluate: jevEvaluate,
 }));
-vi.mock("@/lib/db/prisma", async () => {
-  const value = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-  if (!value) throw new Error("Explicit disposable local database required");
-  const url = new URL(value);
-  if (
-    url.hostname !== "127.0.0.1" ||
-    url.port !== "55439" ||
-    ![
-      "/soko_reliability_verified",
-      "/soko_reliability_integrated",
-      "/soko_reliability_integrated_6e",
-    ].includes(url.pathname)
-  )
-    throw new Error(
-      "Only the disposable local reliability database is allowed",
-    );
-  const { createPrismaClient } = await import("@sokosumi/database/client");
-  return { default: createPrismaClient(value) };
-});
-vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
+vi.mock("@vercel/functions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/functions")>()),
+  waitUntil: vi.fn(),
+}));
 vi.mock("@/services/soko-bot-availability.service", () => ({
   getSokoBotAvailability: vi.fn().mockResolvedValue({ disabled: true }),
 }));
@@ -59,8 +43,8 @@ beforeEach(() => {
   jevEvaluate.mockResolvedValue(jevRoute("DIRECT_RESPONSE"));
 });
 
-describe.skipIf(!process.env.LOCAL_RELIABILITY_DATABASE_URL)(
-  "confirmation proof (isolated local database)",
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
+  "confirmation proof",
   () => {
     let db: ReturnType<typeof createPrismaClient>;
     const userId = randomUUID();
@@ -85,6 +69,8 @@ describe.skipIf(!process.env.LOCAL_RELIABILITY_DATABASE_URL)(
     });
     afterAll(async () => {
       if (!db) return;
+      await db.taskSchedule.deleteMany({ where: { workspaceId } });
+      await db.task.deleteMany({ where: { workspaceId } });
       await db.user.deleteMany({ where: { id: userId } });
       await db.$disconnect();
     });
@@ -98,6 +84,19 @@ describe.skipIf(!process.env.LOCAL_RELIABILITY_DATABASE_URL)(
       const deadlineAt = new Date(Date.now() + 600_000);
       const original = await db.sokoBotTurn.create({
         data: {
+          contextSnapshot: {
+            create: {
+              generatedAt: new Date(),
+              schemaVersion: 1,
+              hash: "fixture",
+              packet: { trigger: { askedBy: { kind: "OWNER" } } },
+              byteSize: 2,
+              tokenEstimate: 1,
+              counts: {},
+              omissions: [],
+            },
+          },
+          network: "mainnet",
           requestedByUserId: userId,
           workspaceId,
           sokoBotId: botId,
@@ -143,6 +142,15 @@ describe.skipIf(!process.env.LOCAL_RELIABILITY_DATABASE_URL)(
           expiresAt: deadlineAt,
         },
       });
+      const task = await db.task.create({
+        data: {
+          name: "Confirmed task",
+          ownerId: userId,
+          creatorUserId: userId,
+          workspaceId,
+          status: "DRAFT",
+        },
+      });
       const source = await db.sokoBotToolCall.create({
         data: {
           turnId: original.id,
@@ -154,12 +162,25 @@ describe.skipIf(!process.env.LOCAL_RELIABILITY_DATABASE_URL)(
           disposition: "APPLIED",
           verification: "LOCAL_TRANSACTION",
           actorBotId: botId,
-          targetId: "confirmed-task",
+          targetId: task.id,
           committedAt: new Date(),
         },
       });
       const turn = await db.sokoBotTurn.create({
         data: {
+          contextSnapshot: {
+            create: {
+              generatedAt: new Date(),
+              schemaVersion: 1,
+              hash: "fixture",
+              packet: { trigger: { askedBy: { kind: "OWNER" } } },
+              byteSize: 2,
+              tokenEstimate: 1,
+              counts: {},
+              omissions: [],
+            },
+          },
+          network: "mainnet",
           requestedByUserId: userId,
           workspaceId,
           sokoBotId: botId,
@@ -168,6 +189,7 @@ describe.skipIf(!process.env.LOCAL_RELIABILITY_DATABASE_URL)(
           status: "STARTING",
           clientTurnId: randomUUID(),
           userMessage: "yes",
+          classification: { continuation: "CONTINUE" },
           askedByUserId: userId,
           intentId: intent.id,
           intentRevision: 1,
@@ -187,7 +209,7 @@ describe.skipIf(!process.env.LOCAL_RELIABILITY_DATABASE_URL)(
       });
       expect(settled.status).toBe("COMPLETED");
       expect(settled.finalAnswer).toBe(
-        "Previously verified: Created task (confirmed-task).",
+        `Previously verified: Created task [Confirmed task](/tasks/${task.id}).`,
       );
       expect(settled.responseContract).toMatchObject({
         appliedReceiptIds: [source.id],

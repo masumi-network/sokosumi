@@ -632,7 +632,8 @@ export function launchSoundGraph(input: {
     ? ""
     : fit.trim >= 0
       ? `atrim=start=${fit.trim.toFixed(4)},asetpts=PTS-STARTPTS,`
-      : `adelay=${Math.round(-fit.trim * 1000)}:all=1,`;
+      : // After atempo the added silence has no timestamps, and atrim would drop it.
+        `adelay=${Math.round(-fit.trim * 1000)}:all=1,asetpts=N/SR/TB,`;
   const fitted = fit ? `atempo=${fit.tempo.toFixed(5)},${laid}` : "";
   // Music that ends before the film repeats from a bar line, so its beat holds.
   const left = fit
