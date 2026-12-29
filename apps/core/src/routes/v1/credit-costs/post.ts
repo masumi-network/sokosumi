@@ -6,7 +6,7 @@ import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import { createRate } from "@/lib/agent-catalog/admin";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireAdminAuthContext } from "@/middleware/auth";
+import { requireInteractiveAdminAuthContext } from "@/middleware/auth";
 import {
   createCreditCostRequestSchema,
   creditCostSchema,
@@ -37,7 +37,7 @@ const route = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    requireAdminAuthContext(c.var.authContext);
+    requireInteractiveAdminAuthContext(c.var.authContext);
     const body = c.req.valid("json");
     const unit = normalizeMasumiPaymentUnit(body.unit);
 
