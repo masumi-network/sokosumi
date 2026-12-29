@@ -58,7 +58,7 @@ postgres() {
   else
     while IFS= read -r file; do files+=("$file"); done \
       < <(node scripts/ci/core-near-tests.mjs "$base" || echo selection-failed)
-    [ ${#files[@]} -gt 0 ] || { echo "No Core change."; return 0; }
+    [ ${#files[@]} -gt 0 ] || { echo "No Core PostgreSQL test near the change."; return 0; }
   fi
   printf '%s\n' "${files[@]}"
   docker run -d --name "$container" -p 127.0.0.1::5432 \

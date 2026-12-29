@@ -7,8 +7,7 @@
 //   - a changed test,
 //   - a test that imports a changed file itself,
 //   - a test named after a changed file in its folder (`post.ts` selects
-//     `post-network-tag.postgres.test.ts`),
-//   - ALWAYS below.
+//     `post-network-tag.postgres.test.ts`).
 // It leaves tests out on purpose; CI runs every file.
 //
 // Usage: node scripts/ci/core-near-tests.mjs <commit>
@@ -21,10 +20,6 @@ import { fileURLToPath } from "node:url";
 const CORE = "apps/core/";
 const TEST = ".postgres.test.ts";
 
-// Every route change can break it: a new path parameter needs a value there.
-// It caused 6 of the 13 real Core failures in CI from 22 to 29 December 2026.
-const ALWAYS = ["src/routes/v1/first-rule.postgres.test.ts"];
-
 const stem = (file) => file.replace(/\.[cm]?[jt]sx?$/, "");
 
 /** `tests` maps each test path to its source; paths are relative to Core. */
@@ -34,7 +29,7 @@ export function nearTests(changed, tests) {
   );
   if (stems.size === 0) return [];
   const near = (test, source) => {
-    if (ALWAYS.includes(test) || stems.has(stem(test))) return true;
+    if (stems.has(stem(test))) return true;
     for (const [, specifier] of source.matchAll(
       /["']((?:@|\.{1,2})\/[^"']+)["']/g,
     )) {

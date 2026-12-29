@@ -29,7 +29,7 @@ import {
   runTscCheck,
   type TscDiagnostic,
 } from "../../scripts/client-candidate-test-helpers.js";
-import { DMMF_GENERATOR_SCRIPT } from "../../scripts/derive-client-schemas.js";
+import { captureDatamodel } from "../../scripts/derive-client-schemas.js";
 import expectedRealCrossingFks from "./__fixtures__/prisma-subsets/real-crossing-fks.json" with {
   type: "json",
 };
@@ -318,44 +318,14 @@ function deriveAndValidateCrossingInventory(
   };
 }
 
-function generateFreshClientAndDmmf(
-  workDir: string,
-  schemaSourceDir: string,
-  headerFileName: string,
-): { clientDir: string; dmmf: DmmfDatamodel } {
-  const schemaDir = path.join(workDir, "prisma");
-  mkdirSync(schemaDir, { recursive: true });
-  const dumpScriptPath = path.join(workDir, "dump-dmmf.mjs");
-  writeFileSync(dumpScriptPath, DMMF_GENERATOR_SCRIPT);
-
-  for (const fileName of readdirSync(schemaSourceDir).sort()) {
-    if (!fileName.endsWith(".prisma")) continue;
-    let content = readFileSync(path.join(schemaSourceDir, fileName), "utf8");
-    if (fileName === headerFileName) {
-      content = content.replace(/output\s*=\s*"[^"]+"/, 'output = "../gen"');
-      content += `\ngenerator dmmfDump {\n  provider = "node ${dumpScriptPath}"\n  output = "../dmmf-out"\n}\n`;
-    }
-    writeFileSync(path.join(schemaDir, fileName), content);
-  }
-
-  writeFileSync(
-    path.join(workDir, "prisma.config.ts"),
-    renderTemplate("configs/generate-only.config.ts.txt", {
-      __SCHEMA_PATH__: "prisma",
-    }),
-  );
-
-  const genRes = runBin(
-    PRISMA_BIN,
-    ["generate", "--no-hints", "--config", "prisma.config.ts"],
-    workDir,
-  );
-  expect(genRes.status, genRes.stderr).toBe(0);
-
-  const dmmf = JSON.parse(
-    readFileSync(path.join(workDir, "dmmf.json"), "utf8"),
-  ) as DmmfDatamodel;
-  return { clientDir: path.join(workDir, "gen"), dmmf };
+/** A fresh DMMF only: writing a client for the real schema outran the 30 s limit on slow runners. */
+function freshDmmf(files: string[]): DmmfDatamodel {
+  return captureDatamodel(
+    files.map((file) => ({
+      path: path.basename(file),
+      content: readFileSync(file, "utf8"),
+    })),
+  ) as unknown as DmmfDatamodel;
 }
 
 function validateUnionLinks(
@@ -992,14 +962,15 @@ describe("52-1: restricted Prisma client fixture and compiler proof", {
       }
     });
 
-    it("derives and guards the complete real crossing relation and FK inventory from freshly generated metadata", async () => {
-      const realWorkDir = path.join(scratchRoot, "real-baseline");
-      const { clientDir, dmmf } = generateFreshClientAndDmmf(
-        realWorkDir,
-        REAL_PRISMA_DIR,
-        "schema.prisma",
+    it("derives and guards the complete real crossing relation and FK inventory from a fresh DMMF and the generated client", async () => {
+      const dmmf = freshDmmf(
+        readdirSync(REAL_PRISMA_DIR)
+          .filter((name) => name.endsWith(".prisma"))
+          .map((name) => path.join(REAL_PRISMA_DIR, name)),
       );
-      const freshMeta = await readGeneratedMetadata(clientDir);
+      // The client `prisma:generate` built before this run. One that lags the
+      // schema fails the comparisons with the DMMF below.
+      const freshMeta = await readGeneratedMetadata(ACTIVE_GENERATED_DIR);
       const dataModel = freshMeta.models;
 
       const networkSet = new Set(Object.keys(networkTables.network));
@@ -1058,27 +1029,12 @@ describe("52-1: restricted Prisma client fixture and compiler proof", {
 
       // Verify every crossing FK in the current canonical fixture carries the
       // exact real column order, nullability, onDelete, and onUpdate actions.
-      const fixtureWorkDir = path.join(scratchRoot, "fixture-fk-parity");
-      const fixtureSchemaSrc = path.join(fixtureWorkDir, "src");
-      mkdirSync(fixtureSchemaSrc, { recursive: true });
-      writeFileSync(
-        path.join(fixtureSchemaSrc, "header.prisma"),
-        renderTemplate("headers/combined-header.prisma", {
-          __OUTPUT__: "../gen",
-        }),
-      );
-      cpSync(
-        path.join(FIXTURES_ROOT, "current/canonical-shared.prisma"),
-        path.join(fixtureSchemaSrc, "shared.prisma"),
-      );
-      cpSync(
-        path.join(FIXTURES_ROOT, "current/canonical-network.prisma"),
-        path.join(fixtureSchemaSrc, "network.prisma"),
-      );
-      const { dmmf: fixtureDmmf } = generateFreshClientAndDmmf(
-        path.join(fixtureWorkDir, "run"),
-        fixtureSchemaSrc,
-        "header.prisma",
+      const fixtureDmmf = freshDmmf(
+        [
+          "headers/combined-header.prisma",
+          "current/canonical-shared.prisma",
+          "current/canonical-network.prisma",
+        ].map((file) => path.join(FIXTURES_ROOT, file)),
       );
       const fixtureCrossingFks = extractCrossingForeignKeysFromDmmf(
         fixtureDmmf.models,
