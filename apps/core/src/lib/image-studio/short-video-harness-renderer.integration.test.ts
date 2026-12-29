@@ -285,7 +285,17 @@ it.runIf(process.env.FFMPEG_PATH)(
       });
       await writeFile(join(cwd, "edit.mp4"), cut.mp4);
       const log = await readFfmpegLog(
-        ["-i", "edit.mp4", "-map", "0:v:0", "-c", "copy", "-f", "null", "-"],
+        [
+          "-i",
+          "edit.mp4",
+          "-map",
+          "0:v:0",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "null",
+          "-",
+        ],
         options,
       );
       expect(log).toMatch(/frame=\s*360\s/);

@@ -85,10 +85,15 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     });
     beforeEach(async () => {
       await client.query("SAVEPOINT newsletter_analytics_case");
-      m.raw.mockImplementation(
-        async (query: Prisma.Sql) =>
-          (await client.query(query.text, query.values)).rows,
-      );
+      // The service reads in parallel; one connection takes one query at a time.
+      let last: Promise<unknown> = Promise.resolve();
+      m.raw.mockImplementation((query: Prisma.Sql) => {
+        const rows = last.then(
+          async () => (await client.query(query.text, query.values)).rows,
+        );
+        last = rows;
+        return rows;
+      });
     });
     afterEach(async () => {
       await client.query(

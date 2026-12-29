@@ -35,15 +35,24 @@ jobs:
       - name: Build Core dependencies
         run: pnpm exec turbo run build prisma:generate --filter=@sokosumi/core^... --output-logs=errors-only
 
-      # The build production downloads; the test files read FFMPEG_PATH.
-      - name: Download production's FFmpeg
+      # What production downloads: the tests read FFMPEG_PATH and VIDEO_REVIEW_FONTS.
+      - name: Download production's FFmpeg and caption font
         run: |
-          url=$(grep -o 'https://[^"]*/ffmpeg-linux-x64.gz' apps/core/src/lib/ffmpeg.ts)
-          sha256=$(grep -A1 'ffmpeg-linux-x64.gz' apps/core/src/lib/ffmpeg.ts | grep -oE '[0-9a-f]{64}')
-          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/ffmpeg.gz" "$url"
-          echo "$sha256  $RUNNER_TEMP/ffmpeg.gz" | sha256sum --check
+          download() {
+            url=$(grep -o "https://[^\"]*/$1" apps/core/src/lib/ffmpeg.ts)
+            sha256=$(grep -A1 "/$1\"" apps/core/src/lib/ffmpeg.ts | grep -oE '[0-9a-f]{64}')
+            curl --fail --silent --show-error --location --retry 3 --output "$2" "$url"
+            echo "$sha256  $2" | sha256sum --check
+          }
+          mkdir "$RUNNER_TEMP/fonts"
+          download ffmpeg-linux-x64.gz "$RUNNER_TEMP/ffmpeg.gz"
+          download Montserrat-Black.ttf "$RUNNER_TEMP/fonts/Montserrat-Black.ttf"
           gunzip "$RUNNER_TEMP/ffmpeg.gz"
           chmod +x "$RUNNER_TEMP/ffmpeg"
+
+      # The bot's remake code runs `ffmpeg` and `ffprobe` from its machine's PATH.
+      - name: Install FFmpeg for the remake tests
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
       # `vitest run` ignores a name that matches nothing, so check each first.
       - name: Test
@@ -64,7 +73,8 @@ jobs:
           for file in "${files[@]}"; do
             test -f "apps/core/$file" || { echo "Missing $file"; exit 1; }
           done
-          FFMPEG_PATH="$RUNNER_TEMP/ffmpeg" CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)" \
+          FFMPEG_PATH="$RUNNER_TEMP/ffmpeg" VIDEO_REVIEW_FONTS="$RUNNER_TEMP/fonts" \
+            CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)" \
             pnpm --filter core --fail-if-no-match exec vitest run --passWithNoTests=false "${files[@]}"
 
   postgres:
