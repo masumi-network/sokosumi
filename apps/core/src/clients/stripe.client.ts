@@ -801,6 +801,8 @@ export const stripeClient = {
     priceId: string;
     currency: string;
     ttlDays?: number;
+    /** The admin who makes the invoice; the grant records them. */
+    grantedByUserId?: string;
     daysUntilDue?: number;
     description?: string;
     /** When set, applies this coupon as a discount on the credit line
@@ -811,6 +813,9 @@ export const stripeClient = {
       credits: String(params.credits),
       grant_source: "admin_one_time_credit",
       ...(params.ttlDays ? { ttl_days: String(params.ttlDays) } : {}),
+      ...(params.grantedByUserId
+        ? { granted_by_user_id: params.grantedByUserId }
+        : {}),
     };
 
     // Create the (empty) invoice first, then attach the line item to *this*

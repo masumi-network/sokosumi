@@ -3,6 +3,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { requireAdminAuthContext } from "@/middleware/auth";
 import {
   createInvoiceSchema,
   invoiceSummarySchema,
@@ -68,6 +69,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         credits,
         ttlDays,
         priceId,
+        grantedByUserId: requireAdminAuthContext(c.var.authContext).userId,
       })
       .catch(mapInvoiceError);
 

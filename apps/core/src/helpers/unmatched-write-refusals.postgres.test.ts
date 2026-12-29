@@ -320,6 +320,7 @@ describe.skipIf(!enabled)("writes that match no row", () => {
         invoiceAdminService.createInvoice({
           target: { targetType, targetId: id },
           credits: 10,
+          grantedByUserId: "admin_1",
           ttlDays: null,
           priceId: null,
         }),

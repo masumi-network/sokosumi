@@ -81,6 +81,8 @@ export const freeCreditAdminService = {
       referenceNote: string | null;
       /** FREE unless the grant has a type of its own (Tester credits). */
       referenceType?: "FREE" | "CMO_TESTER_CREDITS";
+      /** The admin who made the grant, when one did. */
+      grantedByUserId?: string;
       tx?: Prisma.TransactionClient;
     },
   ): Promise<FreeCreditGrant> {
@@ -132,6 +134,7 @@ export const freeCreditAdminService = {
           expiresAt,
           grantId,
           note: referenceNote,
+          grantedByUserId: params.grantedByUserId,
           wakeTasks: true,
         }));
       } catch (error) {

@@ -142,6 +142,7 @@ describe("admin credits routes", () => {
       credits: 500,
       ttlDays: null,
       referenceNote: "Help",
+      grantedByUserId: "user_admin",
     });
   });
 

@@ -1,7 +1,7 @@
 import { runInNewContext } from "node:vm";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-
+import { PrismaRaw } from "../client.js";
 import {
   CreditBucketReferenceType,
   Prisma,
@@ -282,9 +282,17 @@ describe("credit-grant-sql boundaries and error mapping", () => {
   // writes its default on today's layout: fails instead of going missing on split.
   it("writes every CreditBucket and Transaction column", async () => {
     const mock = makeTxMock();
-    await insertCreditGrant(baseParams, mock.tx);
-    const text = (mock.queryRaw.mock.calls[0]?.[0] as string[]).join("?");
-    const inserted = [...text.matchAll(/INSERT INTO\s*\?\s*\(([^)]*)\)/g)].map(
+    await insertCreditGrant(
+      { ...baseParams, grantedByUserId: "admin_1" },
+      mock.tx,
+    );
+    // Rendered, so a column spliced in as a fragment is read too.
+    const [strings, ...values] = mock.queryRaw.mock.calls[0] as unknown as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    const text: string = PrismaRaw.sql(strings, ...values).sql;
+    const inserted = [...text.matchAll(/INSERT INTO[^(]*\(([^)]*)\)/g)].map(
       (match) =>
         (match[1] ?? "")
           .split(",")

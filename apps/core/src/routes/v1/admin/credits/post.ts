@@ -3,6 +3,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { requireAdminAuthContext } from "@/middleware/auth";
 import {
   createFreeCreditGrantSchema,
   freeCreditGrantSchema,
@@ -65,6 +66,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         credits,
         ttlDays,
         referenceNote,
+        grantedByUserId: requireAdminAuthContext(c.var.authContext).userId,
       })
       .catch(mapFreeCreditError);
 

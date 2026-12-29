@@ -576,6 +576,7 @@ describe.runIf(enabled)(
           credits: 7,
           ttlDays: 3,
           priceId: null,
+          grantedByUserId: "admin_1",
         }),
       );
     });
