@@ -2,10 +2,10 @@ import { z } from "@hono/zod-openapi";
 import { MAX_TASK_TAGS, taskTagIdSchema } from "@/helpers/task-tags";
 import { workspaceTagColorFields } from "@/schemas/tag-color.schema";
 
-// A title alone is often enough to classify, and the old 40-character floor meant
-// roughly 50 typed characters before the composer showed anything. The client-side
-// gate in `use-task-tag-suggestions.ts` matches this number; spend stays bounded by
-// the debounce, the per-request cooldown, and the per-user rate limits, not by it.
+// A title alone is often enough to classify, so the floor stays low enough for the
+// composer to show something early. The client-side gate in
+// `use-task-tag-suggestions.ts` matches this number; spend stays bounded by the
+// debounce, the per-request cooldown, and the per-user rate limits, not by it.
 export const MIN_TASK_TAG_SUGGESTION_CHARACTERS = 15;
 
 export const taskTagSuggestionInputSchema = z
