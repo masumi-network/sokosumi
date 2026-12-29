@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  renderCmoApprovalRequestEmail,
   renderCmoMonthReadyEmail,
   renderCmoPostTodayEmail,
   renderCusoAskEmail,
@@ -95,6 +96,20 @@ const STAGED: Staged[] = [
           { network: "Instagram", time: "18:30", title: "Behind the bar" },
         ],
         unsubscribeUrl: `${APP}/unsubscribe?token=t&about=posts`,
+      }),
+  },
+  {
+    name: "approval request",
+    pill: "Needs you",
+    dot: YELLOW,
+    pose: "pointing",
+    render: (locale) =>
+      renderCmoApprovalRequestEmail({
+        actionUrl: `${APP}/callbacks/approve?token=t`,
+        businessName: "acme.com",
+        expiresInMinutes: 15,
+        item: "approve_draft",
+        locale,
       }),
   },
   {

@@ -394,16 +394,10 @@ type DraftTarget = CusoTarget & { postId: string; revision: number };
 export const CMO_APPROVED_POST_DELAY_MS = 2 * 60 * 1_000;
 
 /**
- * The owner approves a draft: it goes out at its planned time, or in two
- * minutes when it has none, so a slip can still be stopped. Refused whole
- * when the network is not connected; the draft then stays as it is.
+ * The rules an approval must pass, also asked before an approval link is
+ * emailed so nobody gets a link that cannot approve.
  */
-export async function approveCmoDraft(
-  input: DraftTarget & {
-    /** The owner's choices and consent for a TikTok video. */
-    tikTokSettings?: TikTokPostSettings | undefined;
-  },
-): Promise<void> {
+export async function requireCmoDraftApprovable(input: DraftTarget) {
   const found = await findCusoOverviewForMember(input);
   if (!found) throw new CmoNotFoundError("Cuso is not hired yet");
   const { cuso, project, memberRole } = found;
@@ -413,7 +407,7 @@ export async function approveCmoDraft(
     userId: input.userId,
     postId: input.postId,
   };
-  let post = await getSocialPost(scope);
+  const post = await getSocialPost(scope);
   if (post.status !== "NEEDS_APPROVAL")
     throw new CmoConflictError("This post no longer waits for approval.");
   if (post.revision !== input.revision)
@@ -427,6 +421,23 @@ export async function approveCmoDraft(
     throw new CmoForbiddenError(
       "Only an owner or admin can approve this post.",
     );
+  return { post, project, scope };
+}
+
+/**
+ * The owner approves a draft: it goes out at its planned time, or in two
+ * minutes when it has none, so a slip can still be stopped. Refused whole
+ * when the network is not connected; the draft then stays as it is.
+ */
+export async function approveCmoDraft(
+  input: DraftTarget & {
+    /** The owner's choices and consent for a TikTok video. */
+    tikTokSettings?: TikTokPostSettings | undefined;
+  },
+): Promise<void> {
+  const approvable = await requireCmoDraftApprovable(input);
+  const { project, scope } = approvable;
+  let { post } = approvable;
   const testCopy = Boolean(project.testCopyOfProjectId);
   if (post.provider === "tiktok") {
     await postToTikTok(scope, post.revision, testCopy, input.tikTokSettings);

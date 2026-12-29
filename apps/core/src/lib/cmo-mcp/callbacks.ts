@@ -52,7 +52,7 @@ import { scheduleSocialAccountRefresh } from "@/services/social-account-sync";
 import { cmoMcpCallbackUrl, sanitizeCmoErrorMessage } from "./resource";
 
 const SOCIAL_CALLBACK_TTL_MS = 15 * 60 * 1_000;
-const APPROVAL_LINK_TTL_MS = 15 * 60 * 1_000;
+export const APPROVAL_LINK_TTL_MS = 15 * 60 * 1_000;
 const POLAR_DONE_TTL_MS = 24 * 60 * 60 * 1_000;
 const CALLBACK_HMAC_PURPOSE = "cmo-mcp-social-callback-v1";
 const APPROVAL_HMAC_PURPOSE = "cmo-mcp-human-approval-v1";
@@ -755,6 +755,9 @@ export type CreateCmoApprovalLinkInput =
     };
 
 /**
+ * The link alone approves, so it must reach only the owner. Tools call
+ * `emailCmoHumanApprovalLink`, which never hands it to the agent.
+ *
  * Mints a single-use, short-lived, HMAC-signed human approval link bound to an
  * exact project, action, and target version/revision (ADR 0077 / ADR 0088).
  *

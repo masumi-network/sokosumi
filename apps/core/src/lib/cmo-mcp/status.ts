@@ -253,7 +253,7 @@ export function nextActionForStage(
     case "planning":
       return "Cuso is writing the 4-week marketing strategy. Call cuso_wait(target='strategy').";
     case "strategy_ready":
-      return "Review the strategy and open assumptions with the owner, then call cuso_strategy_approve(strategyId=...) to issue a single-use human approval link.";
+      return "Review the strategy and open assumptions with the owner, then call cuso_strategy_approve(strategyId=...) to email the owner a single-use approval link.";
     case "producing":
       if (
         overview.production.state === "planning" &&

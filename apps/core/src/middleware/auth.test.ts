@@ -56,6 +56,7 @@ const {
     deploymentNetwork: "Preprod" as "Mainnet" | "Preprod" | undefined,
     preprodOn: false,
     disabledByMasumi: false,
+    vercelEnv: undefined as "production" | "preview" | undefined,
   },
 }));
 
@@ -65,6 +66,7 @@ vi.mock("@/config/env", async (importOriginal) => {
     ...actual,
     getEnv: () => ({
       ...actual.getEnv(),
+      VERCEL_ENV: networkEnv.vercelEnv,
       NETWORK: networkEnv.deploymentNetwork ?? "Preprod",
       configuredNetwork: networkEnv.deploymentNetwork,
       NETWORK_PREPROD_ENABLED: networkEnv.preprodOn,
@@ -1597,6 +1599,47 @@ describe("authMiddleware", () => {
     });
     expect(verifyApiKeyMock).not.toHaveBeenCalled();
     expect(oauthAccessTokenFindUniqueMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a session write from an origin production does not allow", async () => {
+    getSessionMock.mockResolvedValue({
+      session: { id: "session_1", activeOrganizationId: null },
+      user: { id: "user_session", role: "user" },
+    });
+    verifyApiKeyMock.mockResolvedValue({
+      valid: true,
+      key: { referenceId: "user_key", prefix: null },
+    });
+    userFindUniqueMock.mockResolvedValue({ id: "user_key", role: "user" });
+    const app = new Hono<{ Variables: AuthVariables }>();
+    app.onError(errorHandler);
+    app.use("*", authMiddleware);
+    app.all("/", (c) => c.body(null, 204));
+    const send = async (method: string, headers: Record<string, string>) =>
+      (await app.request("http://localhost/", { method, headers })).status;
+    const preview = "https://web-git-x.preview.sokosumi.com";
+
+    networkEnv.vercelEnv = "production";
+    try {
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+        expect(await send(method, { origin: preview }), method).toBe(403);
+      }
+      expect(getSessionMock).not.toHaveBeenCalled();
+      expect(await send("GET", { origin: preview })).toBe(204);
+      expect(await send("POST", { origin: "https://app.sokosumi.com" })).toBe(
+        204,
+      );
+      // Web's server and native apps send no Origin; a bearer is no cookie.
+      expect(await send("POST", {})).toBe(204);
+      expect(
+        await send("POST", { origin: preview, authorization: "Bearer key" }),
+      ).toBe(204);
+
+      networkEnv.vercelEnv = "preview";
+      expect(await send("POST", { origin: preview })).toBe(204);
+    } finally {
+      networkEnv.vercelEnv = undefined;
+    }
   });
 
   it("carries the impersonation marker from an impersonated session", async () => {
