@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Loader2, Monitor, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -53,7 +53,6 @@ export function SignedInDevices() {
   const t = useTranslations("App.Account.SignedInDevices");
   const formatter = useFormatter();
   const router = useRouter();
-  const queryClient = useQueryClient();
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [revokingOthers, setRevokingOthers] = useState(false);
@@ -103,8 +102,7 @@ export function SignedInDevices() {
         return;
       }
       setConfirmOpen(false);
-      // Core also removed the passkeys and a waiting email change.
-      void queryClient.invalidateQueries({ queryKey: ["account", "passkeys"] });
+      // Core also cancelled a waiting email change.
       router.refresh();
       await sessionsQuery.refetch();
       toast.success(t("signedOutOthers"));

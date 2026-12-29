@@ -1791,7 +1791,7 @@
           "description": "Set a new password for your account"
         },
         "title": "Reset password",
-        "description": "Enter your new password below. This signs you out on all devices, turns off your API keys and removes your passkeys. You can turn the keys on again under Developer.",
+        "description": "Enter your new password below. This signs you out on all devices and turns off your API keys. You can turn the keys on again under Developer.",
         "Form": {
           "submit": "Reset password",
           "success": "Password reset. You have been signed out on all devices.",
@@ -9944,7 +9944,7 @@
         "signOutError": "Sign-out did not work. Try again.",
         "signOutOthers": "Sign out all other devices",
         "confirmTitle": "Sign out all other devices?",
-        "confirmDescription": "Every browser except this one is signed out within a few minutes. Sokosumi apps and the CLI must sign in again too. Your API keys are turned off, your passkeys are removed and a waiting email change is cancelled. You can turn the keys on again under Developer.",
+        "confirmDescription": "Every browser except this one is signed out within a few minutes. Sokosumi apps and the CLI must sign in again too. A waiting email change is cancelled. Your API keys and passkeys keep working.",
         "confirmSignOut": "Sign out others",
         "cancel": "Cancel",
         "signedOutOthers": "Other devices signed out. They can stay open for a few more minutes."

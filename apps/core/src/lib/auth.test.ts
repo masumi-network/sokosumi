@@ -1443,19 +1443,25 @@ describe("core auth config", () => {
     };
     const apiKeysTurnedOff = {
       where: { referenceId: "user-1", configId: "default" },
-      data: { enabled: false },
-    };
-    const passkeysRemoved = {
-      model: "passkey",
-      where: [{ field: "userId", value: "user-1" }],
+      data: { enabled: false, updatedAt: now },
     };
 
-    function expectEveryCredentialEnded() {
-      expect(deleteMany).toHaveBeenCalledWith(pendingEmailChangeRemoved);
-      expect(deleteMany).toHaveBeenCalledWith(passkeysRemoved);
+    // The one delete is the email change, so passkeys stay.
+    function expectEmailChangeCancelled() {
+      expect(deleteMany).toHaveBeenCalledExactlyOnceWith(
+        pendingEmailChangeRemoved,
+      );
+    }
+
+    function expectApiKeysTurnedOff() {
       expect(prismaMock.apikey.updateMany).toHaveBeenCalledWith(
         apiKeysTurnedOff,
       );
+    }
+
+    // The one update is the CMO agent tokens.
+    function expectApiKeysKept() {
+      expect(prismaMock.apikey.updateMany).toHaveBeenCalledOnce();
     }
 
     beforeEach(() => {
@@ -1494,7 +1500,8 @@ describe("core auth config", () => {
       await config.emailAndPassword.onPasswordReset({ user: { id: "user-1" } });
 
       expectAppTokensRevokedFor("user-1");
-      expectEveryCredentialEnded();
+      expectEmailChangeCancelled();
+      expectApiKeysTurnedOff();
     });
 
     it("ends every session on a reset even when revoking app tokens fails", async () => {
@@ -1527,7 +1534,8 @@ describe("core auth config", () => {
         config.emailAndPassword.onPasswordReset({ user: { id: "user-1" } }),
       ).rejects.toThrow("database gone");
       expect(deleteUserSessions).toHaveBeenCalledWith("user-1");
-      expectEveryCredentialEnded();
+      expectEmailChangeCancelled();
+      expectApiKeysTurnedOff();
     });
 
     async function runAfterHook(ctx: {
@@ -1562,12 +1570,8 @@ describe("core auth config", () => {
         });
 
         expectAppTokensRevokedFor("user-1");
-        expect(deleteMany).toHaveBeenCalledExactlyOnceWith(
-          pendingEmailChangeRemoved,
-        );
-        expect(prismaMock.apikey.updateMany).not.toHaveBeenCalledWith(
-          apiKeysTurnedOff,
-        );
+        expectEmailChangeCancelled();
+        expectApiKeysKept();
       },
     );
 
@@ -1577,7 +1581,8 @@ describe("core auth config", () => {
         await runAfterHook({ path, returned: { status: true } });
 
         expectAppTokensRevokedFor("user-1");
-        expectEveryCredentialEnded();
+        expectEmailChangeCancelled();
+        expectApiKeysKept();
       },
     );
 

@@ -226,7 +226,9 @@ type CalendarConnectionSnapshot = {
   composioAccountId: string;
 };
 
-const SIGN_OUT_EVERYWHERE_PATHS = new Set([
+/** Session endpoints that also end app access. */
+const APP_ACCESS_ENDING_PATHS = new Set([
+  "/change-password",
   "/revoke-sessions",
   "/revoke-other-sessions",
 ]);
@@ -249,27 +251,6 @@ async function endAppAccess(
       revokeUserCmoAgentTokens(userId),
     ),
     cancelPendingEmailChange(adapter, userId),
-  ]);
-}
-
-/**
- * Also ends the credentials that outlive a session (ADR 0099). API keys are
- * turned off, not deleted, so their owner can turn them on again.
- */
-async function endAllAccess(
-  adapter: Pick<DBAdapter, "deleteMany" | "updateMany">,
-  userId: string,
-) {
-  await settleAll([
-    endAppAccess(adapter, userId),
-    prisma.apikey.updateMany({
-      where: { referenceId: userId, configId: "default" },
-      data: { enabled: false },
-    }),
-    adapter.deleteMany({
-      model: "passkey",
-      where: [{ field: "userId", value: userId }],
-    }),
   ]);
 }
 
@@ -606,14 +587,14 @@ export const auth = betterAuth({
       // person keeps their other sessions), is a compromise signal like a
       // reset. Plain sign-out keeps app tokens (ADR 0046). After hooks also
       // run when the endpoint threw.
-      // A password change keeps API keys and passkeys (ADR 0099).
-      if (ctx.context.session && !(ctx.context.returned instanceof APIError)) {
-        const userId = ctx.context.session.user.id;
-        if (SIGN_OUT_EVERYWHERE_PATHS.has(ctx.path)) {
-          await endAllAccess(ctx.context.adapter, userId);
-        } else if (ctx.path === "/change-password") {
-          await endAppAccess(ctx.context.adapter, userId);
-        }
+      // These paths keep personal API keys; only a reset turns them off
+      // (ADR 0099).
+      if (
+        APP_ACCESS_ENDING_PATHS.has(ctx.path) &&
+        ctx.context.session &&
+        !(ctx.context.returned instanceof APIError)
+      ) {
+        await endAppAccess(ctx.context.adapter, ctx.context.session.user.id);
       }
 
       const narrowedRegistration = await narrowRegisteredOAuthClientScopes(
@@ -647,7 +628,14 @@ export const auth = betterAuth({
       try {
         await context.internalAdapter.deleteUserSessions(user.id);
       } finally {
-        await endAllAccess(context.adapter, user.id);
+        await settleAll([
+          endAppAccess(context.adapter, user.id),
+          // Off, not deleted: the owner can turn them on again (ADR 0099).
+          prisma.apikey.updateMany({
+            where: { referenceId: user.id, configId: "default" },
+            data: { enabled: false, updatedAt: new Date() },
+          }),
+        ]);
       }
     },
     sendResetPassword: async ({ user, url }, request) => {

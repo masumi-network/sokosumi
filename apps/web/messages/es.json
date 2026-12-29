@@ -1791,7 +1791,7 @@
           "description": "Establece una nueva contraseña para tu cuenta"
         },
         "title": "Restablecer contraseña",
-        "description": "Introduce tu nueva contraseña. Esto cierra tu sesión en todos los dispositivos, desactiva tus API Keys y elimina tus passkeys. Puedes volver a activar las API Keys en Desarrollador.",
+        "description": "Introduce tu nueva contraseña. Esto cierra tu sesión en todos los dispositivos y desactiva tus API Keys. Puedes volver a activar las API Keys en Desarrollador.",
         "Form": {
           "submit": "Restablecer contraseña",
           "success": "Contraseña restablecida. Se ha cerrado tu sesión en todos los dispositivos.",
@@ -9875,7 +9875,7 @@
         "signOutError": "No se pudo cerrar la sesión. Inténtalo de nuevo.",
         "signOutOthers": "Cerrar sesión en los demás dispositivos",
         "confirmTitle": "¿Cerrar sesión en los demás dispositivos?",
-        "confirmDescription": "Todos los navegadores excepto este cierran sesión en unos minutos. Las apps de Sokosumi y la CLI también tendrán que iniciar sesión de nuevo. Tus API Keys se desactivan, tus passkeys se eliminan y se cancela un cambio de correo pendiente. Puedes volver a activar las API Keys en Desarrollador.",
+        "confirmDescription": "Todos los navegadores excepto este cierran sesión en unos minutos. Las apps de Sokosumi y la CLI también tendrán que iniciar sesión de nuevo. Se cancela un cambio de correo pendiente. Tus API Keys y passkeys siguen funcionando.",
         "confirmSignOut": "Cerrar las demás",
         "cancel": "Cancelar",
         "signedOutOthers": "Sesión cerrada en los demás dispositivos. Pueden seguir abiertos unos minutos más."

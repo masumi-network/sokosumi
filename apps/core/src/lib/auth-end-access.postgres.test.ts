@@ -1,5 +1,5 @@
 /**
- * What a password reset, a sign-out everywhere and a password change end
+ * What a password reset and signing out everywhere end, and what they keep
  * (ADR 0099), through the real `/auth` routes.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/lib/auth-end-access.postgres.test.ts
  */
@@ -101,19 +101,19 @@ describe.skipIf(!enabled)("ending a person's access", () => {
     return { ...user, cookie, newEmail };
   }
 
+  const apiKey = ({ id }: { id: string }) =>
+    prisma.apikey.findFirstOrThrow({ where: { referenceId: id } });
+
   async function access({ id }: { id: string }) {
-    const key = await prisma.apikey.findFirstOrThrow({
-      where: { referenceId: id },
-    });
     return {
-      apiKeyOn: key.enabled,
+      apiKeyOn: (await apiKey({ id })).enabled,
       passkeys: await prisma.passkey.count({ where: { userId: id } }),
       emailChanges: await prisma.verification.count({
         where: { identifier: `pending-email-change:${id}` },
       }),
     };
   }
-  const NOTHING = { apiKeyOn: false, passkeys: 0, emailChanges: 0 };
+  const EVERYTHING = { apiKeyOn: true, passkeys: 1, emailChanges: 1 };
 
   it("mails the current address and the new one about an email change", async () => {
     const user = await person();
@@ -124,23 +124,24 @@ describe.skipIf(!enabled)("ending a person's access", () => {
     ]);
   });
 
-  it("ends everything on a sign-out of all other devices, for this person only", async () => {
+  it.each(["/revoke-sessions", "/revoke-other-sessions"])(
+    "cancels only this person's email change on %s, and keeps the API key and passkey",
+    async (path) => {
+      const bystander = await person();
+      const user = await person();
+
+      const response = await post(path, {}, user.cookie);
+
+      expect(response.status).toBe(200);
+      expect(await access(user)).toEqual({ ...EVERYTHING, emailChanges: 0 });
+      expect(await access(bystander)).toEqual(EVERYTHING);
+    },
+  );
+
+  it("cancels the email change and turns this person's API key off on a reset", async () => {
     const bystander = await person();
     const user = await person();
-
-    const response = await post("/revoke-other-sessions", {}, user.cookie);
-
-    expect(response.status).toBe(200);
-    expect(await access(user)).toEqual(NOTHING);
-    expect(await access(bystander)).toEqual({
-      apiKeyOn: true,
-      passkeys: 1,
-      emailChanges: 1,
-    });
-  });
-
-  it("ends everything on a password reset", async () => {
-    const user = await person();
+    const { updatedAt } = await apiKey(user);
     await post("/request-password-reset", { email: user.email });
     const reset = await prisma.verification.findFirstOrThrow({
       where: { identifier: { startsWith: "reset-password:" }, value: user.id },
@@ -152,7 +153,15 @@ describe.skipIf(!enabled)("ending a person's access", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(await access(user)).toEqual(NOTHING);
+    expect(await access(user)).toEqual({
+      apiKeyOn: false,
+      passkeys: 1,
+      emailChanges: 0,
+    });
+    expect((await apiKey(user)).updatedAt.getTime()).toBeGreaterThan(
+      updatedAt.getTime(),
+    );
+    expect(await access(bystander)).toEqual(EVERYTHING);
     expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
   });
 
