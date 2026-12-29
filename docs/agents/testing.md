@@ -5,6 +5,19 @@ Commands and backticked paths are relative to the repository root.
 
 A `*.postgres.test.ts` also follows [PostgreSQL tests](./concurrency.md#postgresql-tests): how to prove a race and keep the job short.
 
+## Check a PR before it is ready
+
+`pnpm check:pr` checks the changes since the merge base with `origin/main`. It needs Docker, and prints each step's result, time and log. `pnpm check:pr:instabox` runs the same check for your commits (it refuses uncommitted changes) on a new [instabox](https://instabox.sh) machine and deletes it after. It starts from the snapshot `sokosumi-check-pr` (`CHECK_PR_SNAPSHOT` names another), saved after a check on `main`. Its Turbo cache keeps the run short: save it again from a machine that just checked a recent `main` when most suites run uncached.
+
+| Step        | Runs                                                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `guards`    | Biome and the tests in `scripts/` (conventions, effects, icons, local tools)                                                          |
+| `typecheck` | every workspace, through Turbo's cache                                                                                                |
+| `units`     | every unit suite the change reaches, through Turbo's cache; Web narrows to affected tests                                             |
+| `postgres`  | Core's PostgreSQL tests nearest the change, `first-rule` and their recorded SQL; all of them when the lockfile or Prisma files change |
+
+CI stays the full gate. Only CI runs the other PostgreSQL files, the `packages/database` deploy and drift steps, the agent database fixtures against PostgreSQL, `Build`, browser tests and journeys. When a change reaches one of those, run its test file too: the nearest-test rule (`scripts/ci/core-near-tests.mjs`) does not follow imports of imports.
+
 ## Testing Guidelines
 
 - **Framework**: Vitest with Testing Library: Node in packages and `apps/core`, `happy-dom` in `apps/web`. happy-dom has no layout, so Web checks anything measured in Vitest Browser Mode and flows across routes or sessions in Playwright Test ([browser tests](./e2e.md#pick-the-runner)).
