@@ -8,6 +8,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { createMiddleware } from "hono/factory";
 import { TIME } from "@/config/constants";
+import { isRefusedWriteOrigin } from "@/config/cors-allow-origin";
 import { getEnv, getWebAppBaseUrl } from "@/config/env";
 import { resolveAgentApiKeyAuthContext } from "@/helpers/agent-api-key-auth";
 import { forbidden, tooManyRequests, unauthorized } from "@/helpers/error";
@@ -765,7 +766,16 @@ const bearerMiddleware: MiddlewareHandler<AuthEnv> = bearerAuth({
   },
 });
 
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 const sessionMiddleware: MiddlewareHandler<AuthEnv> = async (c, next) => {
+  if (
+    !READ_METHODS.has(c.req.method) &&
+    isRefusedWriteOrigin(c.req.header("origin"))
+  ) {
+    throw forbidden("Origin not allowed");
+  }
+
   // Loaded on first use: this middleware is in every route's graph, and the
   // auth module drags better-auth, its plugins and Stripe into suites that
   // never reach a session. Same reason as `middleware/organization.ts`.
