@@ -401,7 +401,8 @@ function world() {
       {
         method: "POST",
         headers: {
-          origin: fixture.ORIGIN,
+          // Production refuses a session write from any other origin.
+          origin: "https://app.sokosumi.com",
           "content-type": "application/json",
           cookie,
           "x-sokosumi-network": network,
