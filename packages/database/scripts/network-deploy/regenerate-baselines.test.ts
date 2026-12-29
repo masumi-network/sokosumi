@@ -69,6 +69,10 @@ const git = (...args: string[]) =>
       "commit.gpgsign=false",
       "-c",
       "core.hooksPath=/dev/null",
+      // Background maintenance outlives the commit and removes its lock file
+      // while a test copies this repository.
+      "-c",
+      "maintenance.auto=false",
       ...args,
     ],
     { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH } },
