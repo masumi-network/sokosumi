@@ -18,6 +18,15 @@
       "linkInstructions": "Oder kopiere diese URL und füge sie in deinen Browser ein:",
       "footer": "Wenn du kein Konto erstellt hast, kannst du diese E-Mail ignorieren."
     },
+    "emailChangeRequested": {
+      "subject": "Sokosumi - Änderung der E-Mail-Adresse angefordert",
+      "title": "Änderung der E-Mail-Adresse angefordert",
+      "greeting": "Hallo {name}",
+      "message": "Jemand, der in deinem Account angemeldet ist, möchte die E-Mail-Adresse ändern. Wenn du das warst, musst du hier nichts tun. Wenn nicht, setze jetzt dein Passwort zurück. Das bricht die Änderung ab und meldet alle Geräte ab.",
+      "button": "Passwort zurücksetzen",
+      "linkInstructions": "Oder kopiere diese URL und füge sie in deinen Browser ein:",
+      "footer": "Du bekommst diese E-Mail, weil du dich mit dieser Adresse bei Sokosumi anmeldest. Kontaktiere unseren Support, wenn du dich nicht mehr anmelden kannst."
+    },
     "invitation": {
       "subject": "Sokosumi - Organisationseinladung",
       "title": "Tritt {invitorUsername} bei {organizationName} bei",

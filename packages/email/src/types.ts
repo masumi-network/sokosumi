@@ -18,6 +18,12 @@ export interface ResetPasswordEmailProps extends LocalizedEmailProps {
   resetLink: string;
 }
 
+export interface EmailChangeRequestedEmailProps extends LocalizedEmailProps {
+  name: string;
+  /** Where the reader asks for a password reset. */
+  resetLink: string;
+}
+
 /** A product that signs people in through Sokosumi and mails under its own name. */
 type EmailBrand = "cmo";
 

@@ -1,12 +1,14 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { Account } from "@sokosumi/utils";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 
+import { ReauthDialog } from "@/components/auth/reauth-dialog";
 import { useAuthCaptcha } from "@/components/auth-captcha";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,18 +30,25 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useEmailChangeReturnNotice } from "@/hooks/effects/use-email-change-return-notice";
+import { useReauthGate } from "@/hooks/use-reauth-gate";
 import { authClient } from "@/lib/auth/auth.client";
 import type { EmailChangeStatus } from "@/lib/auth/auth.server";
 import { type EmailFormSchemaType, emailFormSchema } from "@/lib/schemas/auth";
 
 interface EmailFormProps {
+  /** Linked accounts, so the re-authentication dialog offers the right method. */
+  accounts: Account[];
   /** The address the account signs in with today. */
   currentEmail?: string;
   /** Core's record of the change; `null` when it could not be read. */
   emailChange?: EmailChangeStatus | null;
 }
 
-export function EmailForm({ currentEmail, emailChange }: EmailFormProps) {
+export function EmailForm({
+  accounts,
+  currentEmail,
+  emailChange,
+}: EmailFormProps) {
   const pendingEmail = emailChange?.pending?.newEmail;
   const completedEmail = emailChange?.completed?.newEmail;
   const t = useTranslations("App.Account.Email");
@@ -47,6 +56,7 @@ export function EmailForm({ currentEmail, emailChange }: EmailFormProps) {
   const [pendingAction, setPendingAction] = useState<
     "cancel" | "resend" | null
   >(null);
+  const reauthGate = useReauthGate({ accounts });
   const {
     widget: captcha,
     runWithCaptcha,
@@ -74,6 +84,8 @@ export function EmailForm({ currentEmail, emailChange }: EmailFormProps) {
       );
 
       if (changeEmailResult.error) {
+        // Core asks for a recent sign-in; the typed address stays for the retry.
+        if (reauthGate.handleError(changeEmailResult.error)) return;
         const errorMessage = getErrorMessage(
           changeEmailResult.error,
           changeEmailResult.error.message ?? t("error"),
@@ -207,6 +219,8 @@ export function EmailForm({ currentEmail, emailChange }: EmailFormProps) {
           </CardFooter>
         </form>
       </Form>
+      {/* Outside the form: React bubbles a dialog's submit to its parents. */}
+      <ReauthDialog {...reauthGate.dialogProps} />
     </Card>
   );
 }

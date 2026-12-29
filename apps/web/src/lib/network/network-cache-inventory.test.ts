@@ -407,6 +407,7 @@ src/app/(app)/account/components/preferences-section.tsx#PreferencesSection/<cal
 src/app/(app)/account/components/preferences-section.tsx#PreferencesSection/handleLanguageChange|storage|removeItem|1
 src/app/(app)/account/components/preferences-section.tsx#PreferencesSection/handleLanguageChange|storage|setItem|1
 src/app/(app)/account/components/push-devices.tsx#PushDevices|query-wrapper|usePushDevices|1
+src/app/(app)/account/components/signed-in-devices.tsx#SignedInDevices/handleSignOutOthers|query-client|invalidateQueries|1
 src/app/(app)/account/components/signed-in-devices.tsx#SignedInDevices|query|useQuery|1
 src/app/(app)/account/components/use-notification-delivery.ts#useNotificationDelivery/paint|query-client|setQueryData|1
 src/app/(app)/account/components/use-notification-delivery.ts#useNotificationDelivery/releasePushIfSilent|query-client|getQueryData|1

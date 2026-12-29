@@ -28,6 +28,7 @@ import {
   resolveBetterAuthCookiePrefix,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
+import type { DBAdapter } from "better-auth";
 import {
   APIError,
   createAuthMiddleware,
@@ -114,7 +115,10 @@ import {
   OAUTH_REFRESH_TOKEN_PREFIX,
 } from "./auth-oauth-token-prefixes";
 import { createAuthOrganizationPlugin } from "./auth-organization";
-import { pendingEmailChange } from "./auth-pending-email-change";
+import {
+  cancelPendingEmailChange,
+  pendingEmailChange,
+} from "./auth-pending-email-change";
 import { createAuthRateLimitStorage } from "./auth-rate-limit";
 import { recordSignUpContext } from "./auth-sign-up-context";
 import {
@@ -222,12 +226,52 @@ type CalendarConnectionSnapshot = {
   composioAccountId: string;
 };
 
-/** Session endpoints that also revoke every app token of the person. */
-const APP_TOKEN_REVOKING_PATHS = new Set([
-  "/change-password",
+const SIGN_OUT_EVERYWHERE_PATHS = new Set([
   "/revoke-sessions",
   "/revoke-other-sessions",
 ]);
+
+/** Awaits every write, so one failure stops none of the others, then throws. */
+async function settleAll(writes: Promise<unknown>[]): Promise<void> {
+  for (const result of await Promise.allSettled(writes)) {
+    if (result.status === "rejected") throw result.reason;
+  }
+}
+
+/** Ends what a session could have set up elsewhere: app tokens, email change. */
+async function endAppAccess(
+  adapter: Pick<DBAdapter, "deleteMany" | "updateMany">,
+  userId: string,
+) {
+  await settleAll([
+    revokeUserOAuthTokens(adapter, userId),
+    import("@/lib/cmo-mcp/auth").then(({ revokeUserCmoAgentTokens }) =>
+      revokeUserCmoAgentTokens(userId),
+    ),
+    cancelPendingEmailChange(adapter, userId),
+  ]);
+}
+
+/**
+ * Also ends the credentials that outlive a session (ADR 0099). API keys are
+ * turned off, not deleted, so their owner can turn them on again.
+ */
+async function endAllAccess(
+  adapter: Pick<DBAdapter, "deleteMany" | "updateMany">,
+  userId: string,
+) {
+  await settleAll([
+    endAppAccess(adapter, userId),
+    prisma.apikey.updateMany({
+      where: { referenceId: userId, configId: "default" },
+      data: { enabled: false },
+    }),
+    adapter.deleteMany({
+      model: "passkey",
+      where: [{ field: "userId", value: userId }],
+    }),
+  ]);
+}
 
 // Better Auth exposes its transaction adapter to hooks, but these workspace
 // reads need Prisma models outside Better Auth's schema. Keep its actual
@@ -562,19 +606,13 @@ export const auth = betterAuth({
       // person keeps their other sessions), is a compromise signal like a
       // reset. Plain sign-out keeps app tokens (ADR 0046). After hooks also
       // run when the endpoint threw.
-      if (
-        APP_TOKEN_REVOKING_PATHS.has(ctx.path) &&
-        ctx.context.session &&
-        !(ctx.context.returned instanceof APIError)
-      ) {
+      // A password change keeps API keys and passkeys (ADR 0099).
+      if (ctx.context.session && !(ctx.context.returned instanceof APIError)) {
         const userId = ctx.context.session.user.id;
-        try {
-          await revokeUserOAuthTokens(ctx.context.adapter, userId);
-        } finally {
-          const { revokeUserCmoAgentTokens } = await import(
-            "@/lib/cmo-mcp/auth"
-          );
-          await revokeUserCmoAgentTokens(userId);
+        if (SIGN_OUT_EVERYWHERE_PATHS.has(ctx.path)) {
+          await endAllAccess(ctx.context.adapter, userId);
+        } else if (ctx.path === "/change-password") {
+          await endAppAccess(ctx.context.adapter, userId);
         }
       }
 
@@ -603,20 +641,13 @@ export const auth = betterAuth({
     // A reset has no session, so the after hook cannot name the user; this
     // callback is the one place that gets them. Better Auth ends sessions
     // only after it returns, so a failed token write would keep them alive:
-    // end them here first, and attempt both whichever fails.
+    // end them here first, and attempt the rest whichever fails.
     onPasswordReset: async ({ user }) => {
       const context = await auth.$context;
       try {
         await context.internalAdapter.deleteUserSessions(user.id);
       } finally {
-        try {
-          await revokeUserOAuthTokens(context.adapter, user.id);
-        } finally {
-          const { revokeUserCmoAgentTokens } = await import(
-            "@/lib/cmo-mcp/auth"
-          );
-          await revokeUserCmoAgentTokens(user.id);
-        }
+        await endAllAccess(context.adapter, user.id);
       }
     },
     sendResetPassword: async ({ user, url }, request) => {
@@ -757,6 +788,29 @@ export const auth = betterAuth({
     pendingEmailChange({
       expiresIn: TIME.EMAIL_VERIFICATION_EXPIRES,
       accountUrl: new URL("/account", webAppBaseUrl).toString(),
+      notifyCurrentAddress: async (user, request) => {
+        const { renderEmailChangeRequestedEmail } = await import(
+          "@sokosumi/email"
+        );
+        const email = await renderEmailChangeRequestedEmail({
+          locale: getEmailLocale(request),
+          name: user.name,
+          resetLink: new URL("/forgot-password", webAppBaseUrl).toString(),
+        });
+
+        sendEmailInBackground(
+          {
+            to: user.email,
+            tag: "email-change-requested",
+            subject: email.subject,
+            html: email.html,
+          },
+          {
+            label: "email_change_requested_email",
+            extra: { userId: user.id },
+          },
+        );
+      },
     }),
     // A code, not a link: it goes back into the tab that asked for it, so a
     // sign-in for another app keeps that app's state, and a mail scanner

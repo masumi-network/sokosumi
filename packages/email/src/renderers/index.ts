@@ -1,5 +1,6 @@
 export {
   renderChatRoomInvitationEmail,
+  renderEmailChangeRequestedEmail,
   renderEmailCodeEmail,
   renderOrganizationInvitationEmail,
   renderResetPasswordEmail,

@@ -96,14 +96,18 @@ export function AccountSettings({
           firstName={userFirstName ?? ""}
           lastName={userLastName ?? ""}
         />
-        <EmailForm currentEmail={userEmail} emailChange={emailChange} />
+        <EmailForm
+          accounts={accounts}
+          currentEmail={userEmail}
+          emailChange={emailChange}
+        />
         <div className="md:col-span-2">
           {credentialAccountsLoadError ? (
             credentialAccountsLoadError
           ) : hasCredentialAccount ? (
             <PasswordForm email={userEmail} />
           ) : (
-            <NewPasswordForm />
+            <NewPasswordForm accounts={accounts} />
           )}
         </div>
         <div className="md:col-span-2">

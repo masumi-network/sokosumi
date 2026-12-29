@@ -18,6 +18,15 @@
       "linkInstructions": "O copia esta URL y pégala en tu navegador:",
       "footer": "Si no creaste una cuenta, puedes ignorar este email."
     },
+    "emailChangeRequested": {
+      "subject": "Sokosumi - Cambio de email solicitado",
+      "title": "Cambio de email solicitado",
+      "greeting": "Hola {name}",
+      "message": "Alguien con la sesión iniciada en tu cuenta ha pedido cambiar la dirección de email. Si fuiste tú, no tienes que hacer nada aquí. Si no fuiste tú, restablece tu contraseña ahora. Eso cancela el cambio y cierra la sesión en todos los dispositivos.",
+      "button": "Restablecer contraseña",
+      "linkInstructions": "O copia esta URL y pégala en tu navegador:",
+      "footer": "Recibes este email porque esta dirección inicia sesión en tu cuenta de Sokosumi. Contacta con nuestro soporte si ya no puedes iniciar sesión."
+    },
     "invitation": {
       "subject": "Sokosumi - Invitación a organización",
       "title": "Únete a {invitorUsername} en {organizationName}",

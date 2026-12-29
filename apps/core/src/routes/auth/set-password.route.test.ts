@@ -3,6 +3,8 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const setPasswordMock = vi.fn();
+const getSessionMock = vi.fn();
+const FRESH_AGE = 15 * 60;
 
 const TRUSTED_ORIGIN = "https://app.sokosumi.test";
 
@@ -14,17 +16,25 @@ vi.mock("@/lib/auth.js", async () => {
     baseURL: "https://api.sokosumi.test",
     secret: "test-secret-that-is-long-enough-for-better-auth",
     database: memoryAdapter({}),
+    session: { freshAge: 15 * 60 },
     trustedOrigins: [TRUSTED_ORIGIN, "https://*.preview.sokosumi.test"],
   });
   return {
     auth: {
       api: {
+        getSession: (...args: unknown[]) => getSessionMock(...args),
         setPassword: (...args: unknown[]) => setPasswordMock(...args),
       },
       $context,
     },
   };
 });
+
+function signedInSecondsAgo(seconds: number) {
+  getSessionMock.mockResolvedValue({
+    session: { createdAt: new Date(Date.now() - seconds * 1000) },
+  });
+}
 
 async function createApp() {
   const { handleSetPassword } = await import("./set-password.route.js");
@@ -53,6 +63,7 @@ describe("POST /auth/set-password bridge", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setPasswordMock.mockResolvedValue(undefined);
+    signedInSecondsAgo(0);
   });
 
   it("delegates to auth.api.setPassword and returns success", async () => {
@@ -70,6 +81,35 @@ describe("POST /auth/set-password bridge", () => {
       body: { newPassword: "Password-123456" },
       headers: expect.any(Headers),
     });
+  });
+
+  it("refuses a session signed in too long ago, read past the cookie cache", async () => {
+    signedInSecondsAgo(FRESH_AGE);
+    const app = await createApp();
+
+    const response = await postSetPassword(app, {
+      newPassword: "Password-123456",
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "SESSION_NOT_FRESH" });
+    expect(getSessionMock).toHaveBeenCalledWith({
+      headers: expect.any(Headers),
+      query: { disableCookieCache: true },
+    });
+    expect(setPasswordMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a request with no session", async () => {
+    getSessionMock.mockResolvedValue(null);
+    const app = await createApp();
+
+    const response = await postSetPassword(app, {
+      newPassword: "Password-123456",
+    });
+
+    expect(response.status).toBe(401);
+    expect(setPasswordMock).not.toHaveBeenCalled();
   });
 
   it("returns 400 for an invalid request body", async () => {
