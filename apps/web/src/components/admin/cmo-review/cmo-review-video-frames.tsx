@@ -72,7 +72,7 @@ export function CmoReviewVideoFrames({ url }: { url: string }) {
             onLoadedMetadata={(event) => readDuration(event.currentTarget)}
             className="pointer-events-none size-full object-cover"
           />
-          <span className="bg-background/80 text-foreground text-2xs absolute right-1 bottom-1 flex items-center gap-0.5 rounded px-1 tabular-nums">
+          <span className="bg-background text-foreground text-2xs absolute right-1 bottom-1 flex items-center gap-0.5 rounded px-1 tabular-nums">
             <Play className="size-2.5" aria-hidden />
             {clock(time)}
           </span>
