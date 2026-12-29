@@ -241,8 +241,6 @@ export function CmoOnboardingWizard({
           projectId={projectId}
           overview={overview}
           waitingForPlan={step === "planning"}
-          openUrl={openUrl}
-          noOpen={noOpen}
           onRefresh={() => refreshOverview(projectId)}
         />
       ) : step === "subscribe" && projectId ? (

@@ -13,15 +13,13 @@ type StrategyMode =
   | "revise"
   | "ads_budget"
   | "confirm_approve"
-  | "waiting_browser_approve";
+  | "waiting_email_approve";
 
 interface StrategyStepProps {
   harness: CmoHarness;
   projectId: string;
   overview: OnboardingOverview;
   waitingForPlan: boolean;
-  openUrl?: (url: string) => void;
-  noOpen?: boolean;
   onRefresh: () => Promise<OnboardingOverview | null>;
 }
 
@@ -34,8 +32,6 @@ export function StrategyStep({
   projectId,
   overview,
   waitingForPlan,
-  openUrl,
-  noOpen,
   onRefresh,
 }: StrategyStepProps): ReactElement {
   const [spinnerIdx, setSpinnerIdx] = useState(0);
@@ -49,10 +45,9 @@ export function StrategyStep({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [approvalUrl, setApprovalUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!waitingForPlan && mode !== "waiting_browser_approve" && !busy) return;
+    if (!waitingForPlan && mode !== "waiting_email_approve" && !busy) return;
     const t = setInterval(() => {
       setSpinnerIdx((i) => (i + 1) % SPINNER_FRAMES.length);
     }, 90);
@@ -95,9 +90,9 @@ export function StrategyStep({
     }
   }, [waitingForPlan, loadStrategy]);
 
-  // Poll while waiting for browser approval fallback (non-first-party environments)
+  // Poll while waiting for the emailed approval link (non-first-party environments)
   useEffect(() => {
-    if (mode !== "waiting_browser_approve") return;
+    if (mode !== "waiting_email_approve") return;
     let cancelled = false;
     const poll = async () => {
       while (!cancelled) {
@@ -229,7 +224,6 @@ export function StrategyStep({
     try {
       const res = await harness.client.callTool<{
         status?: "approved" | "approval_required";
-        approvalUrl?: string;
       }>("cuso_strategy_approve", {
         projectId,
         strategyId,
@@ -240,10 +234,8 @@ export function StrategyStep({
         await onRefresh();
         return;
       }
-      if (res.data?.approvalUrl) {
-        setApprovalUrl(res.data.approvalUrl);
-        if (!noOpen) openUrl?.(res.data.approvalUrl);
-        setMode("waiting_browser_approve");
+      if (res.data?.status === "approval_required") {
+        setMode("waiting_email_approve");
         setBusy(false);
         setStatus("");
         return;
@@ -260,7 +252,7 @@ export function StrategyStep({
   useInput((char, key) => {
     if (waitingForPlan || busy) return;
 
-    if (mode === "waiting_browser_approve") {
+    if (mode === "waiting_email_approve") {
       if (key.escape) setMode("deck");
       return;
     }
@@ -510,7 +502,7 @@ export function StrategyStep({
         </Box>
       ) : null}
 
-      {mode === "waiting_browser_approve" && approvalUrl ? (
+      {mode === "waiting_email_approve" ? (
         <Box
           flexDirection="column"
           borderStyle="single"
@@ -519,13 +511,8 @@ export function StrategyStep({
         >
           <Box gap={1}>
             <Text color={IRIS}>{SPINNER_FRAMES[spinnerIdx]}</Text>
-            <Text bold>
-              Waiting for 1-click confirmation in your browser...
-            </Text>
+            <Text bold>Check your email and open the approval link...</Text>
           </Box>
-          <Text dimColor>
-            Link: <Text color={IRIS}>{approvalUrl}</Text>
-          </Text>
           <Text dimColor>[Esc] Cancel waiting</Text>
         </Box>
       ) : null}

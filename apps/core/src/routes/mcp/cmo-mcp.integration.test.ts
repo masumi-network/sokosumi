@@ -71,6 +71,7 @@ const h = vi.hoisted(() => ({
     testerCreditsLeft: false,
   },
   overviewCalls: 0,
+  sendEmail: vi.fn(),
   requireCuso: vi.fn(),
   listCusosForUser: vi.fn(),
   getCmoOverview: vi.fn(),
@@ -265,6 +266,8 @@ vi.mock("@/lib/db/prisma", () => {
     },
   };
 });
+
+vi.mock("@/clients/email.client", () => ({ sendEmail: h.sendEmail }));
 
 vi.mock("@/lib/auth", () => ({
   auth: new Proxy(
@@ -709,6 +712,17 @@ async function issueOAuthAccessToken(options: {
   expect(tokenRes.status).toBe(200);
   const tokens = (await tokenRes.json()) as { access_token: string };
   return tokens.access_token;
+}
+
+/** The link in the last approval email, which must go to the owner's address. */
+function emailedApprovalUrl(): string {
+  const email = h.sendEmail.mock.lastCall?.[0];
+  expect(email?.to).toBe(h.store.user[0]?.email);
+  const url = /https:\/\/mcp\.cmo\.xyz\/callbacks\/approve\?token=[\w.-]+/.exec(
+    email?.html ?? "",
+  )?.[0];
+  if (!url) throw new Error("No approval link was emailed.");
+  return url;
 }
 
 beforeEach(async () => {
@@ -1559,7 +1573,6 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         structuredContent: {
           status: string;
           strategyId: string;
-          approvalUrl: string;
         };
       };
     }>(strategyApprovalRes);
@@ -1569,15 +1582,11 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(strategyApprovalJson.result.structuredContent.strategyId).toBe(
       STRATEGY_A,
     );
-    expect(strategyApprovalJson.result.structuredContent.approvalUrl).toMatch(
-      /^https:\/\/mcp\.cmo\.xyz\/callbacks\/approve\?token=/,
-    );
+    expect(JSON.stringify(strategyApprovalJson)).not.toContain("token=");
     expect(h.approveMarketingStrategy).not.toHaveBeenCalled();
 
     // Opening GET /callbacks/approve previews without approving; POST /callbacks/approve executes once
-    const approvalUrl = new URL(
-      strategyApprovalJson.result.structuredContent.approvalUrl,
-    );
+    const approvalUrl = new URL(emailedApprovalUrl());
     const previewRes = await app.request(approvalUrl.href, {
       headers: { Host: "mcp.cmo.xyz" },
     });
@@ -1619,14 +1628,13 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       "https://mcp.cmo.xyz/",
     );
     const { data: draftApproveJson } = await readMcpJson<{
-      result: { structuredContent: { status: string; approvalUrl: string } };
+      result: { structuredContent: { status: string } };
     }>(draftApproveLinkRes);
     expect(draftApproveJson.result.structuredContent.status).toBe(
       "approval_required",
     );
-    expect(draftApproveJson.result.structuredContent.approvalUrl).toMatch(
-      /^https:\/\/mcp\.cmo\.xyz\/callbacks\/approve\?token=/,
-    );
+    expect(JSON.stringify(draftApproveJson)).not.toContain("token=");
+    expect(emailedApprovalUrl()).not.toBe(approvalUrl.href);
     expect(h.approveCmoDraft).not.toHaveBeenCalled();
 
     const draftEdit = await postCmoMcp(
