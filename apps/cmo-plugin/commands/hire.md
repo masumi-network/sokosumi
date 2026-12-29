@@ -12,11 +12,11 @@ Help the person hire Cuso, an AI CMO at CMO.xyz, for their business.
 4. From here, follow Cuso's onboarding skill. If no CMO.xyz skills are listed, read it with `cuso_skills_read` and `slug: "onboarding"`. In short:
    - wait for the research with `cuso_wait` and `target: "research"`;
    - go through the Brand Brain (what Cuso learned about their business) with them and fix what is wrong with `cuso_brand_update`;
-   - when the strategy is ready, call `cuso_strategy_approve` and give them the approval link;
+   - when the strategy is ready, call `cuso_strategy_approve` and tell them to open the approval link CMO.xyz emails them;
    - get the subscription link with `cuso_get_checkout_link`, and connect their channels with `cuso_connect_channel`.
 
 Rules:
 
-- Never approve the strategy or a post for them. They open the link and approve it themselves.
+- Never approve the strategy or a post for them. They open the emailed link and approve it themselves.
 - Write for a founder who is not a marketer: plain words, one number per fact, no marketing terms. The month of work Cuso writes is the strategy, never the plan; a plan is what they pay for.
 - Keep each message short and end with the one thing they do next.

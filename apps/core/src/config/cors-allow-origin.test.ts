@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   isFirstPartyAppUrl,
+  isRefusedWriteOrigin,
   resolveCorsAllowOrigin,
 } from "./cors-allow-origin.js";
 
 const getEnvMock = vi.fn();
 
-vi.mock("@/config/env", () => ({
+vi.mock("@/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/env")>()),
   getEnv: () => getEnvMock(),
 }));
 
@@ -28,10 +30,20 @@ describe("resolveCorsAllowOrigin", () => {
     );
   });
 
-  it("allows branch preview origins on preview.sokosumi.com", () => {
+  it("allows branch preview origins on a preview, not in production", () => {
     const origin =
       "https://sokosumi-app-preprod-git-fix-web-preview-core-url.preview.sokosumi.com";
 
+    expect(resolveCorsAllowOrigin(origin)).toBeNull();
+    getEnvMock.mockReturnValue({
+      NODE_ENV: "production",
+      VERCEL_ENV: "production",
+    });
+    expect(resolveCorsAllowOrigin(origin)).toBeNull();
+    getEnvMock.mockReturnValue({
+      NODE_ENV: "production",
+      VERCEL_ENV: "preview",
+    });
     expect(resolveCorsAllowOrigin(origin)).toBe(origin);
   });
 
@@ -86,6 +98,30 @@ describe("resolveCorsAllowOrigin", () => {
   it("rejects localhost when not in development", () => {
     getEnvMock.mockReturnValue({ NODE_ENV: "production" });
     expect(resolveCorsAllowOrigin("http://localhost:3000")).toBeNull();
+  });
+});
+
+describe("isRefusedWriteOrigin", () => {
+  const preview = "https://web-git-x.preview.sokosumi.com";
+
+  it("refuses an origin outside the CORS list in production only", () => {
+    getEnvMock.mockReturnValue({
+      NODE_ENV: "production",
+      VERCEL_ENV: "production",
+    });
+    expect(isRefusedWriteOrigin(undefined)).toBe(false);
+    expect(isRefusedWriteOrigin("https://app.sokosumi.com")).toBe(false);
+    for (const origin of [preview, "https://example.com", "null", ""]) {
+      expect(isRefusedWriteOrigin(origin), origin).toBe(true);
+    }
+    for (const env of [
+      { NODE_ENV: "production", VERCEL_ENV: "preview" },
+      { NODE_ENV: "development" },
+      { NODE_ENV: "test" },
+    ]) {
+      getEnvMock.mockReturnValue(env);
+      expect(isRefusedWriteOrigin("https://example.com")).toBe(false);
+    }
   });
 });
 

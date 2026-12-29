@@ -791,6 +791,8 @@ export async function withCreativeRenderer<T>(
     Sandbox.create({
       ...sandboxCredentials(),
       name: `cmo-creative-${sanitizeSandboxJobId(options.jobId)}`,
+      // Never resumed: a persistent VM leaves a billed snapshot for 30 days.
+      persistent: false,
       source: { type: "snapshot", snapshotId },
       ...(region ? { region } : {}),
       resources: { vcpus: SANDBOX_VCPUS },

@@ -416,6 +416,21 @@
       "siteChanges": "Cambios",
       "postToday": "Para publicar hoy"
     },
+    "approvalRequest": {
+      "subject": "{businessName}: falta tu aprobación ({item})",
+      "preview": "No pasa nada hasta que lo apruebes.",
+      "title": "Se necesita tu aprobación",
+      "body": "Tu agente pide tu aprobación para {businessName}: {item}. Abre la página para ver exactamente qué apruebas. Antes no pasa nada. El enlace funciona una sola vez, durante {minutes} minutos.",
+      "button": "Revisar y aprobar",
+      "footer": "Recibes este correo porque un agente conectado a tu cuenta de CMO.xyz pidió tu aprobación. Si no lo esperabas, no apruebes nada.",
+      "item": {
+        "approve_strategy": "estrategia de marketing",
+        "approve_draft": "publicación",
+        "resume_ad_campaign": "campaña de anuncios",
+        "apply_ad_tuning": "cambio en un anuncio",
+        "send_newsletter_issue": "boletín"
+      }
+    },
     "postToday": {
       "subject": "{businessName}: {count} publicaciones para hoy",
       "subjectOne": "{businessName}: 1 publicación para hoy",

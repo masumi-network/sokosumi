@@ -1,4 +1,4 @@
-import { getEnv } from "@/config/env";
+import { getEnv, isProductionEnvironment } from "@/config/env";
 
 /**
  * Loopback hosts used by local `pnpm *:dev` (`localhost`) and portless
@@ -42,7 +42,8 @@ export function isFirstPartyAppUrl(value: string): boolean {
  * Echo value for `Access-Control-Allow-Origin` when the browser `Origin` is allowed,
  * or `null` to omit the header (disallowed).
  *
- * - Production/staging: `https:` origins whose host is `sokosumi.com` or `*.sokosumi.com`.
+ * - Deployed: `https:` origins whose host is `sokosumi.com` or `*.sokosumi.com`.
+ * - Production leaves out `*.preview.sokosumi.com`: previews call their own Core.
  * - Development (`NODE_ENV=development`): also allows `http:` / `https:` `localhost`
  *   and `*.localhost` (any port) for portless named URLs.
  */
@@ -64,6 +65,12 @@ export function resolveCorsAllowOrigin(requestOrigin: string): string | null {
     if (url.protocol !== "https:") {
       return null;
     }
+    if (
+      host.endsWith(".preview.sokosumi.com") &&
+      isProductionEnvironment(getEnv())
+    ) {
+      return null;
+    }
     return requestOrigin;
   }
 
@@ -75,4 +82,18 @@ export function resolveCorsAllowOrigin(requestOrigin: string): string | null {
   }
 
   return null;
+}
+
+/**
+ * Whether production refuses a session-cookie write from this `Origin`. A
+ * request without one comes from a server or a native app and passes.
+ */
+export function isRefusedWriteOrigin(
+  requestOrigin: string | undefined,
+): boolean {
+  return (
+    requestOrigin !== undefined &&
+    resolveCorsAllowOrigin(requestOrigin) === null &&
+    isProductionEnvironment(getEnv())
+  );
 }

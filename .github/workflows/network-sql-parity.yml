@@ -54,10 +54,13 @@ jobs:
     steps:
       - name: Start PostgreSQL
         # Production has no JIT provider.
+        # The pull gets a loop of its own: Docker Hub sometimes refuses it.
+        # "Wait for PostgreSQL" ends the job when the database never comes up.
         run: >-
-          nohup docker run --name postgres --publish 5432:5432
+          nohup sh -c 'until docker pull --quiet pgvector/pgvector:pg17; do sleep 5; done;
+          exec docker run --name postgres --publish 5432:5432
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
-          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off > /tmp/postgres.log 2>&1 &
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off' > /tmp/postgres.log 2>&1 &
       - &checkout
         uses: actions/checkout@v7
       - &setup
