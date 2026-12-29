@@ -486,9 +486,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         fixture.runtime.executeTool({ ...call, toolCallId: randomUUID() }),
       ).rejects.toThrow("not assigned");
     });
-    // Known bug: `replyToTask` recognizes only the former `/drive/tables/` link,
-    // so a table link uses up one of the three daily comments.
-    it.fails("a table link does not use up the comment budget", async () => {
+    it("a table link does not use up the comment budget", async () => {
       const fixture = await setup();
       const taskId = await taskDestination();
       await fixture.runtime.executeTool({
