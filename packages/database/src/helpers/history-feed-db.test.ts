@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { afterAll, describe, it } from "vitest";
 
 import { createPrismaClient } from "../client.js";
-import { netTable, netType, sharedTable, sharedType } from "../sql-tables.js";
+import {
+  configureSqlTables,
+  netTable,
+  netType,
+  sharedTable,
+  sharedType,
+} from "../sql-tables.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const shouldRunDatabaseTests =
@@ -13,7 +19,14 @@ const describeDatabase = shouldRunDatabaseTests ? describe : describe.skip;
 const prisma = databaseUrl ? createPrismaClient(databaseUrl) : null;
 
 describeDatabase("history feed database triggers", () => {
+  const restoreSqlTables = configureSqlTables({
+    shared: process.env.DATABASE_SCHEMA_SHARED ?? "public",
+    mainnet: process.env.DATABASE_SCHEMA_MAINNET ?? "public",
+    preprod: process.env.DATABASE_SCHEMA_PREPROD ?? "public",
+    preprodOn: false,
+  });
   afterAll(async () => {
+    restoreSqlTables();
     await prisma?.$disconnect();
   });
 
@@ -26,15 +39,9 @@ describeDatabase("history feed database triggers", () => {
     const email = `history-${suffix}@example.test`;
 
     try {
-      const rows = await prisma.$queryRaw<
-        Array<{
-          archivedAt: Date | null;
-          entityId: string;
-          kind: string;
-          status: string;
-          title: string;
-        }>
-      >`
+      // A statement cannot see the rows its own triggers write, so each check
+      // reads the feed in a second one.
+      await prisma.$executeRaw`
         WITH created_user AS (
           INSERT INTO ${sharedTable("user")} (
             "id",
@@ -90,6 +97,17 @@ describeDatabase("history feed database triggers", () => {
           FROM created_workspace
           RETURNING "id"
         )
+        SELECT "id" FROM created_task
+      `;
+      const rows = await prisma.$queryRaw<
+        Array<{
+          archivedAt: Date | null;
+          entityId: string;
+          kind: string;
+          status: string;
+          title: string;
+        }>
+      >`
         SELECT
           "kind"::TEXT AS "kind",
           "entityId",
@@ -98,7 +116,7 @@ describeDatabase("history feed database triggers", () => {
           "archivedAt"
         FROM ${sharedTable("history")}
         WHERE "kind" = 'TASK'::${sharedType("HistoryKind")}
-          AND "entityId" = (SELECT "id" FROM created_task)
+          AND "entityId" = ${taskId}
       `;
 
       assert.equal(rows.length, 1);
@@ -108,19 +126,18 @@ describeDatabase("history feed database triggers", () => {
       assert.equal(rows[0]?.status, "READY");
       assert.equal(rows[0]?.archivedAt, null);
 
+      await prisma.$executeRaw`
+        UPDATE ${sharedTable("task")}
+        SET "archivedAt" = NOW()
+        WHERE "id" = ${taskId}
+      `;
       const archivedRows = await prisma.$queryRaw<
         Array<{ archivedAt: Date | null }>
       >`
-        WITH archived_task AS (
-          UPDATE ${sharedTable("task")}
-          SET "archivedAt" = NOW()
-          WHERE "id" = ${taskId}
-          RETURNING "id"
-        )
         SELECT "archivedAt"
         FROM ${sharedTable("history")}
         WHERE "kind" = 'TASK'::${sharedType("HistoryKind")}
-          AND "entityId" = (SELECT "id" FROM archived_task)
+          AND "entityId" = ${taskId}
       `;
 
       assert.equal(archivedRows.length, 1);
@@ -129,6 +146,10 @@ describeDatabase("history feed database triggers", () => {
       await prisma.$executeRaw`
         DELETE FROM ${sharedTable("history")}
         WHERE "entityId" = ${taskId}
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM ${sharedTable("task")}
+        WHERE "id" = ${taskId}
       `;
       await prisma.$executeRaw`
         DELETE FROM ${sharedTable("user")}
@@ -149,7 +170,7 @@ describeDatabase("history feed database triggers", () => {
     const email = `history-job-${suffix}@example.test`;
 
     try {
-      const beforeInputRows = await prisma.$queryRaw<Array<{ status: string }>>`
+      await prisma.$executeRaw`
         WITH created_user AS (
           INSERT INTO ${sharedTable("user")} (
             "id",
@@ -262,43 +283,41 @@ describeDatabase("history feed database triggers", () => {
             "id",
             'AWAITING_INPUT'::${netType("mainnet", "AgentJobStatus")}
           FROM created_job
-          RETURNING "id", "jobId"
+          RETURNING "id"
         )
+        SELECT "id" FROM created_event
+      `;
+      const beforeInputRows = await prisma.$queryRaw<Array<{ status: string }>>`
         SELECT "status"
         FROM ${sharedTable("history")}
         WHERE "kind" = 'JOB'::${sharedType("HistoryKind")}
-          AND "entityId" = (SELECT "jobId"::TEXT FROM created_event)
+          AND "entityId" = ${jobId}
       `;
 
       assert.equal(beforeInputRows.length, 1);
       assert.equal(beforeInputRows[0]?.status, "input_required");
 
-      const afterInputRows = await prisma.$queryRaw<Array<{ status: string }>>`
-        WITH submitted_input AS (
-          INSERT INTO ${netTable("mainnet", "jobInput")} (
-            "id",
-            "createdAt",
-            "updatedAt",
-            "eventId",
-            "input"
-          )
-          VALUES (
-            ${`history-job-input-${suffix}`},
-            NOW(),
-            NOW(),
-            ${eventId},
-            '{"answer":"yes"}'
-          )
-          RETURNING "eventId"
+      await prisma.$executeRaw`
+        INSERT INTO ${netTable("mainnet", "jobInput")} (
+          "id",
+          "createdAt",
+          "updatedAt",
+          "eventId",
+          "input"
         )
+        VALUES (
+          ${`history-job-input-${suffix}`},
+          NOW(),
+          NOW(),
+          ${eventId},
+          '{"answer":"yes"}'
+        )
+      `;
+      const afterInputRows = await prisma.$queryRaw<Array<{ status: string }>>`
         SELECT "status"
         FROM ${sharedTable("history")}
         WHERE "kind" = 'JOB'::${sharedType("HistoryKind")}
-          AND "entityId" = (
-            SELECT e."jobId"
-            FROM ${netTable("mainnet", "jobEvent")} AS e
-            WHERE e."id" = (SELECT "eventId" FROM submitted_input)
-          )
+          AND "entityId" = ${jobId}
       `;
 
       assert.equal(afterInputRows.length, 1);
@@ -307,6 +326,10 @@ describeDatabase("history feed database triggers", () => {
       await prisma.$executeRaw`
         DELETE FROM ${sharedTable("history")}
         WHERE "entityId" = ${jobId}
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM ${netTable("mainnet", "Job")}
+        WHERE "id" = ${jobId}
       `;
       await prisma.$executeRaw`
         DELETE FROM ${sharedTable("user")}

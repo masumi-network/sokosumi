@@ -138,7 +138,7 @@ vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
   takeMailboxResendSlot: mocks.takeSlot,
 }));
-/** One Redis in memory; its scripts run for real in `redis-scripts.test.ts`. */
+/** One Redis in memory; its scripts run for real in `scripts.redis.test.ts`. */
 vi.mock("@/lib/redis", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/redis")>()),
   getRedisRateLimitClient: () => ({

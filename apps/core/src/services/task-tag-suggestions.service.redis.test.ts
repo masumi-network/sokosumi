@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Redis from "ioredis";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { suggestTaskTags } from "./task-tag-suggestions.service";
 
 const mocks = vi.hoisted(() => ({ redis: vi.fn(), catalog: vi.fn() }));
@@ -19,16 +19,15 @@ vi.mock("@/clients/task-tag-classifier", async (importOriginal) => ({
   }),
 }));
 
-// An explicit disposable socket avoids all application Redis credentials.
-const socket = process.env.TASK_TAG_ADMISSION_REDIS_SOCKET;
-describe.skipIf(!socket)(
+// An explicit disposable URL avoids all application Redis credentials.
+const url = process.env.REDIS_TEST_URL;
+describe.skipIf(!url)(
   "batched task tag admission against disposable Redis",
   () => {
     let redis: Redis;
     let keys: () => string[];
-    beforeAll(async () => {
-      redis = new Redis({
-        path: socket,
+    beforeEach(async () => {
+      redis = new Redis(url ?? "", {
         lazyConnect: true,
         maxRetriesPerRequest: 0,
       });
@@ -43,7 +42,7 @@ describe.skipIf(!socket)(
       ];
       mocks.redis.mockReturnValue(redis);
     });
-    afterAll(async () => {
+    afterEach(async () => {
       const touched = keys();
       if (touched.length) await redis.del(...touched);
       await redis.quit();

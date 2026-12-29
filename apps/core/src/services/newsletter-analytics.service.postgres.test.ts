@@ -43,8 +43,8 @@ const SCOPE = {
 };
 const RANGE = { from: "2026-10-01", to: "2026-10-04" };
 
-// The fixture tables roll back when this connection closes; never uses the application's DATABASE_URL.
-describe.runIf(process.env.NEWSLETTER_ANALYTICS_TEST_DATABASE_URL)(
+// The fixture tables roll back when this connection closes.
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
   "newsletter analytics SQL behaviour",
   () => {
     let client: Client;
@@ -52,7 +52,7 @@ describe.runIf(process.env.NEWSLETTER_ANALYTICS_TEST_DATABASE_URL)(
 
     beforeAll(async () => {
       client = new Client({
-        connectionString: process.env.NEWSLETTER_ANALYTICS_TEST_DATABASE_URL,
+        connectionString: process.env.DATABASE_URL,
       });
       await client.connect();
       const schema = `newsletter_analytics_${randomUUID().replaceAll("-", "")}`;
