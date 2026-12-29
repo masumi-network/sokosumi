@@ -1,11 +1,72 @@
+import { customerSocialPostPlanningSchema } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
 
 import {
   createSocialPostRequestSchema,
   scheduleSocialPostRequestSchema,
   socialPostLastAttemptSchema,
+  socialPostSchema,
   updateSocialPostRequestSchema,
 } from "./social-post.schema";
+
+describe("customer social post planning", () => {
+  const stored = {
+    id: "entry-1",
+    title: "Why we forge by hand",
+    format: "image",
+    humanReview: {
+      status: "approved",
+      reviewerName: "Alexa",
+      reviewedAt: "2026-12-29T10:00:00.000Z",
+      reviewedBy: { kind: "person", name: "staff@example.com" },
+      reason: "Internal: rule says no faces",
+    },
+    reviewHistory: [
+      {
+        action: "rewritten",
+        at: "2026-12-29T09:00:00.000Z",
+        by: { kind: "person", name: "staff@example.com" },
+        reason: "Internal reason",
+        textBefore: "old",
+        textAfter: "new",
+      },
+    ],
+    humanCall: {
+      status: "open",
+      note: "Staff only question",
+      flaggedAt: "2026-12-29T09:30:00.000Z",
+      by: { kind: "agent", name: "Review agent" },
+    },
+  };
+
+  it("keeps the Alexa badge but none of who reviewed, why, history or flags", () => {
+    const planning = customerSocialPostPlanningSchema.parse(stored);
+    expect(planning.humanReview).toEqual({
+      status: "approved",
+      reviewerName: "Alexa",
+      reviewedAt: "2026-12-29T10:00:00.000Z",
+    });
+    const text = JSON.stringify(planning);
+    for (const leak of [
+      "reviewHistory",
+      "humanCall",
+      "reviewedBy",
+      "staff@example.com",
+      "Internal",
+      "Staff only question",
+    ]) {
+      expect(text).not.toContain(leak);
+    }
+  });
+
+  it("is the planning shape of the customer social post response", () => {
+    expect(
+      Object.keys(
+        socialPostSchema.shape.planning.unwrap().unwrap().shape,
+      ).sort(),
+    ).toEqual(Object.keys(customerSocialPostPlanningSchema.shape).sort());
+  });
+});
 
 const FUTURE = "2026-11-01T12:00:00.000Z";
 

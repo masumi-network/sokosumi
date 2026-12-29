@@ -774,6 +774,10 @@ export type AdminCmoReviewStuckResponse = {
     }>;
     total: number;
     truncated: boolean;
+    /**
+     * Posts scheduled before this are counted overdue. Pass it to cancel-overdue as `scheduledBefore` to cancel only what this list showed.
+     */
+    overdueBefore: Date;
 };
 
 export type AdminCmoReviewApproveResponse = {
@@ -922,6 +926,10 @@ export type AdminCmoReviewMediaUploadRequest = {
 export type AdminCmoReviewMediaReplaceResponse = {
     id: string;
     media: Array<AdminCmoReviewMediaItem>;
+    /**
+     * The post was approved and a person replaced its media, so it stays approved in their name. False: it waits in the queue for review.
+     */
+    approved: boolean;
 };
 
 export type AdminCmoReviewMediaReplaceRequest = {
@@ -968,9 +976,28 @@ export type AdminCmoReviewCancelOverdueResponse = {
         message: string;
     }>;
     /**
-     * More overdue posts are left: call again.
+     * The cutoff used; pass it again on the next call.
+     */
+    scheduledBefore: Date;
+    /**
+     * This call reached its count, so more overdue posts may be left: call again with the same `scheduledBefore`, the remaining count and the failed ids in `skipIds`.
      */
     more: boolean;
+};
+
+export type AdminCmoReviewCancelOverdueRequest = {
+    /**
+     * Cancel only posts scheduled before this (the stuck list's `overdueBefore`). Default and latest: 15 minutes before the call.
+     */
+    scheduledBefore?: Date;
+    /**
+     * Cancel at most this many: the count the person confirmed. Default and most: 200.
+     */
+    count?: number;
+    /**
+     * Posts that failed to cancel in an earlier call; they are not tried again.
+     */
+    skipIds?: Array<string>;
 };
 
 export type AdminCmoReviewRespaceResponse = {
@@ -14909,47 +14936,12 @@ export type SocialPost = {
             status: 'approved' | 'regenerating' | 'flagged';
             reviewerName: string;
             reviewedAt: string;
-            reviewedBy?: {
-                kind: 'agent' | 'person';
-                name: string;
-            };
-            reason?: string | null;
             note?: string | null;
             edited?: boolean;
             requestedRevision?: number;
             requestedTarget?: 'copy' | 'visual' | 'both';
             previousStatus?: 'DRAFT' | 'SCHEDULED' | 'NEEDS_APPROVAL';
             findings?: Array<string>;
-        } | null;
-        reviewHistory?: Array<{
-            action: 'approved' | 'rewritten' | 'regenerated' | 'flagged' | 'media_replaced';
-            at: string;
-            by: {
-                kind: 'agent' | 'person';
-                name: string;
-            };
-            reason?: string | null;
-            textBefore?: string;
-            textAfter?: string;
-            mediaBefore?: Array<{
-                url: string;
-                kind: 'image' | 'gif' | 'video';
-            }>;
-            mediaAfter?: Array<{
-                url: string;
-                kind: 'image' | 'gif' | 'video';
-            }>;
-            target?: 'copy' | 'visual' | 'both';
-            pieceKind?: 'image' | 'video' | 'text';
-        }>;
-        humanCall?: {
-            status: 'open';
-            note: string;
-            flaggedAt: string;
-            by: {
-                kind: 'agent' | 'person';
-                name: string;
-            };
         } | null;
         postedBy?: 'owner';
     } | null;
@@ -28689,7 +28681,7 @@ export type GetAdminCmoReviewBrandResponses = {
 export type GetAdminCmoReviewBrandResponse = GetAdminCmoReviewBrandResponses[keyof GetAdminCmoReviewBrandResponses];
 
 export type CancelAdminCmoReviewOverdueData = {
-    body?: never;
+    body?: AdminCmoReviewCancelOverdueRequest;
     path: {
         projectId: string;
     };

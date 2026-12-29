@@ -45,6 +45,7 @@ import type {
   AgentStatus,
   AggregateAdminTaskX402PaymentsByAgentData,
   ApproveAdminCmoReviewPostData,
+  CancelAdminCmoReviewOverdueData,
   CreateAdminBadgeCampaignData,
   CreateAdminCmoReviewMediaUploadData,
   CreateAdminCmoWaitlistEntryData,
@@ -5967,13 +5968,17 @@ export function createCoreClient(getClient: GetCoreClient) {
     return response.data;
   }
 
-  async function cancelAdminCmoReviewOverdue(projectId: string) {
+  async function cancelAdminCmoReviewOverdue(
+    projectId: string,
+    body: NonNullable<CancelAdminCmoReviewOverdueData["body"]>,
+  ) {
     const response = await executeCoreOperation(
       getClient,
       (client) =>
         coreCancelAdminCmoReviewOverdue({
           client,
           path: { projectId },
+          body,
           cache: "no-store",
         }),
       "Failed to cancel overdue CMO posts",

@@ -224,6 +224,7 @@ const adminCmoReviewStuckResponseSchemaResponseTransformer = (data: any) => {
         });
         return item;
     });
+    data.overdueBefore = new Date(data.overdueBefore);
     return data;
 };
 
@@ -294,7 +295,13 @@ export const getAdminCmoReviewBrandResponseTransformer = async (data: any): Prom
     return data;
 };
 
+const adminCmoReviewCancelOverdueResponseSchemaResponseTransformer = (data: any) => {
+    data.scheduledBefore = new Date(data.scheduledBefore);
+    return data;
+};
+
 export const cancelAdminCmoReviewOverdueResponseTransformer = async (data: any): Promise<CancelAdminCmoReviewOverdueResponse> => {
+    data.data = adminCmoReviewCancelOverdueResponseSchemaResponseTransformer(data.data);
     data.meta.timestamp = new Date(data.meta.timestamp);
     return data;
 };

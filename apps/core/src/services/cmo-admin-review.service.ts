@@ -77,7 +77,6 @@ const MAX_READY_SCAN = 2000;
 const MAX_DRAFT_SCAN = 500;
 const MAX_HUMAN_CALLS = 100;
 const MAX_REMAKING = 200;
-const PLANNING_STATUS_SCAN_LIMIT = 1000;
 /** The window the review agent works in; the headline count is this window's. */
 export const DUE_SOON_MS = 48 * 60 * 60 * 1000;
 const REVIEWER_NAME = "Alexa";
@@ -433,21 +432,29 @@ async function findRowsByPlanningStatus(
   statuses: readonly SocialPostStatus[],
   take: number,
 ) {
+  // Mirrors REVIEWED_PROJECT_WHERE, so the limit counts only reviewed Projects.
   const matches = await prisma.$queryRaw<{ id: string }[]>`
     SELECT p."id"
     FROM ${sharedTable("social_post")} p
+    JOIN ${sharedTable("project")} pr ON pr."id" = p."projectId"
     WHERE p."status" = ANY(${[...statuses]}::${sharedType("SocialPostStatus")}[])
       AND p."planning" #>> ${[field, "status"]}::text[] = ${value}
-    LIMIT ${PLANNING_STATUS_SCAN_LIMIT}
+      AND pr."testCopyOfProjectId" IS NULL
+      AND EXISTS (
+        SELECT 1 FROM ${sharedTable("soko_bot")} b
+        WHERE b."projectId" = pr."id"
+          AND b."versionId" = ANY(${[...LIVE_CUSO_WHERE.versionId.in]}::text[])
+          AND b."userId" IS NULL
+          AND b."deletedAt" IS NULL
+          AND b."archivedAt" IS NULL
+      )
+    ORDER BY p."scheduledAt" ASC NULLS LAST, p."id" ASC
+    LIMIT ${take}
   `;
   if (matches.length === 0) return [];
   return prisma.socialPost.findMany({
-    where: {
-      id: { in: matches.map(({ id }) => id) },
-      project: REVIEWED_PROJECT_WHERE,
-    },
+    where: { id: { in: matches.map(({ id }) => id) } },
     orderBy: [{ scheduledAt: { sort: "asc", nulls: "last" } }, { id: "asc" }],
-    take,
     select: QUEUE_ROW_SELECT,
   });
 }

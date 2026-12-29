@@ -74,7 +74,7 @@ export function CmoReviewReplaceMedia({
         toast.error(replaced.error.message || t("failed"));
         return;
       }
-      toast.success(t("success"));
+      toast.success(t(replaced.value.approved ? "successApproved" : "success"));
       onReplaced(replaced.value.media);
     } catch (error) {
       toast.error(getUserFileUploadErrorMessage(error, t("failed")));

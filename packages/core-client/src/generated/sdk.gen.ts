@@ -315,7 +315,7 @@ export const createAdminCmoReviewMediaUpload = <ThrowOnError extends boolean = f
 });
 
 /**
- * Put an uploaded file (from `POST /{postId}/media/upload`) on the post in place of its media, or of the item at `index` (admin only). The change, its reason and who made it are kept on the review history; the post stays in the queue for approval.
+ * Put an uploaded file (from `POST /{postId}/media/upload`) on the post in place of its media, or of the item at `index` (admin only). The change, its reason and who made it are kept on the review history. New media is unreviewed: an approved post goes back to the queue, unless a signed-in person replaced it, which counts as their approval. A remake still running is dropped and the post waits for review.
  */
 export const replaceAdminCmoReviewMedia = <ThrowOnError extends boolean = false>(options: Options<ReplaceAdminCmoReviewMediaData, ThrowOnError>): RequestResult<ReplaceAdminCmoReviewMediaResponses, ReplaceAdminCmoReviewMediaErrors, ThrowOnError> => (options.client ?? client).post<ReplaceAdminCmoReviewMediaResponses, ReplaceAdminCmoReviewMediaErrors, ThrowOnError>({
     responseTransformer: replaceAdminCmoReviewMediaResponseTransformer,
@@ -337,12 +337,16 @@ export const getAdminCmoReviewBrand = <ThrowOnError extends boolean = false>(opt
 });
 
 /**
- * Cancel a CMO Project's overdue posts (scheduled, failed or missed, more than 15 minutes past their time) through Social's own cancel, so reconnecting an account does not send them all at once. At most 200 per call; `more` says to call again (admin only).
+ * Cancel a CMO Project's overdue posts (scheduled, failed or missed, more than 15 minutes past their time) through Social's own cancel, so reconnecting an account does not send them all at once. Only posts scheduled before `scheduledBefore`, at most `count` (200 per call), never the `skipIds`; `more` says to call again (admin only).
  */
 export const cancelAdminCmoReviewOverdue = <ThrowOnError extends boolean = false>(options: Options<CancelAdminCmoReviewOverdueData, ThrowOnError>): RequestResult<CancelAdminCmoReviewOverdueResponses, CancelAdminCmoReviewOverdueErrors, ThrowOnError> => (options.client ?? client).post<CancelAdminCmoReviewOverdueResponses, CancelAdminCmoReviewOverdueErrors, ThrowOnError>({
     responseTransformer: cancelAdminCmoReviewOverdueResponseTransformer,
     url: '/admin/cmo-review/projects/{projectId}/cancel-overdue',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

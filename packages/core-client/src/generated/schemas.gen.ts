@@ -3694,12 +3694,19 @@ export const AdminCmoReviewStuckResponseSchema = {
         },
         truncated: {
             type: 'boolean'
+        },
+        overdueBefore: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Posts scheduled before this are counted overdue. Pass it to cancel-overdue as `scheduledBefore` to cancel only what this list showed.'
         }
     },
     required: [
         'projects',
         'total',
-        'truncated'
+        'truncated',
+        'overdueBefore'
     ]
 } as const;
 
@@ -4127,11 +4134,16 @@ export const AdminCmoReviewMediaReplaceResponseSchema = {
             items: {
                 $ref: '#/components/schemas/AdminCmoReviewMediaItem'
             }
+        },
+        approved: {
+            type: 'boolean',
+            description: 'The post was approved and a person replaced its media, so it stays approved in their name. False: it waits in the queue for review.'
         }
     },
     required: [
         'id',
-        'media'
+        'media',
+        'approved'
     ]
 } as const;
 
@@ -4308,17 +4320,50 @@ export const AdminCmoReviewCancelOverdueResponseSchema = {
                 ]
             }
         },
+        scheduledBefore: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'The cutoff used; pass it again on the next call.'
+        },
         more: {
             type: 'boolean',
-            description: 'More overdue posts are left: call again.'
+            description: 'This call reached its count, so more overdue posts may be left: call again with the same `scheduledBefore`, the remaining count and the failed ids in `skipIds`.'
         }
     },
     required: [
         'projectId',
         'canceled',
         'failed',
+        'scheduledBefore',
         'more'
     ]
+} as const;
+
+export const AdminCmoReviewCancelOverdueRequestSchema = {
+    type: 'object',
+    properties: {
+        scheduledBefore: {
+            type: 'string',
+            format: 'date-time',
+            description: 'Cancel only posts scheduled before this (the stuck list\'s `overdueBefore`). Default and latest: 15 minutes before the call.'
+        },
+        count: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 200,
+            description: 'Cancel at most this many: the count the person confirmed. Default and most: 200.'
+        },
+        skipIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 1000,
+            description: 'Posts that failed to cancel in an earlier call; they are not tried again.'
+        }
+    }
 } as const;
 
 export const AdminCmoReviewRespaceResponseSchema = {
@@ -57767,34 +57812,6 @@ export const SocialPostSchema = {
                             type: 'string',
                             maxLength: 40
                         },
-                        reviewedBy: {
-                            type: 'object',
-                            properties: {
-                                kind: {
-                                    type: 'string',
-                                    enum: [
-                                        'agent',
-                                        'person'
-                                    ]
-                                },
-                                name: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 80
-                                }
-                            },
-                            required: [
-                                'kind',
-                                'name'
-                            ]
-                        },
-                        reason: {
-                            type: [
-                                'string',
-                                'null'
-                            ],
-                            maxLength: 400
-                        },
                         note: {
                             type: [
                                 'string',
@@ -57838,186 +57855,6 @@ export const SocialPostSchema = {
                         'status',
                         'reviewerName',
                         'reviewedAt'
-                    ]
-                },
-                reviewHistory: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            action: {
-                                type: 'string',
-                                enum: [
-                                    'approved',
-                                    'rewritten',
-                                    'regenerated',
-                                    'flagged',
-                                    'media_replaced'
-                                ]
-                            },
-                            at: {
-                                type: 'string',
-                                maxLength: 40
-                            },
-                            by: {
-                                type: 'object',
-                                properties: {
-                                    kind: {
-                                        type: 'string',
-                                        enum: [
-                                            'agent',
-                                            'person'
-                                        ]
-                                    },
-                                    name: {
-                                        type: 'string',
-                                        minLength: 1,
-                                        maxLength: 80
-                                    }
-                                },
-                                required: [
-                                    'kind',
-                                    'name'
-                                ]
-                            },
-                            reason: {
-                                type: [
-                                    'string',
-                                    'null'
-                                ],
-                                maxLength: 400
-                            },
-                            textBefore: {
-                                type: 'string',
-                                maxLength: 4000
-                            },
-                            textAfter: {
-                                type: 'string',
-                                maxLength: 4000
-                            },
-                            mediaBefore: {
-                                type: 'array',
-                                items: {
-                                    type: 'object',
-                                    properties: {
-                                        url: {
-                                            type: 'string',
-                                            maxLength: 2000
-                                        },
-                                        kind: {
-                                            type: 'string',
-                                            enum: [
-                                                'image',
-                                                'gif',
-                                                'video'
-                                            ]
-                                        }
-                                    },
-                                    required: [
-                                        'url',
-                                        'kind'
-                                    ]
-                                },
-                                maxItems: 20
-                            },
-                            mediaAfter: {
-                                type: 'array',
-                                items: {
-                                    type: 'object',
-                                    properties: {
-                                        url: {
-                                            type: 'string',
-                                            maxLength: 2000
-                                        },
-                                        kind: {
-                                            type: 'string',
-                                            enum: [
-                                                'image',
-                                                'gif',
-                                                'video'
-                                            ]
-                                        }
-                                    },
-                                    required: [
-                                        'url',
-                                        'kind'
-                                    ]
-                                },
-                                maxItems: 20
-                            },
-                            target: {
-                                type: 'string',
-                                enum: [
-                                    'copy',
-                                    'visual',
-                                    'both'
-                                ]
-                            },
-                            pieceKind: {
-                                type: 'string',
-                                enum: [
-                                    'image',
-                                    'video',
-                                    'text'
-                                ]
-                            }
-                        },
-                        required: [
-                            'action',
-                            'at',
-                            'by'
-                        ]
-                    },
-                    maxItems: 10
-                },
-                humanCall: {
-                    type: [
-                        'object',
-                        'null'
-                    ],
-                    properties: {
-                        status: {
-                            type: 'string',
-                            enum: [
-                                'open'
-                            ]
-                        },
-                        note: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        },
-                        flaggedAt: {
-                            type: 'string',
-                            maxLength: 40
-                        },
-                        by: {
-                            type: 'object',
-                            properties: {
-                                kind: {
-                                    type: 'string',
-                                    enum: [
-                                        'agent',
-                                        'person'
-                                    ]
-                                },
-                                name: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 80
-                                }
-                            },
-                            required: [
-                                'kind',
-                                'name'
-                            ]
-                        }
-                    },
-                    required: [
-                        'status',
-                        'note',
-                        'flaggedAt',
-                        'by'
                     ]
                 },
                 postedBy: {

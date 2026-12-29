@@ -17,7 +17,7 @@ const route = createRoute({
   path: "/{postId}/media",
   operationId: "replaceAdminCmoReviewMedia",
   description:
-    "Put an uploaded file (from `POST /{postId}/media/upload`) on the post in place of its media, or of the item at `index` (admin only). The change, its reason and who made it are kept on the review history; the post stays in the queue for approval.",
+    "Put an uploaded file (from `POST /{postId}/media/upload`) on the post in place of its media, or of the item at `index` (admin only). The change, its reason and who made it are kept on the review history. New media is unreviewed: an approved post goes back to the queue, unless a signed-in person replaced it, which counts as their approval. A remake still running is dropped and the post waits for review.",
   tags: ["Admin"],
   request: {
     params: adminCmoReviewPostParamsSchema,

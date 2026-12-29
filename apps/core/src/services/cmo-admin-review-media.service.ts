@@ -1,4 +1,7 @@
-import type { SocialPostReviewActor } from "@sokosumi/soko-bot";
+import {
+  type SocialPostReviewActor,
+  socialPostHumanReviewSchema,
+} from "@sokosumi/soko-bot";
 import {
   resolveUserUploadContentType,
   SOCIAL_POST_MEDIA_RULES,
@@ -161,6 +164,45 @@ function isNotFound(error: unknown): boolean {
   return error instanceof HTTPException && error.status === 404;
 }
 
+const REPLACED_DURING_REMAKE =
+  "The media was replaced while a remake was running; check it before approving.";
+
+function regenVersionOf(planning: Record<string, unknown>): number {
+  const version = planning.mediaRegenVersion;
+  return typeof version === "number" && Number.isInteger(version) && version > 0
+    ? version
+    : 0;
+}
+
+/**
+ * New media was never passed: an approval stands only when a person put it
+ * there, and then as theirs. A pending remake is superseded and the post
+ * waits for review, still held where it stood before the remake.
+ */
+export function reviewAfterMediaReplace(
+  current: unknown,
+  change: { actor: SocialPostReviewActor; reason: string | null; at: string },
+): unknown {
+  const review = socialPostHumanReviewSchema.safeParse(current).data;
+  if (!review) return current ?? null;
+  if (review.status === "approved")
+    return change.actor.kind === "person"
+      ? {
+          ...review,
+          reviewedAt: change.at,
+          reviewedBy: change.actor,
+          reason: change.reason,
+        }
+      : null;
+  if (review.status === "regenerating")
+    return {
+      ...review,
+      status: "flagged",
+      findings: [REPLACED_DURING_REMAKE],
+    };
+  return review;
+}
+
 /**
  * Puts an uploaded file on the post in place of its media (or of one item
  * of it), and records the change on the review history.
@@ -217,14 +259,24 @@ export async function replaceAdminCmoReviewMedia(input: {
     throw badRequest(
       `${socialPostProviderLabel(post.provider)} cannot post this media mix (${validation.reason})`,
     );
-  const planning = reviewedPlanning(post.planning, {
+  const reason = input.reason?.trim().slice(0, 400) || null;
+  const reviewed = reviewedPlanning(post.planning, {
     action: "media_replaced",
     at: now.toISOString(),
     by: actor,
-    reason: input.reason?.trim().slice(0, 400) || null,
+    reason,
     mediaBefore: reviewMediaOf(before),
     mediaAfter: reviewMediaOf(after),
   });
+  const planning = {
+    ...reviewed,
+    humanReview: reviewAfterMediaReplace(reviewed.humanReview, {
+      actor,
+      reason,
+      at: now.toISOString(),
+    }),
+    reviewMediaRegenVersion: regenVersionOf(reviewed),
+  };
   const updated = await prisma.socialPost.updateMany({
     where: {
       id: post.id,
@@ -241,6 +293,9 @@ export async function replaceAdminCmoReviewMedia(input: {
     throw conflict("Social post changed concurrently. Refresh and try again.");
   return {
     id: post.id,
+    approved:
+      socialPostHumanReviewSchema.safeParse(planning.humanReview).data
+        ?.status === "approved",
     media: after.map((item) => ({
       url: item.fileUrl,
       mimeType: item.mimeType,

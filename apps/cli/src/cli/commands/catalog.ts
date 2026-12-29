@@ -2866,9 +2866,9 @@ export const CLI_COMMAND_CATALOG = [
   },
   {
     command: "cmo-review cancel-overdue",
-    usage: "PROJECT_ID",
+    usage: "PROJECT_ID [--input-json JSON]",
     operation: "POST /admin/cmo-review/projects/{projectId}/cancel-overdue",
-    noBody: true,
+    optionalBody: true,
   },
   {
     command: "cmo-review rewrite",

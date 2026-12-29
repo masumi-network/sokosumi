@@ -144,6 +144,7 @@ export async function listAdminCmoReviewStuck(now: Date = new Date()) {
     projects,
     total: rows.length,
     truncated: rows.length === MAX_STUCK_SCAN,
+    overdueBefore: overdueBefore(now),
   };
 }
 
@@ -155,21 +156,34 @@ function cancelError(error: unknown): string {
 /**
  * Cancels one Project's overdue posts through Social's own cancel, one by
  * one, so a reconnected account does not send a backlog of old posts.
+ * Only posts already overdue at `scheduledBefore` (what the person
+ * confirmed), at most `count` of them, and never the `skipIds` that
+ * failed in an earlier call.
  */
 export async function cancelAdminCmoReviewOverdue(input: {
   projectId: string;
   adminUserId: string;
+  scheduledBefore?: Date;
+  count?: number;
+  skipIds?: readonly string[];
   now?: Date;
 }) {
   const now = input.now ?? new Date();
+  const latest = overdueBefore(now);
+  const cutoff =
+    input.scheduledBefore && input.scheduledBefore < latest
+      ? input.scheduledBefore
+      : latest;
+  const take = Math.min(input.count ?? MAX_CANCEL_OVERDUE, MAX_CANCEL_OVERDUE);
   const posts = await prisma.socialPost.findMany({
     where: {
       ...stuckWhere(now),
       projectId: input.projectId,
-      scheduledAt: { lt: overdueBefore(now) },
+      scheduledAt: { lt: cutoff },
+      ...(input.skipIds?.length ? { id: { notIn: [...input.skipIds] } } : {}),
     },
     orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
-    take: MAX_CANCEL_OVERDUE,
+    take,
     select: { id: true, workspaceId: true, revision: true },
   });
   const failed: { id: string; message: string }[] = [];
@@ -192,7 +206,8 @@ export async function cancelAdminCmoReviewOverdue(input: {
     projectId: input.projectId,
     canceled,
     failed,
-    more: posts.length === MAX_CANCEL_OVERDUE,
+    scheduledBefore: cutoff,
+    more: posts.length === take,
   };
 }
 

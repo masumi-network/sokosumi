@@ -243,16 +243,41 @@ export const adminCmoReviewStuckResponseSchema = z
     ),
     total: z.number().int().min(0),
     truncated: z.boolean(),
+    overdueBefore: dateTimeSchema.openapi({
+      description:
+        "Posts scheduled before this are counted overdue. Pass it to cancel-overdue as `scheduledBefore` to cancel only what this list showed.",
+    }),
   })
   .openapi("AdminCmoReviewStuckResponse");
+
+export const adminCmoReviewCancelOverdueRequestSchema = z
+  .object({
+    scheduledBefore: z.iso.datetime().optional().openapi({
+      description:
+        "Cancel only posts scheduled before this (the stuck list's `overdueBefore`). Default and latest: 15 minutes before the call.",
+    }),
+    count: z.number().int().min(1).max(200).optional().openapi({
+      description:
+        "Cancel at most this many: the count the person confirmed. Default and most: 200.",
+    }),
+    skipIds: z.array(z.string().uuid()).max(1000).optional().openapi({
+      description:
+        "Posts that failed to cancel in an earlier call; they are not tried again.",
+    }),
+  })
+  .openapi("AdminCmoReviewCancelOverdueRequest");
 
 export const adminCmoReviewCancelOverdueResponseSchema = z
   .object({
     projectId: z.string().uuid(),
     canceled: z.number().int().min(0),
     failed: z.array(z.object({ id: z.string().uuid(), message: z.string() })),
+    scheduledBefore: dateTimeSchema.openapi({
+      description: "The cutoff used; pass it again on the next call.",
+    }),
     more: z.boolean().openapi({
-      description: "More overdue posts are left: call again.",
+      description:
+        "This call reached its count, so more overdue posts may be left: call again with the same `scheduledBefore`, the remaining count and the failed ids in `skipIds`.",
     }),
   })
   .openapi("AdminCmoReviewCancelOverdueResponse");
@@ -319,6 +344,10 @@ export const adminCmoReviewMediaReplaceResponseSchema = z
   .object({
     id: z.string().uuid(),
     media: z.array(adminCmoReviewMediaItemSchema),
+    approved: z.boolean().openapi({
+      description:
+        "The post was approved and a person replaced its media, so it stays approved in their name. False: it waits in the queue for review.",
+    }),
   })
   .openapi("AdminCmoReviewMediaReplaceResponse");
 

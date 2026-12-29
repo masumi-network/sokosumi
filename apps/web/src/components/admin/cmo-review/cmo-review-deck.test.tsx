@@ -489,19 +489,111 @@ describe("CmoReviewDeck", () => {
     expect(screen.queryByTestId("cmo-review-human-calls")).toBeNull();
   });
 
-  it("asks before canceling a workspace's overdue posts and says how many", async () => {
-    actions.cancelOverdue.mockResolvedValue({
+  it("lists a post remade from a human call under Remaking and rereads the queue", async () => {
+    actions.regenerate.mockResolvedValue({
       ok: true,
       value: {
-        projectId: POST_1.projectId,
-        canceled: 27,
-        failed: [],
-        more: false,
+        id: POST_2.id,
+        humanReview: {
+          status: "regenerating",
+          reviewerName: "Alexa",
+          reviewedAt: "2026-12-14T12:00:00.000Z",
+          requestedTarget: "both",
+        },
       },
     });
+    actions.fetchQueue.mockResolvedValue({ ok: false, error: {} });
+    renderDeck([POST_1], {
+      humanCalls: [
+        {
+          ...POST_2,
+          humanCall: {
+            status: "open",
+            note: "Approve, cancel or remake?",
+            flaggedAt: "2026-12-14T12:00:00.000Z",
+            by: { kind: "agent", name: "Review agent" },
+          },
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remake" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send to remake" }));
+    });
+    expect(screen.getByTestId("cmo-review-remaking")).toHaveTextContent(
+      "Second post",
+    );
+    expect(actions.fetchQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reread the queue under a reason being typed, and a reason stays with its post", async () => {
+    actions.fetchQueue.mockResolvedValue({ ok: true, value: queue([POST_2]) });
+    renderDeck([POST_1], {
+      remaking: [
+        {
+          id: POST_2.id,
+          projectId: POST_2.projectId,
+          businessName: POST_2.businessName,
+          provider: POST_2.provider,
+          title: POST_2.title,
+          scheduledAt: POST_2.scheduledAt,
+          target: "both",
+          note: null,
+          requestedAt: "2026-12-14T12:00:00.000Z",
+          requestedBy: null,
+          job: null,
+        },
+      ],
+    });
+    const input = screen.getByPlaceholderText(/Reason \(optional\)/i);
+    fireEvent.change(input, { target: { value: "Fits the brief" } });
+    await act(async () => {
+      vi.advanceTimersByTime(61_000);
+    });
+    expect(actions.fetchQueue).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.change(input, { target: { value: " " } });
+    await act(async () => {
+      vi.advanceTimersByTime(61_000);
+    });
+    expect(actions.fetchQueue).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Second post")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Reason \(optional\)/i)).toHaveValue("");
+  });
+
+  it("asks before canceling a workspace's overdue posts and cancels no more than it showed", async () => {
+    const overdueBefore = "2026-12-29T09:45:00.000Z";
+    const failedId = "00000000-0000-4000-8000-000000000099";
+    actions.cancelOverdue
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          projectId: POST_1.projectId,
+          canceled: 20,
+          failed: [{ id: failedId, message: "Already published" }],
+          scheduledBefore: overdueBefore,
+          more: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          projectId: POST_1.projectId,
+          canceled: 6,
+          failed: [],
+          scheduledBefore: overdueBefore,
+          more: true,
+        },
+      });
     actions.fetchStuck.mockResolvedValue({
       ok: true,
-      value: { projects: [], total: 0, truncated: false },
+      value: {
+        projects: [],
+        total: 0,
+        truncated: false,
+        overdueBefore: new Date(overdueBefore),
+      },
     });
     actions.fetchQueue.mockResolvedValue({ ok: true, value: queue([]) });
     renderDeck(
@@ -523,6 +615,7 @@ describe("CmoReviewDeck", () => {
         ],
         total: 30,
         truncated: false,
+        overdueBefore: new Date(overdueBefore),
       },
     );
     const section = screen.getByTestId("cmo-review-stuck");
@@ -537,8 +630,22 @@ describe("CmoReviewDeck", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Cancel 27 posts" }));
     });
-    expect(actions.cancelOverdue).toHaveBeenCalledWith({
-      input: { projectId: POST_1.projectId },
+    expect(actions.cancelOverdue).toHaveBeenCalledTimes(2);
+    expect(actions.cancelOverdue).toHaveBeenNthCalledWith(1, {
+      input: {
+        projectId: POST_1.projectId,
+        scheduledBefore: overdueBefore,
+        count: 27,
+        skipIds: [],
+      },
+    });
+    expect(actions.cancelOverdue).toHaveBeenNthCalledWith(2, {
+      input: {
+        projectId: POST_1.projectId,
+        scheduledBefore: overdueBefore,
+        count: 6,
+        skipIds: [failedId],
+      },
     });
   });
 

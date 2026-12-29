@@ -9352,6 +9352,7 @@
           "button": "Reemplazar contenido",
           "uploading": "Subiendo {percent} %",
           "success": "Contenido reemplazado. La publicación sigue en la cola para aprobarla.",
+          "successApproved": "Contenido reemplazado. La publicación sigue aprobada, ahora a tu nombre.",
           "failed": "No se pudo reemplazar el contenido."
         },
         "history": {
@@ -9412,7 +9413,6 @@
           "keep": "Mantenerlas",
           "canceled": "{count, plural, one {# publicación cancelada.} other {# publicaciones canceladas.}}",
           "partial": "{canceled} canceladas, {failed} no se pudieron cancelar.",
-          "more": "Quedan más publicaciones atrasadas. Vuelve a ejecutarlo.",
           "failed": "No se pudieron cancelar las publicaciones atrasadas."
         },
         "brand": {

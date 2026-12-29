@@ -1,6 +1,9 @@
 "use client";
 
-import type { AdminCmoReviewQueueItem } from "@sokosumi/core-client";
+import type {
+  AdminCmoReviewHumanReview,
+  AdminCmoReviewQueueItem,
+} from "@sokosumi/core-client";
 import { Ban, Check, HelpCircle, RotateCcw } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
@@ -34,12 +37,18 @@ import { CmoReviewVideoFrames } from "./cmo-review-video-frames";
 
 type CallAction = "approve" | "cancel" | "remake";
 
+/** What a Remake from a human call started, so the page lists it at once. */
+export interface HumanCallRemake {
+  humanReview: AdminCmoReviewHumanReview;
+  note: string | null;
+}
+
 function HumanCallRow({
   post,
   onDone,
 }: {
   post: AdminCmoReviewQueueItem;
-  onDone: (postId: string) => void;
+  onDone: (postId: string, remade?: HumanCallRemake) => void;
 }) {
   const t = useTranslations("App.Admin.CmoReview.humanCalls");
   const formatter = useFormatter();
@@ -74,7 +83,12 @@ function HumanCallRow({
       }
       toast.success(t(`done.${action}`));
       setConfirmCancel(false);
-      onDone(post.id);
+      onDone(
+        post.id,
+        action === "remake" && "humanReview" in result.value
+          ? { humanReview: result.value.humanReview, note: note.trim() || null }
+          : undefined,
+      );
     } catch {
       toast.error(t("failed"));
     } finally {
@@ -215,7 +229,7 @@ export function CmoReviewHumanCalls({
   onDone,
 }: {
   posts: AdminCmoReviewQueueItem[];
-  onDone: (postId: string) => void;
+  onDone: (postId: string, remade?: HumanCallRemake) => void;
 }) {
   const t = useTranslations("App.Admin.CmoReview.humanCalls");
   const formatter = useFormatter();

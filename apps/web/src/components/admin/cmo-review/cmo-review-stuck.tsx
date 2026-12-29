@@ -27,6 +27,37 @@ import { cn } from "@/lib/utils";
 
 type StuckProject = AdminCmoReviewStuckResponse["projects"][number];
 
+const CANCEL_BATCH = 200;
+
+type CancelOutcome =
+  | { ok: true; canceled: number; failed: number }
+  | { ok: false; canceled: number; message: string };
+
+/**
+ * Cancels no more than the confirmed count, and only posts already overdue
+ * when the list was read. Posts that fail are skipped on the next batch.
+ */
+async function cancelConfirmedOverdue(
+  projectId: string,
+  confirmed: number,
+  scheduledBefore: string,
+): Promise<CancelOutcome> {
+  let canceled = 0;
+  const skipIds: string[] = [];
+  while (canceled + skipIds.length < confirmed) {
+    const count = Math.min(confirmed - canceled - skipIds.length, CANCEL_BATCH);
+    const result = await cancelAdminCmoReviewOverdueAction({
+      input: { projectId, scheduledBefore, count, skipIds: [...skipIds] },
+    });
+    if (!result.ok)
+      return { ok: false, canceled, message: result.error.message ?? "" };
+    canceled += result.value.canceled;
+    skipIds.push(...result.value.failed.map(({ id }) => id));
+    if (!result.value.more) break;
+  }
+  return { ok: true, canceled, failed: skipIds.length };
+}
+
 interface CmoReviewStuckProps {
   stuck: AdminCmoReviewStuckResponse;
   onChanged: () => void;
@@ -45,20 +76,22 @@ export function CmoReviewStuck({ stuck, onChanged }: CmoReviewStuckProps) {
     if (!confirming || isCanceling) return;
     setIsCanceling(true);
     try {
-      const result = await cancelAdminCmoReviewOverdueAction({
-        input: { projectId: confirming.projectId },
-      });
-      if (!result.ok) {
-        toast.error(result.error.message || t("failed"));
+      const outcome = await cancelConfirmedOverdue(
+        confirming.projectId,
+        confirming.overdueCount,
+        new Date(stuck.overdueBefore).toISOString(),
+      );
+      if (!outcome.ok) {
+        toast.error(outcome.message || t("failed"));
+        if (outcome.canceled > 0) onChanged();
         return;
       }
-      const { canceled, failed, more } = result.value;
-      if (failed.length > 0) {
-        toast.warning(t("partial", { canceled, failed: failed.length }));
+      const { canceled, failed } = outcome;
+      if (failed > 0) {
+        toast.warning(t("partial", { canceled, failed }));
       } else {
         toast.success(t("canceled", { count: canceled }));
       }
-      if (more) toast.info(t("more"));
       setConfirming(null);
       onChanged();
     } catch {

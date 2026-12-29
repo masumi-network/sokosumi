@@ -520,6 +520,40 @@ describe("stuck posts", () => {
     expect(where.projectId).toBe(PROJECT);
     expect(where.scheduledAt.lt.getTime()).toBeLessThan(NOW.getTime());
   });
+
+  it("cancels only what was confirmed: posts overdue at the shown time, at most the count, never the failed ones", async () => {
+    m.findMany.mockResolvedValue([
+      { id: POST_A, workspaceId: WORKSPACE, revision: 1 },
+    ]);
+    m.cancelSocialPost.mockResolvedValue({ id: POST_A, status: "CANCELED" });
+    const shown = "2026-12-29T09:00:00.000Z";
+    const { status, body } = await call(`/projects/${PROJECT}/cancel-overdue`, {
+      scheduledBefore: shown,
+      count: 1,
+      skipIds: [POST_B],
+    });
+    expect(status).toBe(200);
+    expect(body.data).toMatchObject({
+      canceled: 1,
+      scheduledBefore: shown,
+      more: true,
+    });
+    const query = m.findMany.mock.calls[0]?.[0] as Loose;
+    expect(query.take).toBe(1);
+    expect(query.where.scheduledAt.lt.toISOString()).toBe(shown);
+    expect(query.where.id).toEqual({ notIn: [POST_B] });
+  });
+
+  it("never cancels posts that were not overdue yet, even with a later cutoff", async () => {
+    m.findMany.mockResolvedValue([]);
+    await call(`/projects/${PROJECT}/cancel-overdue`, {
+      scheduledBefore: "2026-12-30T00:00:00.000Z",
+    });
+    const query = m.findMany.mock.calls[0]?.[0] as Loose;
+    expect(query.where.scheduledAt.lt.getTime()).toBe(
+      NOW.getTime() - 15 * 60_000,
+    );
+  });
 });
 
 describe("brand facts", () => {
@@ -654,5 +688,72 @@ describe("media upload", () => {
         { url: "https://store.public.blob.vercel-storage.com/new.png" },
       ],
     });
+  });
+
+  const APPROVED = {
+    status: "approved",
+    reviewerName: "Alexa",
+    reviewedAt: "2026-12-28T10:00:00.000Z",
+  };
+
+  function replaceUploadedPng(planning: Record<string, unknown>) {
+    m.findUnique.mockResolvedValue(
+      post({
+        planning: {
+          id: "entry-a",
+          title: "Shipping",
+          format: "image",
+          ...planning,
+        },
+      }),
+    );
+    m.finalizeUpload.mockResolvedValue({ resourceId: "file-1" });
+    m.driveHead.mockResolvedValue({ size: 2000, contentType: "image/png" });
+    m.publicDriveUrl.mockResolvedValue(
+      "https://store.public.blob.vercel-storage.com/new.png",
+    );
+    return call(`/${POST_A}/media`, {
+      pathname: "drive/o/Content Studio/new.png",
+    });
+  }
+
+  it("sends an approved post back to the queue when an agent replaces its media", async () => {
+    const res = await replaceUploadedPng({ humanReview: APPROVED });
+    expect(res.status).toBe(200);
+    expect(res.body.data.approved).toBe(false);
+    expect(writtenPlanning()).toMatchObject({
+      humanReview: null,
+      reviewMediaRegenVersion: 0,
+    });
+  });
+
+  it("keeps an approved post approved in the name of the person who replaced its media", async () => {
+    m.auth.current = adminAuth("session");
+    m.userFindUnique.mockResolvedValue({ name: "Alexa Doe", email: "a@x.io" });
+    const res = await replaceUploadedPng({ humanReview: APPROVED });
+    expect(res.body.data.approved).toBe(true);
+    expect(writtenPlanning().humanReview).toMatchObject({
+      status: "approved",
+      reviewedAt: NOW.toISOString(),
+      reviewedBy: { kind: "person", name: "Alexa Doe" },
+    });
+  });
+
+  it("drops a running remake: the post waits for review and the remake no longer attaches", async () => {
+    const res = await replaceUploadedPng({
+      mediaRegenVersion: 2,
+      humanReview: {
+        ...APPROVED,
+        status: "regenerating",
+        previousStatus: "SCHEDULED",
+      },
+    });
+    expect(res.status).toBe(200);
+    const planning = writtenPlanning();
+    expect(planning.humanReview).toMatchObject({
+      status: "flagged",
+      previousStatus: "SCHEDULED",
+    });
+    expect(planning.reviewMediaRegenVersion).toBe(2);
   });
 });

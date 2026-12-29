@@ -46,7 +46,10 @@ import { cn } from "@/lib/utils";
 
 import { CmoReviewBrandPanel } from "./cmo-review-brand-panel";
 import { CmoReviewHistory } from "./cmo-review-history";
-import { CmoReviewHumanCalls } from "./cmo-review-human-calls";
+import {
+  CmoReviewHumanCalls,
+  type HumanCallRemake,
+} from "./cmo-review-human-calls";
 import { CmoReviewRemaking } from "./cmo-review-remaking";
 import { CmoReviewReplaceMedia } from "./cmo-review-replace-media";
 import { CmoReviewStuck } from "./cmo-review-stuck";
@@ -115,7 +118,10 @@ export function CmoReviewDeck({
   const [regenNote, setRegenNote] = useState<string>("");
   const [regenTarget, setRegenTarget] = useState<RegenTarget>("both");
   const [regenKind, setRegenKind] = useState<PieceKind | null>(null);
-  const [reason, setReason] = useState<string>("");
+  const [reasonDraft, setReasonDraft] = useState<{
+    postId: string;
+    text: string;
+  } | null>(null);
   const [slideDir, setSlideDir] = useState<SlideDirection>(null);
 
   const [isMutating, startMutation] = useTransition();
@@ -127,7 +133,15 @@ export function CmoReviewDeck({
 
   const visibleItems = showLater ? items : items.filter((item) => item.dueSoon);
   const current = visibleItems[0] ?? null;
+  // A reason belongs to the post it was typed for; another post starts empty.
+  const reason =
+    current && reasonDraft?.postId === current.id ? reasonDraft.text : "";
   const trimmedReason = reason.trim();
+  const isComposing = mode !== "review" || trimmedReason.length > 0;
+
+  function setReason(text: string) {
+    setReasonDraft(current ? { postId: current.id, text } : null);
+  }
 
   function refreshStuck() {
     void fetchAdminCmoReviewStuckAction({ input: {} })
@@ -139,7 +153,7 @@ export function CmoReviewDeck({
 
   /** Rereads the queue in the background unless the reviewer is busy with a card. */
   function refreshQuietly() {
-    if (mode !== "review" || inFlightRef.current || slideDir !== null) return;
+    if (isComposing || inFlightRef.current || slideDir !== null) return;
     loadQueue(selectedProjectId, selectedProvider, false);
   }
 
@@ -329,8 +343,32 @@ export function CmoReviewDeck({
     setMode("regenerate");
   }
 
-  function handleHumanCallDone(postId: string) {
+  /** Lists a remake at once; the next queue read brings its job. */
+  function addRemaking(card: AdminCmoReviewQueueItem, remade: HumanCallRemake) {
+    setRemaking((prev) => [
+      {
+        id: card.id,
+        projectId: card.projectId,
+        businessName: card.businessName,
+        provider: card.provider,
+        title: card.title,
+        scheduledAt: card.scheduledAt,
+        target: remade.humanReview.requestedTarget ?? "both",
+        note: remade.note,
+        requestedAt: remade.humanReview.reviewedAt,
+        requestedBy: remade.humanReview.reviewedBy ?? null,
+        job: null,
+      },
+      ...prev.filter((remake) => remake.id !== card.id),
+    ]);
+  }
+
+  function handleHumanCallDone(postId: string, remade?: HumanCallRemake) {
+    const call = humanCalls.find((post) => post.id === postId);
     setHumanCalls((prev) => prev.filter((post) => post.id !== postId));
+    if (call && remade) addRemaking(call, remade);
+    setItems((prev) => prev.filter((item) => item.id !== postId));
+    if (isComposing) return;
     loadQueue(selectedProjectId, selectedProvider, false);
   }
 
@@ -378,24 +416,10 @@ export function CmoReviewDeck({
         toast.success(t("regenerateSuccess"));
         if (seq === loadSeqRef.current) {
           advanceCard("left", postId, projectId);
-          if (removedCard) {
-            setRemaking((prev) => [
-              {
-                id: removedCard.id,
-                projectId: removedCard.projectId,
-                businessName: removedCard.businessName,
-                provider: removedCard.provider,
-                title: removedCard.title,
-                scheduledAt: removedCard.scheduledAt,
-                target: result.value.humanReview.requestedTarget ?? regenTarget,
-                note: note || null,
-                requestedAt: result.value.humanReview.reviewedAt,
-                requestedBy: result.value.humanReview.reviewedBy ?? null,
-                job: null,
-              },
-              ...prev.filter((remake) => remake.id !== removedCard.id),
-            ]);
-          }
+          addRemaking(removedCard, {
+            humanReview: result.value.humanReview,
+            note: note || null,
+          });
         }
       } catch {
         toast.error(t("regenerateFailed"));

@@ -9352,6 +9352,7 @@
           "button": "Medien ersetzen",
           "uploading": "Wird hochgeladen {percent} %",
           "success": "Medien ersetzt. Der Beitrag bleibt zur Freigabe in der Liste.",
+          "successApproved": "Medien ersetzt. Der Beitrag bleibt freigegeben, jetzt in deinem Namen.",
           "failed": "Die Medien konnten nicht ersetzt werden."
         },
         "history": {
@@ -9412,7 +9413,6 @@
           "keep": "Behalten",
           "canceled": "{count, plural, one {# Beitrag abgesagt.} other {# Beiträge abgesagt.}}",
           "partial": "{canceled} abgesagt, {failed} konnten nicht abgesagt werden.",
-          "more": "Es sind noch überfällige Beiträge übrig. Bitte erneut ausführen.",
           "failed": "Die überfälligen Beiträge konnten nicht abgesagt werden."
         },
         "brand": {

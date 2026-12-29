@@ -829,9 +829,49 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
       .max(SOCIAL_POST_REVIEW_HISTORY_MAX)
       .optional(),
     humanCall: socialPostHumanCallSchema.nullable().optional(),
+    /**
+     * `mediaRegenVersion` when review replaced the media by hand: a remake
+     * started at or before it no longer attaches its result.
+     */
+    reviewMediaRegenVersion: z.number().int().min(0).optional(),
     postedBy: cmoCalendarEntrySchema.shape.postedBy,
   });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
+
+/** A remake started at or before review replaced the media by hand: drop its result. */
+export function remakeSupersededByReviewMedia(
+  planning: unknown,
+  pieceRegenVersion: number | undefined,
+): boolean {
+  const replacedAt =
+    planning && typeof planning === "object"
+      ? (planning as Record<string, unknown>).reviewMediaRegenVersion
+      : undefined;
+  return (
+    typeof replacedAt === "number" && (pieceRegenVersion ?? 0) <= replacedAt
+  );
+}
+
+/**
+ * The planning a customer (or their Cuso) may read: the stored record
+ * without who reviewed the post, why, or what staff asked each other.
+ * Parsing strips the omitted keys; store with `socialPostPlanningSchema`.
+ */
+export const customerSocialPostPlanningSchema = socialPostPlanningSchema
+  .omit({
+    reviewHistory: true,
+    humanCall: true,
+    reviewMediaRegenVersion: true,
+  })
+  .extend({
+    humanReview: socialPostHumanReviewSchema
+      .omit({ reviewedBy: true, reason: true })
+      .nullable()
+      .optional(),
+  });
+export type CustomerSocialPostPlanning = z.infer<
+  typeof customerSocialPostPlanningSchema
+>;
 
 /** The kinds of print in the reference library. */
 export const REFERENCE_KINDS = [

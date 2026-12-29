@@ -17,6 +17,7 @@ import {
   PICTURE_KINDS,
   type PictureKind,
   REFERENCE_KINDS,
+  remakeSupersededByReviewMedia,
   SOKO_BOT_VOICEOVER_VOICES,
   type SocialPostHumanReview,
   socialPostPlanningSchema,
@@ -4239,7 +4240,8 @@ async function withoutOutdatedPictures(
       });
       if (
         !post ||
-        !["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"].includes(post.status)
+        !["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"].includes(post.status) ||
+        remakeSupersededByReviewMedia(post.planning, piece.mediaRegenVersion)
       )
         continue;
       const planning = post.planning;
@@ -5600,6 +5602,8 @@ async function attachDriveFile(
   for (let tryIndex = 0; tryIndex < 2; tryIndex += 1) {
     const post = await readAttachablePost();
     if (!post || !matchesCarousel(context, piece, post)) return false;
+    if (remakeSupersededByReviewMedia(post.planning, piece.mediaRegenVersion))
+      return false;
     const media = cmoPieceAttachments(
       piece,
       parseSocialPostMedia(post.media, post.id),

@@ -42,6 +42,11 @@ const queueQuerySchema = z.object({
 const reasonSchema = z.string().trim().max(400).optional();
 const postSchema = z.object({ postId: z.uuid() });
 const projectSchema = z.object({ projectId: z.uuid() });
+const cancelOverdueSchema = projectSchema.extend({
+  scheduledBefore: z.iso.datetime(),
+  count: z.number().int().min(1).max(200),
+  skipIds: z.array(z.uuid()).max(1000),
+});
 
 const approveSchema = z.object({
   postId: z.uuid(),
@@ -181,8 +186,15 @@ export const cancelAdminCmoReviewOverdueAction = withSession<
   AdminCmoReviewParameters,
   ActionResultDto<AdminCmoReviewCancelOverdueResponse, ActionError>
 >(({ input, session }) =>
-  runReviewAction(session, input, projectSchema, ({ projectId }) =>
-    coreClient.cancelAdminCmoReviewOverdue(projectId),
+  runReviewAction(
+    session,
+    input,
+    cancelOverdueSchema,
+    ({ projectId, scheduledBefore, ...body }) =>
+      coreClient.cancelAdminCmoReviewOverdue(projectId, {
+        ...body,
+        scheduledBefore: new Date(scheduledBefore),
+      }),
   ),
 );
 

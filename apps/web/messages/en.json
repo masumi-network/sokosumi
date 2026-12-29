@@ -9421,6 +9421,7 @@
           "button": "Replace media",
           "uploading": "Uploading {percent}%",
           "success": "Media replaced. The post stays in the queue for approval.",
+          "successApproved": "Media replaced. The post stays approved, now in your name.",
           "failed": "Could not replace the media."
         },
         "history": {
@@ -9481,7 +9482,6 @@
           "keep": "Keep them",
           "canceled": "{count, plural, one {# post canceled.} other {# posts canceled.}}",
           "partial": "{canceled} canceled, {failed} could not be canceled.",
-          "more": "More overdue posts are left. Run it again.",
           "failed": "Could not cancel the overdue posts."
         },
         "brand": {
