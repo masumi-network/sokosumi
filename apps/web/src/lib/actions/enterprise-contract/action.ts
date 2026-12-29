@@ -15,10 +15,9 @@ import {
   toActionResult,
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
+import { toAdminActionError } from "@/lib/actions/errors/admin-action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { assertAdminSession } from "@/lib/auth/admin-access";
-import { isAdminAccessRequiredError } from "@/lib/auth/errors";
-import { toCoreApiActionError } from "@/lib/clients/core.client";
 import {
   type EnterpriseContractActivationBlockedError,
   enterpriseContractAdminService,
@@ -41,17 +40,6 @@ function revalidateEnterpriseContractRoutes(contractId?: string) {
   }
 }
 
-function mapCoreError(error: unknown): ActionError {
-  if (isAdminAccessRequiredError(error)) {
-    return {
-      code: CommonErrorCode.UNAUTHORIZED,
-      message: error.message,
-    };
-  }
-
-  return toCoreApiActionError(error);
-}
-
 interface ListEnterpriseContractsParameters extends AuthenticatedRequest {
   organizationSlug?: string;
   status?: EnterpriseContractStatus;
@@ -69,7 +57,7 @@ export const listEnterpriseContractsAction = withSession<
     });
     return toActionResult(ok(contracts));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -87,7 +75,7 @@ export const createEnterpriseContractAction = withSession<
     revalidateEnterpriseContractRoutes(contract.id);
     return toActionResult(ok(contract));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -104,7 +92,7 @@ export const getEnterpriseContractAction = withSession<
     const contract = await enterpriseContractAdminService.getContract(id);
     return toActionResult(ok(contract));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -126,7 +114,7 @@ export const updateEnterpriseContractAction = withSession<
     revalidateEnterpriseContractRoutes(id);
     return toActionResult(ok(contract));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -159,7 +147,7 @@ export const previewEnterpriseContractPeriodsAction = withSession<
     );
     return toActionResult(ok(preview));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -190,7 +178,7 @@ export const activateEnterpriseContractAction = withSession<
     if (blocked) {
       return toActionResult(err(blocked));
     }
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -208,6 +196,6 @@ export const cancelEnterpriseContractAction = withSession<
     revalidateEnterpriseContractRoutes(id);
     return toActionResult(ok(contract));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });

@@ -9,10 +9,8 @@ import {
   toActionResult,
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
-import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
+import { toAdminActionError } from "@/lib/actions/errors/admin-action-error";
 import { assertAdminSession } from "@/lib/auth/admin-access";
-import { isAdminAccessRequiredError } from "@/lib/auth/errors";
-import { toCoreApiActionError } from "@/lib/clients/core.request";
 import {
   markSeoAlertHandled,
   readAdminSeoAuditStep,
@@ -26,13 +24,6 @@ import {
 } from "@/middleware/auth-middleware";
 
 const SEO_ALERTS_PATH = "/admin/seo-alerts";
-
-function mapError(error: unknown): ActionError {
-  if (isAdminAccessRequiredError(error)) {
-    return { code: CommonErrorCode.UNAUTHORIZED, message: error.message };
-  }
-  return toCoreApiActionError(error);
-}
 
 interface MarkSeoAlertHandledParameters
   extends AuthenticatedRequest,
@@ -56,7 +47,7 @@ export const markSeoAlertHandledAction = withSession<
     revalidatePath(SEO_ALERTS_PATH);
     return toActionResult(ok(undefined));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -75,7 +66,7 @@ export const reopenSeoAlertAction = withSession<
     revalidatePath(SEO_ALERTS_PATH);
     return toActionResult(ok(undefined));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -90,7 +81,7 @@ export const readAdminSeoAuditTimelineAction = withSession<
     assertAdminSession(session);
     return toActionResult(ok(await readAdminSeoAuditTimeline(id)));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -113,6 +104,6 @@ export const readAdminSeoAuditStepAction = withSession<
       ),
     );
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });

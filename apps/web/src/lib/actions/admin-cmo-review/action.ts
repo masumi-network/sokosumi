@@ -15,10 +15,10 @@ import {
   toActionResult,
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
+import { toAdminActionError } from "@/lib/actions/errors/admin-action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { assertAdminSession } from "@/lib/auth/admin-access";
-import { isAdminAccessRequiredError } from "@/lib/auth/errors";
-import { coreClient, toCoreApiActionError } from "@/lib/clients/core.client";
+import { coreClient } from "@/lib/clients/core.client";
 import {
   type AuthenticatedRequest,
   withSession,
@@ -46,16 +46,6 @@ const regenerateSchema = z.object({
   note: z.string().trim().max(400).optional(),
   target: z.enum(["copy", "visual", "both"]).default("both"),
 });
-
-function toAdminActionError(error: unknown): ActionError {
-  if (isAdminAccessRequiredError(error)) {
-    return {
-      code: CommonErrorCode.UNAUTHORIZED,
-      message: "Admin access required",
-    };
-  }
-  return toCoreApiActionError(error);
-}
 
 async function runReviewAction<Input, Output>(
   session: Session,
