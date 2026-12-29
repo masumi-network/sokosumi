@@ -624,6 +624,11 @@ describe("admin routes by credential", () => {
     ["DELETE", "/organizations/acme/members/member_1"],
     ["DELETE", "/organizations/acme/members/member_1/seat"],
     ["PATCH", "/organizations/acme/members/member_1/role"],
+    ["GET", "/vendors"],
+    ["POST", "/vendors"],
+    ["PATCH", `/vendors/${ID}`],
+    ["DELETE", `/vendors/${ID}`],
+    ["GET", "/ad-evals/export"],
   ] as const;
   // The real router with each operation's own handler, its last entry, swapped
   // for a marker: auth, guards and validation still run.

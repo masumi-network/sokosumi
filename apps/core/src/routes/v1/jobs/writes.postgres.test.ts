@@ -3494,7 +3494,7 @@ describe.runIf(enabled && onSplitLayout)(
         firstCommit.index + 1,
       );
       expect(sha256(JSON.stringify(first.map(({ text }) => text)))).toBe(
-        "8eab748c8f906f0d0166ccabb3a78bd63bbfd3167877cf6a340479e1537341f4",
+        "355df5c0ea0e7199836894ce34dca05ba650bc83970ee754c10d3986582a06a8",
       );
       expect(new Set(first.map(({ connection }) => connection)).size).toBe(1);
       expect(requests).toEqual([

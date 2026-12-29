@@ -15,6 +15,7 @@ import {
   requireJobCollaboration,
   requireParentTaskNotParked,
 } from "./access-control";
+import { isWorkspaceMemberForWorkspace } from "./coworker-grant-workspace";
 import { notFound } from "./error";
 import {
   buildHumanJobParentVisibilitySql,
@@ -43,12 +44,36 @@ async function findHumanShareableJobOnSplitLayout(
   return job ?? null;
 }
 
+function findHumanShareableJobOnSharedLayout(
+  tx: Prisma.TransactionClient,
+  jobId: string,
+  userId: string,
+  workspaceId: string | null,
+): Promise<Job | null> {
+  return tx.job.findFirst({
+    where: {
+      id: jobId,
+      AND: [
+        {
+          OR: [{ ownerId: userId }, ...(workspaceId ? [{ workspaceId }] : [])],
+        },
+        {
+          OR: [
+            { taskId: null },
+            { task: { is: buildHumanParentTaskVisibilityWhere(userId) } },
+          ],
+        },
+      ],
+    },
+  });
+}
+
 /**
  * Public-share write access for a job: create, update, or revoke the share.
  *
- * A human caller qualifies as the job owner, or as a member of the job's
- * workspace (SOK-1030). The workspace half is what widens sharing beyond the
- * owner, so an organization workspace admits every member of that organization
+ * A human caller qualifies as the job owner while they belong to the job's
+ * workspace, or as a member acting in that workspace (SOK-1030). The workspace
+ * half is what widens sharing beyond the owner, so an organization workspace admits every member of that organization
  * while a personal workspace admits only its owner.
  *
  * Jobs whose parent Task is private follow SOK-1046: only the private Task's
@@ -95,52 +120,31 @@ export async function requireJobShareCollaboration(
   }
 
   const userContext = requireUserContext(authContext);
+  const job = networkUsesSharedSchema()
+    ? await findHumanShareableJobOnSharedLayout(
+        tx,
+        jobId,
+        userContext.userId,
+        workspaceContext?.workspaceId ?? null,
+      )
+    : await findHumanShareableJobOnSplitLayout(
+        tx,
+        mainnet,
+        jobId,
+        userContext.userId,
+        workspaceContext?.workspaceId ?? null,
+      );
 
-  if (!networkUsesSharedSchema()) {
-    const job = await findHumanShareableJobOnSplitLayout(
-      tx,
-      mainnet,
-      jobId,
-      userContext.userId,
-      workspaceContext?.workspaceId ?? null,
-    );
-
-    if (!job) {
-      throw notFound("Job not found");
-    }
-
-    await requireParentTaskNotParked(job, mainnet, tx);
-
-    return job;
-  }
-
-  const job = await tx.job.findFirst({
-    where: {
-      id: jobId,
-      AND: [
-        {
-          OR: [
-            { ownerId: userContext.userId },
-            ...(workspaceContext
-              ? [{ workspaceId: workspaceContext.workspaceId }]
-              : []),
-          ],
-        },
-        {
-          OR: [
-            { taskId: null },
-            {
-              task: {
-                is: buildHumanParentTaskVisibilityWhere(userContext.userId),
-              },
-            },
-          ],
-        },
-      ],
-    },
-  });
-
-  if (!job) {
+  if (
+    !job ||
+    // The active workspace is already confirmed; an Owner acting from another
+    // one must still belong to the job's.
+    (job.workspaceId !== workspaceContext?.workspaceId &&
+      !(await isWorkspaceMemberForWorkspace(
+        { workspaceId: job.workspaceId, userId: userContext.userId },
+        tx,
+      )))
+  ) {
     throw notFound("Job not found");
   }
 

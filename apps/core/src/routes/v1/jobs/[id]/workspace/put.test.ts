@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler.js";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { stubMemberFindUnique } from "@/test-fixtures/organization-membership";
 import { publicWorkMadeBy, WORK_MAKERS } from "@/test-fixtures/work-made-by";
 
 import mountPutJobWorkspace, { putJobWorkspaceRequestSchema } from "./put";
@@ -208,12 +209,16 @@ async function currentJobWorkspace() {
     | CurrentJobRecord
     | null
     | undefined;
-  return { organizationId: job?.workspace.organizationId ?? null };
+  return {
+    userId: "user_123",
+    organizationId: job?.workspace.organizationId ?? null,
+  };
 }
 
 function mockTransaction(tx: TransactionMock) {
   const withWorkspace = {
     workspace: { findUnique: vi.fn(currentJobWorkspace) },
+    member: { findUnique: stubMemberFindUnique },
     ...tx,
   };
   prismaTransactionMock.mockImplementation(async (callback) => {
@@ -552,7 +557,7 @@ describe("PUT /jobs/{id}/workspace", () => {
     });
   });
 
-  it("allows idempotent no-op updates without membership or write checks", async () => {
+  it("allows idempotent no-op updates without target membership or write checks", async () => {
     jobFindFirstMock.mockResolvedValue(
       createCurrentJobRecord({
         workspaceId: "11111111-1111-4111-8111-111111111111",

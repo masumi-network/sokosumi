@@ -30,6 +30,7 @@ const ADMIN_AUTH_CONTEXT: AuthenticationContext = {
   userId: "admin_123",
   organizationId: null,
   role: "admin",
+  authenticationMethod: "session",
 };
 
 function createApp(authContext: AuthenticationContext = ADMIN_AUTH_CONTEXT) {

@@ -128,6 +128,18 @@ function createTransactionClient(
   } as unknown as Prisma.TransactionClient;
 }
 
+/** The user belongs to the workspace of the work under test. */
+function createMemberTransactionClient() {
+  const tx = createTransactionClient();
+  vi.mocked(tx.workspace.findUnique).mockResolvedValue({
+    organizationId: "org_123",
+  } as never);
+  Object.assign(tx.member, {
+    findUnique: vi.fn().mockResolvedValue({ id: "member_123" }),
+  });
+  return tx;
+}
+
 const userAuthContext: UserAuthenticationContext = {
   actor: "user",
   userId: "user_123",
@@ -167,6 +179,13 @@ const jobReadWorkspaceContext: WorkspaceContext = {
   organizationId: "org_123",
 };
 
+const ownWorkspaceWhere = {
+  OR: [
+    { userId: "user_123" },
+    { organization: { members: { some: { userId: "user_123" } } } },
+  ],
+};
+
 describe("requireTaskOwnership", () => {
   it("uses owner-only task access", async () => {
     const tx = createTransactionClient();
@@ -181,6 +200,7 @@ describe("requireTaskOwnership", () => {
         id: "tsk_123",
         ownerId: "user_123",
         archivedAt: null,
+        workspace: ownWorkspaceWhere,
       },
     });
   });
@@ -188,7 +208,7 @@ describe("requireTaskOwnership", () => {
 
 const writeAccessWhere = {
   OR: [
-    { ownerId: "user_123" },
+    { ownerId: "user_123", workspace: ownWorkspaceWhere },
     {
       visibility: TaskVisibility.PUBLIC,
       workspace: {
@@ -2167,7 +2187,7 @@ describe("requireJobRead", () => {
 
 describe("requireJobOwnership", () => {
   it("allows only owned jobs", async () => {
-    const tx = createTransactionClient();
+    const tx = createMemberTransactionClient();
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
       id: "job_123",
     } as never);
@@ -2183,7 +2203,7 @@ describe("requireJobOwnership", () => {
   });
 
   it("rejects jobs that are not owned by the current user", async () => {
-    const tx = createTransactionClient();
+    const tx = createMemberTransactionClient();
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce(null);
 
     await expect(
@@ -2474,7 +2494,7 @@ describe("requireJobReadForRouteVars", () => {
 
 describe("requireJobCollaboration", () => {
   it("allows the job's Owner", async () => {
-    const tx = createTransactionClient();
+    const tx = createMemberTransactionClient();
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
       id: "job_123",
       ownerId: "user_123",
@@ -2487,7 +2507,7 @@ describe("requireJobCollaboration", () => {
   });
 
   it("rejects users that do not own the job", async () => {
-    const tx = createTransactionClient();
+    const tx = createMemberTransactionClient();
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce(null);
 
     await expect(
@@ -2500,7 +2520,7 @@ describe("requireJobCollaboration", () => {
   // move, metadata patch, and input submission, so it stays with the job's
   // Owner (ADR 0057).
   it("refuses a member of the same organization a job someone else owns", async () => {
-    const tx = createTransactionClient();
+    const tx = createMemberTransactionClient();
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
       id: "job_of_another_member",
       ownerId: "user_123",
@@ -2530,7 +2550,7 @@ describe("requireJobCollaboration", () => {
     }
 
     it("lets a seated member edit it", async () => {
-      const tx = createTransactionClient();
+      const tx = createMemberTransactionClient();
       jobWithoutOwner(tx);
 
       await expect(
@@ -2544,7 +2564,7 @@ describe("requireJobCollaboration", () => {
     });
 
     it("lets an Organization admin manage it", async () => {
-      const tx = createTransactionClient();
+      const tx = createMemberTransactionClient();
       jobWithoutOwner(tx);
       resolveMemberOrganizationByIdMock.mockResolvedValueOnce({
         role: MemberRole.ADMIN,
@@ -2558,7 +2578,7 @@ describe("requireJobCollaboration", () => {
     });
 
     it("refuses to let an Organization admin without a Seat manage it", async () => {
-      const tx = createTransactionClient();
+      const tx = createMemberTransactionClient();
       jobWithoutOwner(tx);
       requireAssignedOrganizationSeatMock.mockRejectedValueOnce(
         new HTTPException(403, { message: "Seat required" }),
@@ -2572,7 +2592,7 @@ describe("requireJobCollaboration", () => {
     });
 
     it("refuses to let a plain member manage it", async () => {
-      const tx = createTransactionClient();
+      const tx = createMemberTransactionClient();
       jobWithoutOwner(tx);
       resolveMemberOrganizationByIdMock.mockResolvedValueOnce({
         role: MemberRole.MEMBER,
@@ -2590,7 +2610,7 @@ describe("requireJobCollaboration", () => {
   });
 
   it("allows a delegated coworker to act on a job assigned to it", async () => {
-    const tx = createTransactionClient();
+    const tx = createMemberTransactionClient();
 
     vi.mocked(tx.coworker.findFirst).mockResolvedValueOnce({
       id: "cow_123",
@@ -2626,7 +2646,7 @@ describe("requireJobCollaboration", () => {
   });
 
   it("rejects job collaboration when the parent task is parked", async () => {
-    const tx = createTransactionClient();
+    const tx = createMemberTransactionClient();
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
       id: "job_123",
       ownerId: "user_123",
@@ -2648,7 +2668,7 @@ describe("requireJobCollaboration", () => {
   });
 
   it("rejects a delegated coworker acting on a job assigned to another coworker", async () => {
-    const tx = createTransactionClient();
+    const tx = createMemberTransactionClient();
 
     vi.mocked(tx.coworker.findFirst).mockResolvedValueOnce({
       id: "cow_123",
@@ -2674,7 +2694,7 @@ describe("requireJobCollaboration", () => {
   });
 
   it("rejects a delegated coworker without tasks capability before loading the job", async () => {
-    const tx = createTransactionClient();
+    const tx = createMemberTransactionClient();
     vi.mocked(tx.coworker.findFirst).mockResolvedValueOnce(null);
 
     await expect(
@@ -2689,7 +2709,7 @@ describe("requireJobCollaboration", () => {
   });
 
   it("rejects a bare coworker without context headers", async () => {
-    const tx = createTransactionClient();
+    const tx = createMemberTransactionClient();
     const bareCoworkerContext = createCoworkerContext("cow_123");
 
     await expect(

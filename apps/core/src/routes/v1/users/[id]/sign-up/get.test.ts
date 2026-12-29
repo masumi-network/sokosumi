@@ -46,6 +46,7 @@ function createApp(actor: "user" | "admin" | "unauthenticated" = "user") {
       userId: USER_ID,
       organizationId: null,
       role: actor,
+      authenticationMethod: "session",
     });
     return await next();
   });

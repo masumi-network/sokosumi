@@ -42,6 +42,7 @@ function createApp() {
       userId: "user_123",
       organizationId: null,
       role: "admin",
+      authenticationMethod: "session",
     });
 
     return await next();

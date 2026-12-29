@@ -36,6 +36,7 @@ import {
 } from "@/middleware/workspace";
 import type { CoworkerCapability } from "./coworker-capability";
 import { isRestrictedThirdPartyCoworker } from "./coworker-credit-safety";
+import { isWorkspaceMemberForWorkspace } from "./coworker-grant-workspace";
 import { resolveBillingWorkspaceId } from "./coworker-grants";
 import { assertCoworkerGrantNotBlocked } from "./coworker-spend-guard";
 import { badRequest, forbidden, notFound } from "./error";
@@ -58,6 +59,9 @@ import { buildCoworkerAuthorizedTaskWhere } from "./vendor-siblings";
 
 // -----------------------------------------------------------------------------
 // Ownership (the authenticated user is the work's Owner, ADR 0057)
+//
+// `ownerId` outlives a membership, so an Owner acts on work only while they
+// belong to its workspace.
 // -----------------------------------------------------------------------------
 
 /**
@@ -136,10 +140,19 @@ function isOwnedBySomeoneElse(
   return work.ownerId !== null && work.ownerId !== userId;
 }
 
+/** Workspaces the user belongs to: their own, or one of their organizations. */
+function buildWorkspaceMemberWhere(userId: string): Prisma.WorkspaceWhereInput {
+  return {
+    OR: [{ userId }, { organization: { members: { some: { userId } } } }],
+  };
+}
+
 /**
- * Validates that the job exists and is owned by the authenticated user.
+ * Validates that the job exists, is owned by the authenticated user, and is in
+ * a workspace they belong to.
  *
- * @throws {forbidden} If the job is not owned by the user
+ * @throws {forbidden} If the job is not owned by the user, or they left its
+ *   workspace
  */
 export async function requireJobOwnership(
   userContext: UserContext,
@@ -165,16 +178,22 @@ export async function requireJobOwnership(
           },
         });
 
-  if (!job) {
+  if (
+    !job ||
+    !(await isWorkspaceMemberForWorkspace(
+      { workspaceId: job.workspaceId, userId: userContext.userId },
+      sharedTx ?? scope.sharedDb,
+    ))
+  ) {
     throw forbidden("You can only access your own jobs");
   }
   return job;
 }
 
 /**
- * Validates that the task exists, is not archived, and is owned by the authenticated user.
+ * Validates that the task exists, is not archived, is owned by the authenticated user, and is in a workspace they belong to.
  *
- * @throws {notFound} If the task does not exist or is not owned by the user
+ * @throws {notFound} If the task does not exist, is not owned by the user, or they left its workspace
  */
 export async function requireTaskOwnership(
   userContext: UserContext,
@@ -186,6 +205,7 @@ export async function requireTaskOwnership(
       id: taskId,
       ownerId: userContext.userId,
       archivedAt: null,
+      workspace: buildWorkspaceMemberWhere(userContext.userId),
     },
   });
 
@@ -202,7 +222,8 @@ export async function requireTaskOwnership(
  * member may not move a Task someone else owns: it would take the Task away
  * from them.
  *
- * @throws {notFound} If the task is missing, archived, or someone else owns it
+ * @throws {notFound} If the task is missing, archived, outside the user's
+ *   workspaces, or someone else owns it
  * @throws {forbidden} If it has no Owner and the user may not manage it
  */
 export async function requireTaskMoveAccess(
@@ -211,7 +232,11 @@ export async function requireTaskMoveAccess(
   tx: Prisma.TransactionClient = prisma,
 ): Promise<Task> {
   const task = await tx.task.findFirst({
-    where: { id: taskId, archivedAt: null },
+    where: {
+      id: taskId,
+      archivedAt: null,
+      workspace: buildWorkspaceMemberWhere(userContext.userId),
+    },
   });
 
   if (!task || isOwnedBySomeoneElse(task, userContext.userId)) {
@@ -222,16 +247,17 @@ export async function requireTaskMoveAccess(
 }
 
 /**
- * Who may act on a Task: its owner, or any member of the Task's organization
- * when the Task is public. Private Tasks stay owner-only (SOK-1046), and a
- * personal-workspace Task has no organization, so only its owner matches.
+ * Who may act on a Task: its owner while they belong to its workspace, or any
+ * member of the Task's organization when the Task is public. Private Tasks stay
+ * owner-only (SOK-1046), and a personal-workspace Task has no organization, so
+ * only its owner matches.
  */
 export function buildTaskWriteAccessWhere(
   userId: string,
 ): Prisma.TaskWhereInput {
   return {
     OR: [
-      { ownerId: userId },
+      { ownerId: userId, workspace: buildWorkspaceMemberWhere(userId) },
       {
         visibility: TaskVisibility.PUBLIC,
         workspace: { organization: { members: { some: { userId } } } },
@@ -1366,7 +1392,7 @@ export async function requireParentTaskNotParked(
 
 /**
  * Collaboration (write) access for a job: the authenticated user must own the
- * job, or hold the {@link WorkRight} on a job without an Owner; a delegated
+ * job and belong to its workspace, or hold the {@link WorkRight} on a job without an Owner; a delegated
  * coworker must have the tasks capability, act for the job's Owner, and be
  * assigned to the job's task.
  * Mirrors `requireTaskCollaboration` for jobs.
@@ -1399,7 +1425,15 @@ export async function requireJobCollaboration(
         : await (txNetworkDb ?? scope.networkDb).job.findFirst({
             where: { id: jobId },
           });
-    if (!job || isOwnedBySomeoneElse(job, userContext.userId)) {
+    if (
+      !job ||
+      isOwnedBySomeoneElse(job, userContext.userId) ||
+      (job.ownerId !== null &&
+        !(await isWorkspaceMemberForWorkspace(
+          { workspaceId: job.workspaceId, userId: userContext.userId },
+          sharedDb,
+        )))
+    ) {
       throw forbidden("You can only access your own jobs");
     }
     await requireRightOnWorkWithoutOwner(

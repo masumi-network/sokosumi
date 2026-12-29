@@ -10,6 +10,10 @@ import {
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  requireJobCollaboration,
+  requireJobOwnership,
+} from "@/helpers/access-control";
 import { errorHandler } from "@/helpers/error-handler";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -760,6 +764,57 @@ describe.runIf(enabled)("Mainnet Job and Task shares on PostgreSQL", () => {
           where: { taskId: privateTaskId },
         }),
       ).toBeNull();
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "lets an Owner act on a Job only while they belong to its Workspace",
+    async () => {
+      const scope = createNetworkScope("mainnet");
+      const share = async () => {
+        const response = await send("PUT", `/v1/jobs/${richJobId}/share`, {
+          auth: ownerWithoutOrg,
+          body: { allowSearchIndexing: true },
+        });
+        return response.status;
+      };
+      const userContext = { source: "session" as const, ...ownerWithoutOrg };
+      const checks = [
+        () => requireJobCollaboration(ownerWithoutOrg, richJobId, scope),
+        () =>
+          prisma.$transaction((sharedTx) =>
+            requireJobCollaboration(ownerWithoutOrg, richJobId, scope, {
+              sharedTx,
+            }),
+          ),
+        () => requireJobOwnership(userContext, richJobId, scope),
+        () =>
+          prisma.$transaction((sharedTx) =>
+            requireJobOwnership(userContext, richJobId, scope, sharedTx),
+          ),
+      ];
+
+      expect(await share()).toBe(200);
+      for (const check of checks) {
+        await expect(check()).resolves.toMatchObject({ id: richJobId });
+      }
+
+      const membership = await prisma.member.delete({
+        where: {
+          userId_organizationId: { userId: ownerId, organizationId: orgId },
+        },
+      });
+      try {
+        expect(await share()).toBe(404);
+        for (const check of checks) {
+          await expect(check()).rejects.toThrow(
+            "You can only access your own jobs",
+          );
+        }
+      } finally {
+        await prisma.member.create({ data: membership });
+      }
     },
     CASE_TIMEOUT,
   );

@@ -48,6 +48,7 @@ const ADMIN_USER: AuthenticationContext = {
   userId: "admin_1",
   organizationId: null,
   role: "admin",
+  authenticationMethod: "session",
 };
 
 const billingDetails = {

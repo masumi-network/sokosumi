@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { forbidden } from "@/helpers/error";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { stubMemberFindUnique } from "@/test-fixtures/organization-membership";
 import { publicWorkMadeBy, WORK_MAKERS } from "@/test-fixtures/work-made-by";
 
 import mountPostJobInputs from "./post";
@@ -220,6 +221,7 @@ describe("POST /jobs/{id}/inputs", () => {
           job: { findFirst: typeof jobFindFirstMock };
           jobEvent: { findFirst: typeof jobEventFindFirstMock };
           workspace: { findUnique: typeof workspaceFindUniqueMock };
+          member: { findUnique: typeof stubMemberFindUnique };
         }) => Promise<unknown>,
       ) => {
         return await callback({
@@ -228,6 +230,7 @@ describe("POST /jobs/{id}/inputs", () => {
             findFirst: jobEventFindFirstMock,
           },
           workspace: { findUnique: workspaceFindUniqueMock },
+          member: { findUnique: stubMemberFindUnique },
         });
       },
     );

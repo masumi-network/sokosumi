@@ -110,6 +110,7 @@ function createApp() {
   return app;
 }
 
+const ADMIN = authContextState.current;
 const ORG = { id: "org_1", slug: "acme" };
 const MEMBER = {
   id: "mem_1",
@@ -126,18 +127,19 @@ const MEMBER = {
   },
 };
 
-async function post() {
+async function post(role = "member") {
   const app = createApp();
   return app.request("http://localhost/acme/members", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ userId: "user_target", role: "member" }),
+    body: JSON.stringify({ userId: "user_target", role }),
   });
 }
 
 describe("POST /admin/organizations/{slug}/members", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authContextState.current = ADMIN;
     transactionMock.mockImplementation(async (callback) =>
       callback({
         member: { create: createMemberMock },
@@ -177,5 +179,33 @@ describe("POST /admin/organizations/{slug}/members", () => {
     expect(body.data).not.toHaveProperty("credits");
     expect(body.data.subscriptionPlan).toBe("starter");
     expect(body.data.subscriptionStatus).toBe("active");
+  });
+
+  it.each(["api_key", "oauth"] as const)(
+    "adds only a plain member with an admin's %s credential",
+    async (authenticationMethod) => {
+      authContextState.current = {
+        ...ADMIN,
+        authenticationMethod,
+      } as AuthenticationContext;
+
+      for (const role of ["admin", "owner"]) {
+        expect((await post(role)).status, role).toBe(403);
+      }
+      expect(createMemberMock).not.toHaveBeenCalled();
+      expect((await post("member")).status).toBe(201);
+    },
+  );
+
+  it("adds an owner from a browser session", async () => {
+    authContextState.current = {
+      ...ADMIN,
+      authenticationMethod: "session",
+    } as AuthenticationContext;
+
+    expect((await post("owner")).status).toBe(201);
+    expect(createMemberMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({ role: "owner" }),
+    });
   });
 });
