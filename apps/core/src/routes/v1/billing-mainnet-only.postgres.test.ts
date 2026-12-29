@@ -1176,19 +1176,19 @@ describe.skipIf(!enabled)(
           "enterprise_list_get",
           "GET",
           "/v1/enterprise/contracts",
-          oauthHeaders,
+          sessionHeaders,
         );
         await run(
           "enterprise_list_head",
           "HEAD",
           "/v1/enterprise/contracts",
-          oauthHeaders,
+          sessionHeaders,
         );
         await run(
           "enterprise_patch",
           "PATCH",
           `/v1/enterprise/contracts/${CONTRACT_ID}`,
-          oauthHeaders,
+          sessionHeaders,
           { notes: "rec" },
         );
         // 5. /v1/admin/invoices (read, HEAD, write)
@@ -1196,19 +1196,19 @@ describe.skipIf(!enabled)(
           "admin_invoices_list_get",
           "GET",
           "/v1/admin/invoices",
-          oauthHeaders,
+          sessionHeaders,
         );
         await run(
           "admin_invoices_list_head",
           "HEAD",
           "/v1/admin/invoices",
-          oauthHeaders,
+          sessionHeaders,
         );
         await run(
           "admin_invoices_post",
           "POST",
           "/v1/admin/invoices",
-          oauthHeaders,
+          sessionHeaders,
           {
             targetType: "organization",
             targetId: ORG_ID,
@@ -2373,7 +2373,10 @@ describe.skipIf(!enabled)(
 
       const adminSeatDel = await loaded.app.request(
         `${ORIGIN}/v1/admin/organizations/${ORG_SLUG}/members/${PLAIN_MEMBER_ID}/seat`,
-        { method: "DELETE", headers: preprodAuth },
+        {
+          method: "DELETE",
+          headers: { cookie: seeded.sessionCookie, [HEADER]: "preprod" },
+        },
       );
       expect(adminSeatDel.status).toBe(200);
 
@@ -2456,7 +2459,9 @@ describe.skipIf(!enabled)(
           ]);
           expect(recorded.providers).toEqual([]);
 
-          // Mainnet API key without header -> 200 normal answer
+          // Mainnet API key without header -> 200 normal answer, except where
+          // an admin needs a browser session
+          const needsSession = /^\/v1\/(enterprise|admin)\//.test(path);
           const mainnetRes = await loaded.app.request(`${ORIGIN}${path}`, {
             method,
             headers: { origin: ORIGIN, authorization: `Bearer ${mainnetKey}` },
@@ -2464,10 +2469,14 @@ describe.skipIf(!enabled)(
           expect([method, path, mainnetRes.status]).toEqual([
             method,
             path,
-            200,
+            needsSession ? 403 : 200,
           ]);
           if (method === "HEAD") {
             expect(await mainnetRes.text()).toBe("");
+          } else if (needsSession) {
+            expect(await mainnetRes.json()).toMatchObject({
+              message: "Interactive admin session required for this action",
+            });
           }
 
           // Contradicted keys -> 403 api_key_network_mismatch, 0 statements after auth

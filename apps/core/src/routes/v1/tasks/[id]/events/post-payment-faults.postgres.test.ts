@@ -169,9 +169,9 @@ import { expectCoreLog } from "@/test/core-log";
 import {
   createCoreApp,
   createCoworkerKey,
-  createOAuthToken,
   createPasswordUser,
   ORIGIN,
+  signIn,
 } from "@/test-fixtures/core-session";
 
 const enabled =
@@ -192,13 +192,12 @@ const made = {
   projectIds: [] as string[],
   taskIds: [] as string[],
   vendorIds: [] as string[],
-  oauthClientIds: [] as string[],
 };
 const removals: (() => Promise<unknown>)[] = [];
 const outcomes: Record<string, unknown> = {};
 let app: ReturnType<typeof createCoreApp>;
 let coworker: { id: string; token: string };
-let admin: { token: string };
+let admin: { cookie: string };
 let unit: string;
 
 const billedTo = () => ({
@@ -377,9 +376,7 @@ describe.skipIf(!enabled)(
       coworker = { id: row.id, token: key.token };
       const operatorUser = await createPasswordUser("Fault operator", "admin");
       made.userIds.push(operatorUser.id);
-      const oauth = await createOAuthToken(operatorUser.id);
-      made.oauthClientIds.push(oauth.clientId);
-      admin = { token: oauth.token };
+      admin = { cookie: await signIn(app, operatorUser.email) };
       unit = randomBytes(30).toString("hex");
       const id = randomUUID();
       const write = (remove: boolean) =>
@@ -438,15 +435,6 @@ describe.skipIf(!enabled)(
       });
       await prisma.organization.deleteMany({
         where: { id: { in: made.organizationIds } },
-      });
-      await prisma.oauthAccessToken.deleteMany({
-        where: { clientId: { in: made.oauthClientIds } },
-      });
-      await prisma.oauthConsent.deleteMany({
-        where: { clientId: { in: made.oauthClientIds } },
-      });
-      await prisma.oauthClient.deleteMany({
-        where: { clientId: { in: made.oauthClientIds } },
       });
       await prisma.user.deleteMany({ where: { id: { in: made.userIds } } });
       await prisma.coworker.deleteMany({
@@ -531,7 +519,7 @@ describe.skipIf(!enabled)(
               headers: {
                 origin: ORIGIN,
                 "content-type": "application/json",
-                authorization: `Bearer ${admin.token}`,
+                cookie: admin.cookie,
               },
               body: JSON.stringify({ reason: "after a failed refund" }),
             },
