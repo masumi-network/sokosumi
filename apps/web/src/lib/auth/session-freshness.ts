@@ -8,8 +8,9 @@
  * and `/passkey/verify-registration`. `/delete-user` is gated too, but only
  * when the request carries no password, which is how a viewer without one
  * deletes; it reports `SESSION_EXPIRED` rather than `SESSION_NOT_FRESH`, and
- * is the only route that throws that code. Credential changes are not gated
- * on freshness at all; they ask for the current password instead.
+ * is the only route that throws that code. Changing a password is not gated
+ * on freshness; it asks for the current password instead. Core adds the gate
+ * to `/email-change/request` and `/set-password`.
  *
  * Registration reads the clock twice, so a session that is fresh when the
  * ceremony starts can be stale when it ends. The authenticator then holds a

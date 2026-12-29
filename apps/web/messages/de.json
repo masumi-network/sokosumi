@@ -1791,7 +1791,7 @@
           "description": "Lege ein neues Passwort für dein Konto fest"
         },
         "title": "Passwort zurücksetzen",
-        "description": "Gib dein neues Passwort ein",
+        "description": "Gib dein neues Passwort ein. Damit wirst du auf allen Geräten abgemeldet und deine API-Keys werden ausgeschaltet. Die API-Keys kannst du unter „Entwickler“ wieder einschalten.",
         "Form": {
           "submit": "Passwort zurücksetzen",
           "success": "Passwort zurückgesetzt. Du wurdest auf allen Geräten abgemeldet.",
@@ -9875,7 +9875,7 @@
         "signOutError": "Abmelden hat nicht geklappt. Versuch es noch einmal.",
         "signOutOthers": "Alle anderen Geräte abmelden",
         "confirmTitle": "Alle anderen Geräte abmelden?",
-        "confirmDescription": "Alle Browser außer diesem werden innerhalb weniger Minuten abgemeldet. Sokosumi-Apps und die CLI müssen sich ebenfalls neu anmelden.",
+        "confirmDescription": "Alle Browser außer diesem werden innerhalb weniger Minuten abgemeldet. Sokosumi-Apps und die CLI müssen sich ebenfalls neu anmelden. Eine wartende E-Mail-Änderung wird abgebrochen. Deine API-Keys und Passkeys funktionieren weiter.",
         "confirmSignOut": "Andere abmelden",
         "cancel": "Abbrechen",
         "signedOutOthers": "Andere Geräte abgemeldet. Sie können noch einige Minuten offen bleiben."

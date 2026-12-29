@@ -1,11 +1,13 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { Account } from "@sokosumi/utils";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 
+import { ReauthDialog } from "@/components/auth/reauth-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -24,15 +26,22 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { useReauthGate } from "@/hooks/use-reauth-gate";
 import { createCredentialAccount } from "@/lib/actions/auth/action";
 import {
   type NewPasswordFormType,
   newPasswordFormSchema,
 } from "@/lib/schemas/account";
 
-export function NewPasswordForm() {
+interface NewPasswordFormProps {
+  /** Linked accounts, so the re-authentication dialog offers the right method. */
+  accounts: Account[];
+}
+
+export function NewPasswordForm({ accounts }: NewPasswordFormProps) {
   const t = useTranslations("App.Account.NewPassword");
   const router = useRouter();
+  const reauthGate = useReauthGate({ accounts });
 
   const form = useForm<NewPasswordFormType>({
     resolver: zodResolver(
@@ -50,6 +59,8 @@ export function NewPasswordForm() {
     if (result.ok) {
       toast.success(t("success"));
     } else {
+      // Core asks for a recent sign-in; the typed password stays for the retry.
+      if (reauthGate.handleError(result.error)) return;
       toast.error(result.error.message ?? t("error"));
       return;
     }
@@ -106,6 +117,8 @@ export function NewPasswordForm() {
           </CardFooter>
         </form>
       </Form>
+      {/* Outside the form: React bubbles a dialog's submit to its parents. */}
+      <ReauthDialog {...reauthGate.dialogProps} />
     </Card>
   );
 }

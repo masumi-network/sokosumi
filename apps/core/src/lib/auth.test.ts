@@ -1406,6 +1406,7 @@ describe("core auth config", () => {
   describe("app tokens", () => {
     const now = new Date("2026-10-02T12:00:00Z");
     const updateMany = vi.fn();
+    const deleteMany = vi.fn();
 
     function expectAppTokensRevokedFor(userId: string) {
       const where = [
@@ -1436,9 +1437,37 @@ describe("core auth config", () => {
       });
     }
 
+    const pendingEmailChangeRemoved = {
+      model: "verification",
+      where: [{ field: "id", value: expect.any(String) }],
+    };
+    const apiKeysTurnedOff = {
+      where: { referenceId: "user-1", configId: "default" },
+      data: { enabled: false, updatedAt: now },
+    };
+
+    // The one delete is the email change, so passkeys stay.
+    function expectEmailChangeCancelled() {
+      expect(deleteMany).toHaveBeenCalledExactlyOnceWith(
+        pendingEmailChangeRemoved,
+      );
+    }
+
+    function expectApiKeysTurnedOff() {
+      expect(prismaMock.apikey.updateMany).toHaveBeenCalledWith(
+        apiKeysTurnedOff,
+      );
+    }
+
+    // The one update is the CMO agent tokens.
+    function expectApiKeysKept() {
+      expect(prismaMock.apikey.updateMany).toHaveBeenCalledOnce();
+    }
+
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date"], now });
       updateMany.mockReset();
+      deleteMany.mockReset();
     });
 
     afterEach(() => {
@@ -1450,7 +1479,7 @@ describe("core auth config", () => {
         api: {},
         handler: vi.fn(),
         $context: Promise.resolve({
-          adapter: { updateMany },
+          adapter: { deleteMany, updateMany },
           internalAdapter: { deleteUserSessions: vi.fn() },
         }),
       });
@@ -1471,6 +1500,8 @@ describe("core auth config", () => {
       await config.emailAndPassword.onPasswordReset({ user: { id: "user-1" } });
 
       expectAppTokensRevokedFor("user-1");
+      expectEmailChangeCancelled();
+      expectApiKeysTurnedOff();
     });
 
     it("ends every session on a reset even when revoking app tokens fails", async () => {
@@ -1481,7 +1512,7 @@ describe("core auth config", () => {
         api: {},
         handler: vi.fn(),
         $context: Promise.resolve({
-          adapter: { updateMany },
+          adapter: { deleteMany, updateMany },
           internalAdapter: { deleteUserSessions },
         }),
       });
@@ -1503,6 +1534,8 @@ describe("core auth config", () => {
         config.emailAndPassword.onPasswordReset({ user: { id: "user-1" } }),
       ).rejects.toThrow("database gone");
       expect(deleteUserSessions).toHaveBeenCalledWith("user-1");
+      expectEmailChangeCancelled();
+      expectApiKeysTurnedOff();
     });
 
     async function runAfterHook(ctx: {
@@ -1520,7 +1553,7 @@ describe("core auth config", () => {
         path: ctx.path,
         body: ctx.body,
         context: {
-          adapter: { updateMany },
+          adapter: { deleteMany, updateMany },
           returned: ctx.returned,
           session: { user: { id: "user-1" } },
         },
@@ -1537,6 +1570,8 @@ describe("core auth config", () => {
         });
 
         expectAppTokensRevokedFor("user-1");
+        expectEmailChangeCancelled();
+        expectApiKeysKept();
       },
     );
 
@@ -1546,6 +1581,8 @@ describe("core auth config", () => {
         await runAfterHook({ path, returned: { status: true } });
 
         expectAppTokensRevokedFor("user-1");
+        expectEmailChangeCancelled();
+        expectApiKeysKept();
       },
     );
 
@@ -1553,6 +1590,7 @@ describe("core auth config", () => {
       await runAfterHook({ path: "/sign-out", returned: { success: true } });
 
       expect(updateMany).not.toHaveBeenCalled();
+      expect(deleteMany).not.toHaveBeenCalled();
       expect(prismaMock.apikey.updateMany).not.toHaveBeenCalled();
     });
 
@@ -1566,6 +1604,7 @@ describe("core auth config", () => {
       });
 
       expect(updateMany).not.toHaveBeenCalled();
+      expect(deleteMany).not.toHaveBeenCalled();
       expect(prismaMock.apikey.updateMany).not.toHaveBeenCalled();
     });
   });

@@ -18,6 +18,15 @@
       "linkInstructions": "Or copy and paste this URL into your browser:",
       "footer": "If you didn't create an account, you can safely ignore this email."
     },
+    "emailChangeRequested": {
+      "subject": "Sokosumi - Email change requested",
+      "title": "Email change requested",
+      "greeting": "Hello {name}",
+      "message": "Someone signed in to your account asked to change its email address. If this was you, you don't need to do anything here. If it wasn't you, reset your password now. That cancels the change and signs out every device.",
+      "button": "Reset password",
+      "linkInstructions": "Or copy and paste this URL into your browser:",
+      "footer": "You get this email because this address signs in to your Sokosumi account. Contact support if you can no longer sign in."
+    },
     "invitation": {
       "subject": "Sokosumi - Organization Invitation",
       "title": "Join {invitorUsername} on {organizationName}",

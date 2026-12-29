@@ -21,6 +21,7 @@ vi.mock("@/lib/auth/auth.client", () => ({
       changeEmail({ fetchOptions: { headers: options.headers } }),
   },
   requestPasswordReset: (...args: unknown[]) => requestPasswordReset(...args),
+  useSession: () => ({ data: null }),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
@@ -46,7 +47,7 @@ describe.each([
   },
   {
     name: "email change",
-    Component: EmailForm,
+    Component: () => <EmailForm accounts={[]} />,
     submit: "submit",
     send: changeEmail,
     errorFallback: "Captcha verification failed",

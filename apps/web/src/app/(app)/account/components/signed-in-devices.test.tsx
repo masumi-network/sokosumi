@@ -9,6 +9,7 @@ import { SignedInDevices } from "./signed-in-devices";
 const mockListSessions = vi.fn();
 const mockRevokeSession = vi.fn();
 const mockRevokeOtherSessions = vi.fn();
+const mockRefresh = vi.fn();
 const mockToastError = vi.fn();
 const mockToastSuccess = vi.fn();
 
@@ -41,6 +42,10 @@ vi.mock("sonner", () => ({
     error: (...args: unknown[]) => mockToastError(...args),
     success: (...args: unknown[]) => mockToastSuccess(...args),
   },
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mockRefresh }),
 }));
 
 vi.mock("next/link", () => ({
@@ -152,6 +157,8 @@ describe("SignedInDevices", () => {
     await user.click(screen.getByRole("button", { name: "confirmSignOut" }));
 
     expect(mockRevokeOtherSessions).toHaveBeenCalledOnce();
+    // A waiting email change went with the sessions.
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledOnce());
     await waitFor(() => {
       expect(screen.getAllByRole("listitem")).toHaveLength(1);
     });

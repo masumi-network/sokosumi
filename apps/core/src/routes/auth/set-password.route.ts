@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
-import { isAPIError } from "better-auth/api";
+import { BASE_ERROR_CODES } from "better-auth";
+import { APIError, isAPIError } from "better-auth/api";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
@@ -23,6 +24,9 @@ function invalidRequestBody(c: Context): Response {
  * `*.sokosumi.com` host, so without them script on any of those pages could
  * add a password to a signed-in person's account. Web forwards its own origin
  * (`fetchCoreAuth`).
+ *
+ * A first password is a new permanent way in, so it needs a recent sign-in,
+ * as adding a passkey does.
  */
 export async function handleSetPassword(c: Context): Promise<Response> {
   const mediaType = c.req.header("content-type")?.split(";")[0];
@@ -50,6 +54,22 @@ export async function handleSetPassword(c: Context): Promise<Response> {
   }
 
   try {
+    const session = await auth.api.getSession({
+      headers: c.req.raw.headers,
+      query: { disableCookieCache: true },
+    });
+    if (!session) {
+      throw APIError.from("UNAUTHORIZED", {
+        code: "UNAUTHORIZED",
+        message: "Unauthorized",
+      });
+    }
+    const { freshAge } = (await auth.$context).sessionConfig;
+    const age = Date.now() - new Date(session.session.createdAt).getTime();
+    if (age >= freshAge * 1000) {
+      throw APIError.from("FORBIDDEN", BASE_ERROR_CODES.SESSION_NOT_FRESH);
+    }
+
     await auth.api.setPassword({
       body: parsed.data,
       headers: c.req.raw.headers,

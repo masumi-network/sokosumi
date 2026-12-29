@@ -43,6 +43,7 @@ function createTestAuth(
       pendingEmailChange({
         expiresIn: 3600,
         accountUrl: "https://app.example.com/account",
+        notifyCurrentAddress: async () => {},
       }),
     ],
     rateLimit: { enabled: false },
