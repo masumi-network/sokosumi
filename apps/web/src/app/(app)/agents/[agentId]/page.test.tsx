@@ -1,12 +1,16 @@
 import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createMockCoreAgent } from "@/lib/helpers/__tests__/fixtures/core-agent";
 import enMessages from "../../../../../messages/en.json";
 
 const getCoreAgentByIdMock = vi.fn();
 const getSessionMock = vi.fn();
 const getNotFoundOfferNetworkMock = vi.fn();
 const getAgentReviewsMock = vi.fn();
+const canUserRateAgentMock = vi.fn();
+const getUserRatingForAgentMock = vi.fn();
+const getOwnedAgentJobsCountMock = vi.fn();
 const notFoundMock = vi.fn(() => {
   throw new Error("NEXT_NOT_FOUND");
 });
@@ -42,13 +46,15 @@ vi.mock("@/lib/clients/core.client", () => ({
 
 vi.mock("@/lib/services/agent.service", () => ({
   agentService: {
-    canUserRateAgent: vi.fn().mockResolvedValue(false),
-    getUserRatingForAgent: vi.fn().mockResolvedValue(null),
+    canUserRateAgent: (...args: unknown[]) => canUserRateAgentMock(...args),
+    getUserRatingForAgent: (...args: unknown[]) =>
+      getUserRatingForAgentMock(...args),
   },
 }));
 
 vi.mock("./jobs/_lib/get-cached-my-jobs", () => ({
-  getOwnedAgentJobsCount: vi.fn().mockResolvedValue(0),
+  getOwnedAgentJobsCount: (...args: unknown[]) =>
+    getOwnedAgentJobsCountMock(...args),
 }));
 
 vi.mock("@/components/agents/agent-detail/agent-detail", () => ({
@@ -119,4 +125,31 @@ describe("AgentDetailPage", () => {
       expect(getAgentReviewsMock).not.toHaveBeenCalled();
     },
   );
+
+  it("reads the Agent and the session side by side", async () => {
+    getCoreAgentByIdMock.mockReturnValue(new Promise(() => {}));
+    const { default: AgentDetailPage } = await import("./page");
+
+    void AgentDetailPage({ params: Promise.resolve({ agentId: "agent-1" }) });
+
+    await vi.waitFor(() => expect(getSessionMock).toHaveBeenCalled());
+  });
+
+  it("starts the reviews, rating and own-jobs reads together", async () => {
+    getCoreAgentByIdMock.mockResolvedValue(createMockCoreAgent());
+    const reads = [
+      getAgentReviewsMock,
+      canUserRateAgentMock,
+      getUserRatingForAgentMock,
+      getOwnedAgentJobsCountMock,
+    ];
+    for (const read of reads) read.mockReturnValue(new Promise(() => {}));
+    const { default: AgentDetailPage } = await import("./page");
+
+    void AgentDetailPage({ params: Promise.resolve({ agentId: "agent-1" }) });
+
+    await vi.waitFor(() => {
+      for (const read of reads) expect(read).toHaveBeenCalledWith("agent-1");
+    });
+  });
 });

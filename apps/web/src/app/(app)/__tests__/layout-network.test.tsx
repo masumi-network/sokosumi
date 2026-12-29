@@ -1,5 +1,10 @@
 import { render, screen } from "@testing-library/react";
-import type { ReactElement, ReactNode } from "react";
+import {
+  Children,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getRequestNetworkMock = vi.fn();
@@ -93,6 +98,19 @@ function findFallback(node: ReactNode): ReactElement<{
   }>;
   if (el.props?.fallback) return el.props.fallback;
   return findFallback(el.props?.children);
+}
+
+type LayoutElement = ReactElement<{
+  fallback?: ReactElement;
+  children?: ReactNode;
+}>;
+
+function elementsIn(node: ReactNode): LayoutElement[] {
+  return Children.toArray(node).flatMap((child) =>
+    isValidElement<LayoutElement["props"]>(child)
+      ? [child, ...elementsIn(child.props.children)]
+      : [],
+  );
 }
 
 describe("AppLayout server-rendered Preprod strip", () => {
@@ -202,5 +220,26 @@ describe("AppLayout server-rendered Preprod strip", () => {
       expect(tree.props.children.type).toBe(PreprodStatusGate);
       expect(tree.props.children.props.status).toBe(status);
     }
+  });
+
+  it("keeps Ably out of the root and has one shell fallback", async () => {
+    getRequestNetworkMock.mockResolvedValue({
+      network: "mainnet",
+      workspaceId: null,
+    });
+    const { default: AppLayout } = await import("@/app/layout");
+    const { AppShellLoadingFrame } = await import(
+      "@/app/components/app-shell-loading-frame"
+    );
+    const { default: LazyAblyProvider } = await import(
+      "@/contexts/lazy-ably-provider"
+    );
+
+    const elements = elementsIn(await AppLayout({ children: null }));
+
+    expect(elements.map(({ type }) => type)).not.toContain(LazyAblyProvider);
+    expect(elements.flatMap(({ props }) => props.fallback?.type ?? [])).toEqual(
+      [AppShellLoadingFrame],
+    );
   });
 });
