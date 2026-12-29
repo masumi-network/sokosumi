@@ -81,6 +81,7 @@ const h = vi.hoisted(() => ({
   startCmoProductionForProject: vi.fn(),
   newestMarketingStrategy: vi.fn(),
   approveCmoDraft: vi.fn(),
+  requireCmoDraftApprovable: vi.fn(),
   declineCmoDraft: vi.fn(),
   readCmoTikTokCreator: vi.fn(),
   pauseCmoCalendarEntry: vi.fn(),
@@ -383,6 +384,7 @@ vi.mock("@/services/cmo-drafts.service", async (importOriginal) => {
   return {
     ...actual,
     approveCmoDraft: h.approveCmoDraft,
+    requireCmoDraftApprovable: h.requireCmoDraftApprovable,
     declineCmoDraft: h.declineCmoDraft,
     readCmoTikTokCreator: h.readCmoTikTokCreator,
   };

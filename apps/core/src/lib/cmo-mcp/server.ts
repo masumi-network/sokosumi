@@ -43,6 +43,7 @@ import {
 import {
   declineCmoDraft,
   readCmoTikTokCreator,
+  requireCmoDraftApprovable,
 } from "@/services/cmo-drafts.service";
 import {
   retryCmoOnboarding,
@@ -2103,6 +2104,13 @@ export function createCmoMcpServer(
               "tikTokSettings is required when requesting approval for a TikTok post. Call cuso_tiktok_creator_read(projectId, postId) first to read allowed privacyLevelOptions, comment/duet/stitch toggles, and maxVideoPostDurationSec, confirm with the owner, then retry.",
             );
           }
+
+          await requireCmoDraftApprovable({
+            userId: caller.userId,
+            projectId: cuso.projectId,
+            postId: post.id,
+            revision: post.revision,
+          });
 
           const link = await emailCmoHumanApprovalLink(
             {

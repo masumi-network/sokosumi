@@ -2,6 +2,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { CMO_MCP_UI } from "@sokosumi/mcp-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CmoMcpCaller } from "./auth";
+import { resetCmoMcpRateLimitForTests } from "./rate-limit";
 
 const h = vi.hoisted(() => ({
   getCmoCatalog: vi.fn(),
@@ -421,6 +422,7 @@ async function rpcCall<T>(
 describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetCmoMcpRateLimitForTests();
     h.getCmoCatalog.mockResolvedValue({
       plans: [
         {
@@ -1315,6 +1317,7 @@ describe("CMO.xyz views (MCP Apps, ADR 0083 and 0088)", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetCmoMcpRateLimitForTests();
     h.requireCmoMcpOverview.mockResolvedValue({ projectId: PROJECT_ID });
     h.formatCmoMcpStatus.mockReturnValue(overview);
   });
