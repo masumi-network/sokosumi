@@ -25,9 +25,9 @@ import { useEmailCode } from "./use-email-code";
 
 /**
  * A pending sign-up proves an address with the emailed code before its
- * account exists: X without a confirmed address, and Claude without one
- * (ADR 0091, ADR 0097). On CMO.xyz's MCP sign-in both providers land here and
- * the page cannot tell which, so it names neither, nor Sokosumi.
+ * account exists: X, Claude or Microsoft without a confirmed one (ADR 0091,
+ * ADR 0097). The page cannot tell which provider it was, so it names none, and
+ * on CMO.xyz's MCP sign-in not Sokosumi either.
  */
 export function XEmailSignUp({
   attempt,
@@ -91,7 +91,7 @@ export function XEmailSignUp({
       blockReplay
       header={
         <AuthPageHeader
-          title={t(isCmo ? "titleCmo" : "title")}
+          title={t("title")}
           description={t(isCmo ? "descriptionCmo" : "description")}
         />
       }
@@ -99,11 +99,7 @@ export function XEmailSignUp({
       {refusal ? (
         <Alert variant="destructive">
           <AlertDescription>
-            <p>
-              {refusal === "expired"
-                ? t(isCmo ? "expiredCmo" : "expired")
-                : accountExists}
-            </p>
+            <p>{refusal === "expired" ? t("expired") : accountExists}</p>
             <Link
               className="underline"
               href={refusal === "expired" ? restartHref : signInHref}

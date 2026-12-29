@@ -20,13 +20,18 @@ import { generateRandomString } from "better-auth/crypto";
 import { z } from "zod";
 
 /*
- * X sign-in's email proof (ADR 0091), which Sign in with Claude shares
- * (ADR 0097). The wire names (`x_email_required`, `xAttempt`,
- * `xSignUpAttempt`, the `x-sign-up:` rows) predate Claude and stay, because
- * Web and stored rows use them.
+ * X sign-in's email proof (ADR 0091), which Sign in with Claude (ADR 0097)
+ * and Microsoft share. The wire names (`x_email_required`, `xAttempt`,
+ * `xSignUpAttempt`, the `x-sign-up:` rows) predate them and stay, because Web
+ * and stored rows use them.
  */
 export const CLAUDE_PROVIDER_ID = "claude";
-const EMAIL_PROOF_PROVIDER_IDS = ["twitter", CLAUDE_PROVIDER_ID] as const;
+export const MICROSOFT_PROVIDER_ID = "microsoft";
+const EMAIL_PROOF_PROVIDER_IDS = [
+  "twitter",
+  CLAUDE_PROVIDER_ID,
+  MICROSOFT_PROVIDER_ID,
+] as const;
 export type EmailProofProviderId = (typeof EMAIL_PROOF_PROVIDER_IDS)[number];
 
 function isEmailProofProvider(
@@ -54,6 +59,10 @@ const xProfileSchema = z.object({
 });
 const claudeProfileSchema = z.object({
   sub: z.string().min(1).max(255),
+  email: z.string().optional(),
+});
+const microsoftProfileSchema = z.object({
+  oid: z.string().min(1),
   email: z.string().optional(),
 });
 const pendingSignUpSchema = z.object({
@@ -132,6 +141,10 @@ function parseIdentity(
   if (providerId === CLAUDE_PROVIDER_ID) {
     const { data } = claudeProfileSchema.safeParse(profile);
     return data ? { accountId: data.sub, email: data.email } : null;
+  }
+  if (providerId === MICROSOFT_PROVIDER_ID) {
+    const { data } = microsoftProfileSchema.safeParse(profile);
+    return data ? { accountId: data.oid, email: data.email } : null;
   }
   const { data } = xProfileSchema.safeParse(profile);
   return data
@@ -218,11 +231,13 @@ export const validateXUser: NonNullable<
   ) {
     return { error: X_LINK_SESSION_REQUIRED };
   }
-  if (confirmedEmail && user.email?.toLowerCase() === email.toLowerCase())
-    return;
+  const sameEmail = user.email?.toLowerCase() === email.toLowerCase();
+  if (confirmedEmail && sameEmail) return;
+  // Better Auth refuses a Microsoft account with another address.
+  if (providerId === MICROSOFT_PROVIDER_ID && !sameEmail) return;
 
-  // The verified local address is sufficient when X supplies a different
-  // address or no address at all.
+  // The verified local address is sufficient when the provider does not confirm
+  // it, or when X supplies a different address or none.
   const key = { providerId, accountId };
   const existing = await adapter.findAccountByKey(key);
   if (existing && existing.userId !== userId)
@@ -438,6 +453,9 @@ export function xIdentity() {
               ) {
                 return;
               }
+              // Web's notice for this code already tells the person to sign in
+              // and connect Microsoft in Account Settings.
+              if (ctx.params?.id === MICROSOFT_PROVIDER_ID) return;
               if (ctx.params?.id !== CLAUDE_PROVIDER_ID || !unlinkedClaude) {
                 destination.searchParams.set("error", X_ACCOUNT_EXISTS);
                 throw ctx.redirect(destination.href);

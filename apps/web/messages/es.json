@@ -1835,21 +1835,19 @@
       "backTo": "Volver a {client}"
     },
     "XEmailSignUp": {
-      "title": "Verifica tu correo para continuar con X",
+      "title": "Verifica tu correo",
       "description": "Introduce un correo para tu cuenta de Sokosumi. Te enviaremos un código de verificación.",
       "verify": "Verificar correo",
       "changeEmail": "Cambiar correo",
-      "expired": "Este registro con X ha caducado. Vuelve a empezar con X para obtener un código nuevo.",
+      "expired": "Este registro ha caducado. Empieza de nuevo para recibir un código nuevo.",
       "restart": "Volver a empezar",
       "signIn": "Iniciar sesión",
       "alreadyRegistered": "Correo ya registrado",
-      "titleCmo": "Verifica tu correo",
       "descriptionCmo": "Introduce el correo de tu cuenta de CMO.xyz. Te enviaremos un código.",
-      "expiredCmo": "Este registro ha caducado. Empieza de nuevo para recibir un código nuevo.",
       "signInCmo": "Iniciar sesión"
     },
     "SignInError": {
-      "xAccountExists": "Este correo ya tiene una cuenta de Sokosumi. Inicia sesión con tu método habitual y conecta X en Ajustes de la cuenta.",
+      "xAccountExists": "Este correo ya tiene una cuenta de Sokosumi. Inicia sesión primero con tu método habitual. Después puedes conectar más cuentas de inicio de sesión en Ajustes de la cuenta.",
       "accountNotLinked": "Este correo ya tiene una cuenta. Inicia sesión primero con tu contraseña o con un código por correo y luego conecta Google o Microsoft en Ajustes de la cuenta.",
       "cancelled": "Se canceló el inicio de sesión. Elige cómo quieres continuar.",
       "generic": "No pudimos iniciar tu sesión. Inténtalo de nuevo.",
@@ -9814,7 +9812,7 @@
         }
       },
       "SocialAccounts": {
-        "xLinkEmailRequired": "Verifica tu correo de Sokosumi antes de conectar X.",
+        "xLinkEmailRequired": "Verifica tu correo de Sokosumi antes de conectar esta cuenta.",
         "title": "Inicio de sesión",
         "description": "Usa estas cuentas para iniciar sesión.",
         "connected": "{provider} está conectado",

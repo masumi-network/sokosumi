@@ -1835,21 +1835,19 @@
       "backTo": "Back to {client}"
     },
     "XEmailSignUp": {
-      "title": "Verify your email to continue with X",
+      "title": "Verify your email",
       "description": "Enter an email address for your Sokosumi account. We’ll send you a verification code.",
       "verify": "Verify email",
       "changeEmail": "Change email",
-      "expired": "This X sign-up has expired. Start again with X to get a new code.",
+      "expired": "This sign-up has expired. Start again to get a new code.",
       "restart": "Start again",
       "signIn": "Sign in",
       "alreadyRegistered": "Email already registered",
-      "titleCmo": "Verify your email",
       "descriptionCmo": "Enter the email for your CMO.xyz account. We’ll send you a code.",
-      "expiredCmo": "This sign-up has expired. Start again to get a new code.",
       "signInCmo": "Log in"
     },
     "SignInError": {
-      "xAccountExists": "This email already has a Sokosumi account. Sign in with your usual method, then connect X in Account Settings.",
+      "xAccountExists": "This email already has a Sokosumi account. Sign in with your usual method first. You can then connect more sign-in accounts in Account Settings.",
       "accountNotLinked": "This email already has an account. Log in with your password or an email code first, then connect Google or Microsoft in Account Settings.",
       "cancelled": "Sign-in was cancelled. Choose how you want to continue.",
       "generic": "We could not log you in. Please try again.",
@@ -9883,7 +9881,7 @@
         }
       },
       "SocialAccounts": {
-        "xLinkEmailRequired": "Verify your Sokosumi email before connecting X.",
+        "xLinkEmailRequired": "Verify your Sokosumi email before connecting this account.",
         "title": "Sign-in",
         "description": "Use these accounts to sign in.",
         "connected": "{provider} is connected",

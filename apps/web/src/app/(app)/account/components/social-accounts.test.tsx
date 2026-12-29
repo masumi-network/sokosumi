@@ -112,7 +112,7 @@ describe("SignInAndApps X linking", () => {
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Verify your Sokosumi email before connecting X.",
+      "Verify your Sokosumi email before connecting this account.",
     );
     expect(screen.getByRole("button", { name: "Connect X" })).toBeVisible();
   });

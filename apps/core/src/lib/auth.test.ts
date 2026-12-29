@@ -540,7 +540,7 @@ describe("core auth config", () => {
     );
   });
 
-  it("marks email verified when a Microsoft account is linked", async () => {
+  it("marks email verified when a Google account is linked", async () => {
     await import("./auth");
 
     const [[config]] = betterAuthMock.mock.calls as Array<
@@ -562,7 +562,7 @@ describe("core auth config", () => {
 
     await config.databaseHooks.account.create.after({
       userId: "user_456",
-      providerId: "microsoft",
+      providerId: "google",
     });
 
     expect(prismaUserUpdateManyMock).toHaveBeenCalledWith({
@@ -571,7 +571,7 @@ describe("core auth config", () => {
     });
   });
 
-  it.each(["credential", "twitter"])(
+  it.each(["credential", "twitter", "microsoft"])(
     "does not mark email verified merely from creating a %s account",
     async (providerId) => {
       await import("./auth");
@@ -1017,7 +1017,7 @@ describe("core auth config", () => {
     expect(config.basePath).toBe("/auth");
     expect(config.account.accountLinking).toEqual({
       enabled: true,
-      trustedProviders: ["google", "microsoft"],
+      trustedProviders: ["google"],
     });
     // The default export of `@/lib/db/prisma` is the `shared` client.
     expect(prismaAdapterMock).toHaveBeenCalledWith(

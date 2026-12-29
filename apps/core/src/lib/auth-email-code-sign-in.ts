@@ -59,12 +59,12 @@ export function resolveEmailCodeSignUpLoginMethod(ctx: {
   if (typeof attempt === "string") {
     // The proof cookie names the provider; the row is gone by now.
     const { getCookie, context } = ctx;
-    return getCookie &&
-      context &&
-      signUpProofProvider({ getCookie, context }, attempt) ===
-        CLAUDE_PROVIDER_ID
-      ? CLAUDE_PROVIDER_ID
-      : "twitter";
+    return (
+      (getCookie &&
+        context &&
+        signUpProofProvider({ getCookie, context }, attempt)) ??
+      "twitter"
+    );
   }
   return typeof ctx.body?.password === "string" ? "email" : null;
 }
