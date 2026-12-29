@@ -78,7 +78,6 @@ export async function renderAuthEntry(
   }
   // The optional social buttons must not hold up the page: the lookup is
   // passed down as a promise the buttons resolve inside a Suspense boundary.
-  // Only the rare return from a provider without an email reads it here.
   const socialProviders = getSignInProviders();
   const [cookieStore, prefilledEmail] = await Promise.all([
     cookies(),
@@ -86,17 +85,14 @@ export async function renderAuthEntry(
   ]);
   const brand = oauthRequest?.client?.brand;
   if (error === "x_email_required" && isSignUpAttempt(xAttempt)) {
-    const providers = await socialProviders;
-    if (providers.twitter || providers.claude) {
-      return (
-        <XEmailSignUp
-          key={xAttempt}
-          attempt={xAttempt}
-          prefilledEmail={prefilledEmail}
-          brand={brand}
-        />
-      );
-    }
+    return (
+      <XEmailSignUp
+        key={xAttempt}
+        attempt={xAttempt}
+        prefilledEmail={prefilledEmail}
+        brand={brand}
+      />
+    );
   }
   const lastUsedMethod = parseLastUsedAuthMethod(
     cookieStore.get(getLastUsedLoginMethodCookieName())?.value,

@@ -100,13 +100,12 @@ describe("X email sign-up", () => {
     );
   });
 
-  // X and Claude both land here on CMO.xyz's MCP sign-in, and the page cannot
-  // tell which, so it names neither, nor Sokosumi.
+  // The page cannot tell which provider sent the person, so it names none.
   it("wears CMO.xyz's look and terms for a CMO.xyz request", () => {
     render(<XEmailSignUp attempt="x-attempt" brand="cmo" />);
 
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "titleCmo",
+      "title",
     );
     expect(screen.getByText("descriptionCmo")).toBeVisible();
     expect(screen.getByTestId("terms-notice")).toHaveAttribute(
