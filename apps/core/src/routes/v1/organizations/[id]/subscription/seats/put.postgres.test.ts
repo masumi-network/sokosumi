@@ -1,6 +1,7 @@
 /**
  * Two seat changes at the same moment, on a real PostgreSQL. Only Stripe is
- * stubbed: it keeps one quantity and holds the first charge open.
+ * stubbed: it keeps one quantity and one schedule, and a test can hold a call
+ * open.
  *
  * Run: RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core exec vitest run "src/routes/v1/organizations/[id]/subscription/seats/put.postgres.test.ts"
  */
@@ -26,6 +27,9 @@ const stripe = vi.hoisted(() => ({
   /** Every immediate quantity change, as [from, to]. */
   changes: [] as [number, number][],
   hold: undefined as (() => Promise<void>) | undefined,
+  /** The count waiting for renewal, once a schedule exists. */
+  scheduled: undefined as number | undefined,
+  holdScheduleRead: undefined as (() => Promise<void>) | undefined,
 }));
 
 vi.mock("@vercel/functions", async (importOriginal) => ({
@@ -73,9 +77,17 @@ vi.mock("@/clients/stripe.client", () => {
         id: "sub_1",
         cancel_at: null,
         cancel_at_period_end: false,
-        schedule: null,
+        schedule: stripe.scheduled ? "sub_sched_1" : null,
         items: { data: [{ id: "si_1", quantity: stripe.quantity }] },
       }),
+      retrieveSubscriptionSchedule: async () => {
+        const read = schedule(stripe.scheduled);
+        await stripe.holdScheduleRead?.();
+        return read;
+      },
+      releaseSubscriptionSchedule: async () => {
+        stripe.scheduled = undefined;
+      },
       updateSubscriptionItemQuantity: async (
         _subscription: string,
         _item: string,
@@ -89,7 +101,10 @@ vi.mock("@/clients/stripe.client", () => {
       updateSubscriptionSchedule: async (
         _id: string,
         update: { phases: { items: { quantity: number }[] }[] },
-      ) => schedule(update.phases.at(-1)?.items[0]?.quantity),
+      ) => {
+        stripe.scheduled = update.phases.at(-1)?.items[0]?.quantity;
+        return schedule(stripe.scheduled);
+      },
     },
   };
 });
@@ -160,6 +175,8 @@ describe.runIf(enabled)("simultaneous seat changes (PostgreSQL)", () => {
     stripe.quantity = 1;
     stripe.changes = [];
     stripe.hold = undefined;
+    stripe.scheduled = undefined;
+    stripe.holdScheduleRead = undefined;
     await prisma.lock.deleteMany();
     await prisma.subscription.deleteMany();
     await prisma.subscription.create({
@@ -236,6 +253,65 @@ describe.runIf(enabled)("simultaneous seat changes (PostgreSQL)", () => {
 
       expect((await changeSeats(3)).status).toBe(status);
       expect(stripe.quantity).toBe(status === 200 ? 3 : 1);
+    },
+  );
+
+  it("refuses a reduction when a renewal lowered the count before the lock", async () => {
+    stripe.quantity = 10;
+    await prisma.subscription.updateMany({ data: { seats: 10 } });
+    const { syncLockService } = await import("@/services/sync-lock.service");
+    const acquire = syncLockService.acquireLock;
+    const spy = vi
+      .spyOn(syncLockService, "acquireLock")
+      .mockImplementationOnce(async (...args) => {
+        stripe.quantity = 3;
+        await prisma.subscription.updateMany({ data: { seats: 3 } });
+        return await acquire(...args);
+      });
+
+    const response = await changeSeats(8);
+    spy.mockRestore();
+
+    expect(response.status).toBe(409);
+    expect(stripe.changes).toEqual([]);
+    expect(stripe.scheduled).toBeUndefined();
+    expect(await storedSeats()).toBe(3);
+  });
+
+  it.each([
+    { late: "a reduction", seats: 8 },
+    { late: "a cancelled reduction", seats: 10 },
+  ])(
+    "keeps a newer reduction when $late outlasted its lock on a slow read",
+    async ({ seats }) => {
+      stripe.quantity = 10;
+      stripe.scheduled = 9;
+      await prisma.subscription.updateMany({
+        data: { seats: 10, stripeScheduleId: "sub_sched_1" },
+      });
+      const reading = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      stripe.holdScheduleRead = async () => {
+        stripe.holdScheduleRead = undefined;
+        reading.resolve();
+        await release.promise;
+      };
+
+      const late = changeSeats(seats);
+      await reading.promise;
+      await prisma.lock.update({
+        where: { key: lockKey },
+        data: { lockedAt: new Date(Date.now() - 120_000) },
+      });
+      expect((await changeSeats(5)).status).toBe(200);
+      release.resolve();
+
+      expect((await late).status).toBe(409);
+      expect(stripe.scheduled).toBe(5);
+      const row = await prisma.subscription.findFirstOrThrow({
+        where: { referenceId: organizationId },
+      });
+      expect(row.stripeScheduleId).toBe("sub_sched_1");
     },
   );
 });

@@ -72,6 +72,7 @@ function schedule(overrides: Record<string, unknown> = {}) {
   } as never;
 }
 
+const beforeWrite = vi.fn();
 const SUBSCRIPTION = { id: "sub_1", schedule: null };
 
 beforeEach(() => {
@@ -84,6 +85,7 @@ beforeEach(() => {
   );
   updateScheduleMock.mockResolvedValue(schedule());
   releaseScheduleMock.mockResolvedValue({});
+  beforeWrite.mockReset().mockResolvedValue(undefined);
 });
 
 describe("resolveScheduledSeatReduction", () => {
@@ -116,7 +118,9 @@ describe("resolveScheduledSeatReduction", () => {
 
 describe("scheduleSeatReduction", () => {
   it("keeps the current phase and adds the lower count, without proration", async () => {
-    await expect(scheduleSeatReduction(SUBSCRIPTION, 2)).resolves.toEqual({
+    await expect(
+      scheduleSeatReduction(SUBSCRIPTION, 2, beforeWrite),
+    ).resolves.toEqual({
       reduction: { effectiveAt: new Date(PERIOD_END * 1000), seats: 2 },
       scheduleId: "sub_sched_1",
     });
@@ -156,7 +160,7 @@ describe("scheduleSeatReduction", () => {
       }),
     );
 
-    await scheduleSeatReduction(SUBSCRIPTION, 2);
+    await scheduleSeatReduction(SUBSCRIPTION, 2, beforeWrite);
 
     const [, params] = updateScheduleMock.mock.calls[0] ?? [];
     expect(params.phases[0].discounts).toEqual([{ coupon: "cpn_1" }]);
@@ -166,7 +170,11 @@ describe("scheduleSeatReduction", () => {
   it("changes a pending reduction instead of creating a second schedule", async () => {
     retrieveScheduleMock.mockResolvedValue(schedule());
 
-    await scheduleSeatReduction({ id: "sub_1", schedule: "sub_sched_1" }, 3);
+    await scheduleSeatReduction(
+      { id: "sub_1", schedule: "sub_sched_1" },
+      3,
+      beforeWrite,
+    );
 
     expect(createScheduleMock).not.toHaveBeenCalled();
     const [scheduleId, params] = updateScheduleMock.mock.calls[0] ?? [];
@@ -193,7 +201,11 @@ describe("scheduleSeatReduction", () => {
       }),
     );
 
-    await scheduleSeatReduction({ id: "sub_1", schedule: "sub_sched_1" }, 1);
+    await scheduleSeatReduction(
+      { id: "sub_1", schedule: "sub_sched_1" },
+      1,
+      beforeWrite,
+    );
 
     const [, params] = updateScheduleMock.mock.calls[0] ?? [];
     expect(params.phases[0]).toMatchObject({
@@ -207,7 +219,11 @@ describe("scheduleSeatReduction", () => {
     retrieveScheduleMock.mockResolvedValue(schedule({ metadata: {} }));
 
     await expect(
-      scheduleSeatReduction({ id: "sub_1", schedule: "sub_sched_portal" }, 2),
+      scheduleSeatReduction(
+        { id: "sub_1", schedule: "sub_sched_portal" },
+        2,
+        beforeWrite,
+      ),
     ).rejects.toMatchObject({ status: 400 });
 
     expect(updateScheduleMock).not.toHaveBeenCalled();
@@ -217,10 +233,42 @@ describe("scheduleSeatReduction", () => {
   it("releases a schedule it just created when the update fails", async () => {
     const failure = new Error("Stripe is unavailable");
     updateScheduleMock.mockRejectedValue(failure);
+    retrieveScheduleMock.mockResolvedValue(schedule({ metadata: {} }));
 
-    await expect(scheduleSeatReduction(SUBSCRIPTION, 2)).rejects.toBe(failure);
+    await expect(
+      scheduleSeatReduction(SUBSCRIPTION, 2, beforeWrite),
+    ).rejects.toBe(failure);
 
     expect(releaseScheduleMock).toHaveBeenCalledWith("sub_sched_1");
+  });
+
+  it("releases its unmarked schedule when it may not write any more", async () => {
+    const lost = new Error("lock lost");
+    beforeWrite.mockResolvedValueOnce(undefined).mockRejectedValue(lost);
+    retrieveScheduleMock.mockResolvedValue(schedule({ metadata: {} }));
+
+    await expect(
+      scheduleSeatReduction(SUBSCRIPTION, 2, beforeWrite),
+    ).rejects.toBe(lost);
+
+    expect(updateScheduleMock).not.toHaveBeenCalled();
+    expect(releaseScheduleMock).toHaveBeenCalledWith("sub_sched_1");
+  });
+
+  it("keeps a marked schedule a later change may have taken over", async () => {
+    const lost = new Error("lock lost");
+    beforeWrite
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(lost);
+    updateScheduleMock.mockRejectedValue(new Error("timeout"));
+    retrieveScheduleMock.mockResolvedValue(schedule());
+
+    await expect(
+      scheduleSeatReduction(SUBSCRIPTION, 2, beforeWrite),
+    ).rejects.toBe(lost);
+
+    expect(releaseScheduleMock).not.toHaveBeenCalled();
   });
 
   it("keeps a schedule that already existed when the update fails", async () => {
@@ -228,7 +276,11 @@ describe("scheduleSeatReduction", () => {
     updateScheduleMock.mockRejectedValue(new Error("Stripe is unavailable"));
 
     await expect(
-      scheduleSeatReduction({ id: "sub_1", schedule: "sub_sched_1" }, 3),
+      scheduleSeatReduction(
+        { id: "sub_1", schedule: "sub_sched_1" },
+        3,
+        beforeWrite,
+      ),
     ).rejects.toThrow("Stripe is unavailable");
 
     expect(releaseScheduleMock).not.toHaveBeenCalled();
@@ -304,18 +356,20 @@ describe("releaseSeatReduction", () => {
     retrieveScheduleMock.mockResolvedValue(schedule());
 
     await expect(
-      releaseSeatReduction({ schedule: "sub_sched_1" }),
+      releaseSeatReduction({ schedule: "sub_sched_1" }, beforeWrite),
     ).resolves.toBe(true);
 
     expect(releaseScheduleMock).toHaveBeenCalledWith("sub_sched_1");
   });
 
   it("does nothing without a schedule, or with somebody else's", async () => {
-    await expect(releaseSeatReduction({ schedule: null })).resolves.toBe(false);
+    await expect(
+      releaseSeatReduction({ schedule: null }, beforeWrite),
+    ).resolves.toBe(false);
 
     retrieveScheduleMock.mockResolvedValue(schedule({ metadata: {} }));
     await expect(
-      releaseSeatReduction({ schedule: "sub_sched_portal" }),
+      releaseSeatReduction({ schedule: "sub_sched_portal" }, beforeWrite),
     ).resolves.toBe(false);
 
     expect(releaseScheduleMock).not.toHaveBeenCalled();

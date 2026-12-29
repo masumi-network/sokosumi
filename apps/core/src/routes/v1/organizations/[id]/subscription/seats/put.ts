@@ -25,10 +25,7 @@ import {
   organizationSubscriptionSeatsSchema,
   updateOrganizationSubscriptionSeatsSchema,
 } from "@/schemas/subscription.schema";
-import {
-  type AcquiredSyncLock,
-  syncLockService,
-} from "@/services/sync-lock.service";
+import { syncLockService } from "@/services/sync-lock.service";
 import { organizationParamsSchema } from "../../../params";
 
 const route = createRoute({
@@ -113,7 +110,7 @@ async function addStripeSubscriptionSeats(
   }
 }
 
-/** Longer than the Stripe client's 80 s timeout, so a charge ends under it. */
+/** Longer than the Stripe client's 80 s timeout, so one call ends under it. */
 const SEAT_CHANGE_LOCK_STALE_MS = 90_000;
 
 function seatChangeConflict() {
@@ -125,11 +122,13 @@ function seatChangeConflict() {
 
 /**
  * Runs one seat change per organization at a time, so each compares with the
- * count the one before it left (ADR 0063).
+ * count the one before it left (ADR 0063). `run` calls `keepLock` right before
+ * each write: slow Stripe reads can outlast the lock, and then another change
+ * may already own the seats.
  */
 async function withSeatChangeLock<T>(
   organizationId: string,
-  run: (lock: AcquiredSyncLock) => Promise<T>,
+  run: (keepLock: () => Promise<void>) => Promise<T>,
 ): Promise<T> {
   const lock = await syncLockService
     .acquireLock(`organization-seats:${organizationId}`, {
@@ -142,20 +141,37 @@ async function withSeatChangeLock<T>(
       throw error;
     });
   try {
-    return await run(lock);
+    return await run(async () => {
+      if (!(await syncLockService.renewLock(lock.key, lock.ownerToken))) {
+        throw seatChangeConflict();
+      }
+    });
   } finally {
     await syncLockService.releaseLock(lock.key, lock.ownerToken);
   }
 }
 
+type SeatSubscription = Awaited<
+  ReturnType<typeof resolveSubscriptionForSeatChange>
+>["subscription"];
+
 async function changeSeats(
   params: { organizationId: string; userId: string; seats: number },
-  lock: AcquiredSyncLock,
+  before: SeatSubscription,
+  keepLock: () => Promise<void>,
 ): Promise<z.input<typeof organizationSubscriptionSeatsSchema>> {
   const { seats } = params;
-  // Read again: another change may have finished before this one got the lock.
+  // Read again: another change or a renewal may have finished before this one
+  // got the lock. The new count was chosen from `before`, so it could now mean
+  // a charge instead of a reduction.
   const { subscription } = await resolveSubscriptionForSeatChange(params);
-  if (!subscription.stripeSubscriptionId) {
+  if (
+    !subscription.stripeSubscriptionId ||
+    subscription.id !== before.id ||
+    subscription.stripeSubscriptionId !== before.stripeSubscriptionId ||
+    resolvePurchasedSeats(subscription.seats) !==
+      resolvePurchasedSeats(before.seats)
+  ) {
     throw seatChangeConflict();
   }
 
@@ -168,6 +184,7 @@ async function changeSeats(
   // new count from the row, so a different one could charge or remove seats
   // they did not mean to.
   if (currentSeats !== resolvePurchasedSeats(subscription.seats)) {
+    await keepLock();
     await storePurchasedSeats(subscription.id, currentSeats);
     if (seats !== currentSeats) {
       throw seatChangeConflict();
@@ -185,7 +202,9 @@ async function changeSeats(
     const { reduction, scheduleId } = await scheduleSeatReduction(
       stripeSubscription,
       seats,
+      keepLock,
     );
+    await keepLock();
     await prisma.subscription.update({
       where: { id: subscription.id },
       data: { stripeScheduleId: scheduleId },
@@ -195,9 +214,7 @@ async function changeSeats(
   }
 
   if (seats > currentSeats) {
-    if (!(await syncLockService.renewLock(lock.key, lock.ownerToken))) {
-      throw seatChangeConflict();
-    }
+    await keepLock();
     await addStripeSubscriptionSeats(
       subscription.stripeSubscriptionId,
       seatItem.id,
@@ -205,11 +222,13 @@ async function changeSeats(
     );
     // Not retried: the webhook for this quantity change writes the same seat
     // count, and repeating this request is safe once Stripe has it.
+    await keepLock();
     await storePurchasedSeats(subscription.id, seats);
   }
 
   // After the charge, so a declined card leaves the pending reduction alone.
-  if (await releaseSeatReduction(stripeSubscription)) {
+  if (await releaseSeatReduction(stripeSubscription, keepLock)) {
+    await keepLock();
     await prisma.subscription.update({
       where: { id: subscription.id },
       data: { stripeScheduleId: null },
@@ -258,8 +277,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       );
     }
 
-    const changed = await withSeatChangeLock(id, (lock) =>
-      changeSeats({ organizationId: id, userId, seats }, lock),
+    const changed = await withSeatChangeLock(id, (keepLock) =>
+      changeSeats(
+        { organizationId: id, userId, seats },
+        subscription,
+        keepLock,
+      ),
     );
     return ok(c, organizationSubscriptionSeatsSchema.parse(changed));
   });

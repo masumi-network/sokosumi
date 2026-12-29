@@ -280,14 +280,21 @@ export async function previewRenewalAtSeats(params: {
  * reduction would return the unused amount to the customer balance while the
  * credits those seats granted stay spendable, so seats could be added for their
  * credits and removed for the money back.
+ *
+ * `beforeWrite` runs ahead of each Stripe change and throws when the caller may
+ * no longer make one.
  */
 export async function scheduleSeatReduction(
   stripeSubscription: Pick<Stripe.Subscription, "id" | "schedule">,
   seats: number,
+  beforeWrite: () => Promise<void>,
 ): Promise<{ reduction: ScheduledSeatReduction; scheduleId: string }> {
   const existingScheduleId = stripeSubscription.schedule
     ? resolveStripeId(stripeSubscription.schedule)
     : null;
+  if (!existingScheduleId) {
+    await beforeWrite();
+  }
   const schedule = existingScheduleId
     ? await stripeClient.retrieveSubscriptionSchedule(existingScheduleId)
     : await stripeClient.createSubscriptionScheduleFromSubscription(
@@ -302,6 +309,7 @@ export async function scheduleSeatReduction(
   }
 
   try {
+    await beforeWrite();
     const updated = await stripeClient.updateSubscriptionSchedule(schedule.id, {
       end_behavior: "release",
       metadata: SEAT_REDUCTION_SCHEDULE_METADATA,
@@ -320,21 +328,34 @@ export async function scheduleSeatReduction(
     // An unmarked schedule would read as somebody else's and block later
     // reductions, so a schedule created above does not outlive this failure.
     if (!existingScheduleId) {
+      // Once marked, a later change may have taken it over.
+      if (
+        isSeatReductionSchedule(
+          await stripeClient.retrieveSubscriptionSchedule(schedule.id),
+        )
+      ) {
+        await beforeWrite();
+      }
       await stripeClient.releaseSubscriptionSchedule(schedule.id);
     }
     throw error;
   }
 }
 
-/** Cancels a pending seat reduction. Other schedules are left alone. */
+/**
+ * Cancels a pending seat reduction. Other schedules are left alone.
+ * `beforeWrite` is the same as for `scheduleSeatReduction`.
+ */
 export async function releaseSeatReduction(
   stripeSubscription: Pick<Stripe.Subscription, "schedule">,
+  beforeWrite: () => Promise<void>,
 ): Promise<boolean> {
   const schedule = await retrieveSeatReductionSchedule(stripeSubscription);
   if (!schedule) {
     return false;
   }
 
+  await beforeWrite();
   await stripeClient.releaseSubscriptionSchedule(schedule.id);
   return true;
 }

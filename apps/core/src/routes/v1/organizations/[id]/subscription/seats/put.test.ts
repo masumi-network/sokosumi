@@ -584,6 +584,66 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
   });
 
   it.each([
+    { write: "a corrected count", billed: 3, requested: 8, renewals: 0 },
+    { write: "an added count", billed: 6, requested: 8, renewals: 1 },
+    { write: "a new schedule", billed: 6, requested: 2, renewals: 2 },
+    {
+      write: "a cancelled schedule",
+      billed: 6,
+      requested: 6,
+      renewals: 1,
+      schedule: "sub_sched_1",
+    },
+  ])(
+    "does not store $write once another change took the lock over",
+    async ({ billed, requested, renewals, schedule }) => {
+      setMembership("owner");
+      setSubscriptionSeats(6, schedule);
+      setStripeSubscription({
+        items: seatItems(billed),
+        schedule: schedule ?? null,
+      });
+      retrieveSubscriptionScheduleMock.mockResolvedValue(pendingSchedule());
+      renewLockMock.mockResolvedValue(false);
+      for (let i = 0; i < renewals; i++) {
+        renewLockMock.mockResolvedValueOnce(true);
+      }
+
+      const response = await updateSeats("org_123", requested);
+
+      expect(response.status).toBe(409);
+      expect(renewLockMock).toHaveBeenCalledTimes(renewals + 1);
+      expect(subscriptionUpdateMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { id: "sub-row-2" },
+    { stripeSubscriptionId: "sub_stripe_2" },
+    { seats: 3 },
+  ])(
+    "refuses when the subscription changed to %o before the lock",
+    async (changed) => {
+      setMembership("owner");
+      const before = {
+        id: "sub-row-1",
+        plan: "starter",
+        seats: 2,
+        stripeSubscriptionId: "sub_stripe_1",
+      };
+      resolveActiveSubscriptionByReferenceIdMock
+        .mockResolvedValueOnce(before)
+        .mockResolvedValue({ ...before, ...changed });
+
+      const response = await updateSeats("org_123", 6);
+
+      expect(response.status).toBe(409);
+      expect(retrieveSubscriptionWithItemsMock).not.toHaveBeenCalled();
+      expect(subscriptionUpdateMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
     { stored: 2, billed: 10, requested: 5 },
     { stored: 10, billed: 3, requested: 8 },
   ])(
