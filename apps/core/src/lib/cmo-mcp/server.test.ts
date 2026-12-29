@@ -2,6 +2,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { CMO_MCP_UI } from "@sokosumi/mcp-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CmoMcpCaller } from "./auth";
+import { resetCmoMcpRateLimitForTests } from "./rate-limit";
 
 const h = vi.hoisted(() => ({
   getCmoCatalog: vi.fn(),
@@ -23,6 +24,8 @@ const h = vi.hoisted(() => ({
   marketingStrategyFindFirst: vi.fn(),
   listUserCmoAgentTokens: vi.fn(),
   revokeUserCmoAgentTokens: vi.fn(),
+  sendEmail: vi.fn(),
+  userFindUnique: vi.fn(),
   listCmoMcpChatHistory: vi.fn(),
   postCusoMemberMessage: vi.fn(),
   assertCmoMcpPaidForWork: vi.fn(),
@@ -32,8 +35,11 @@ const h = vi.hoisted(() => ({
   waitForCmoMcpTarget: vi.fn(),
 }));
 
+vi.mock("@/clients/email.client", () => ({ sendEmail: h.sendEmail }));
+
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    user: { findUnique: h.userFindUnique },
     project: { findFirst: h.projectFindFirst },
     marketingStrategy: { findFirst: h.marketingStrategyFindFirst },
   },
@@ -416,6 +422,7 @@ async function rpcCall<T>(
 describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetCmoMcpRateLimitForTests();
     h.getCmoCatalog.mockResolvedValue({
       plans: [
         {
@@ -963,6 +970,11 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       approvalUrl: "https://app.cmo.xyz/approve/signed-token",
       expiresAt: "2026-12-04T13:00:00.000Z",
     });
+    h.userFindUnique.mockResolvedValue({
+      email: "owner@acme.example",
+      name: "Owner",
+    });
+    h.sendEmail.mockResolvedValue({ id: "email-1" });
     h.setCmoAdBudget.mockResolvedValue({ turnId: "turn-ads-1", queued: false });
     h.setCmoChannelProductionMode.mockResolvedValue(undefined);
     h.setCmoPresenter.mockResolvedValue(undefined);
@@ -1053,9 +1065,32 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
         JSON.parse(linkOnly.data.result?.content[0]?.text ?? "{}"),
       ).toMatchObject({
         status: "approval_required",
-        approvalUrl: "https://app.cmo.xyz/approve/signed-token",
+        expiresAt: "2026-12-04T13:00:00.000Z",
       });
+      // The link approves on its own, so only the owner's inbox gets it.
+      expect(JSON.stringify(linkOnly.data)).not.toContain("signed-token");
+      expect(h.sendEmail).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          to: "owner@acme.example",
+          html: expect.stringContaining(
+            "https://app.cmo.xyz/approve/signed-token",
+          ),
+        }),
+      );
     }
+    expect(h.sendEmail).toHaveBeenCalledTimes(2);
+
+    // A link that could not be sent is an error, never a link in the answer.
+    h.sendEmail.mockRejectedValueOnce(new Error("resend is down"));
+    const unsent = await rpcCall<ToolCallRpcResponse>(ACTIVE_AGENT_CALLER, {
+      method: "tools/call",
+      params: {
+        name: "cuso_strategy_approve",
+        arguments: { projectId: PROJECT_ID, strategyId: STRATEGY_ID },
+      },
+    });
+    expect(unsent.data.result?.isError).toBe(true);
+    expect(JSON.stringify(unsent.data)).not.toContain("signed-token");
     expect(h.approveMarketingStrategy).toHaveBeenCalledTimes(1);
 
     // 4. Phase 2 tools: cuso_ads_budget, cuso_channel_mode, cuso_presenter.
@@ -1282,6 +1317,7 @@ describe("CMO.xyz views (MCP Apps, ADR 0083 and 0088)", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetCmoMcpRateLimitForTests();
     h.requireCmoMcpOverview.mockResolvedValue({ projectId: PROJECT_ID });
     h.formatCmoMcpStatus.mockReturnValue(overview);
   });

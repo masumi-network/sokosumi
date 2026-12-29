@@ -244,6 +244,21 @@ export interface CmoSiteBuilderEmailProps {
   recipientName?: null | string;
 }
 
+/** An agent asked for something only a person may approve; the action opens the approval page. */
+export interface CmoApprovalRequestEmailProps {
+  actionUrl: string;
+  businessName: string;
+  expiresInMinutes: number;
+  item:
+    | "apply_ad_tuning"
+    | "approve_draft"
+    | "approve_strategy"
+    | "resume_ad_campaign"
+    | "send_newsletter_issue";
+  locale: string;
+  recipientName?: null | string;
+}
+
 /** The morning list for an owner who posts by hand; the action opens Today. */
 export interface CmoPostTodayEmailProps {
   actionUrl: string;

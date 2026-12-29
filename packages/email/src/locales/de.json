@@ -416,6 +416,21 @@
       "siteChanges": "Änderungen",
       "postToday": "Heute posten"
     },
+    "approvalRequest": {
+      "subject": "{businessName}: Deine Freigabe fehlt noch ({item})",
+      "preview": "Es passiert nichts, bis du es freigibst.",
+      "title": "Deine Freigabe wird gebraucht",
+      "body": "Dein Agent bittet um deine Freigabe für {businessName}: {item}. Öffne die Seite, um genau zu sehen, was du freigibst. Vorher passiert nichts. Der Link funktioniert einmal, {minutes} Minuten lang.",
+      "button": "Prüfen und freigeben",
+      "footer": "Du bekommst diese E-Mail, weil ein mit deinem CMO.xyz-Konto verbundener Agent um deine Freigabe gebeten hat. Wenn du das nicht erwartet hast, gib nichts frei.",
+      "item": {
+        "approve_strategy": "Marketingstrategie",
+        "approve_draft": "Post",
+        "resume_ad_campaign": "Werbekampagne",
+        "apply_ad_tuning": "Anzeigenänderung",
+        "send_newsletter_issue": "Newsletter"
+      }
+    },
     "postToday": {
       "subject": "{businessName}: {count} Posts für heute",
       "subjectOne": "{businessName}: 1 Post für heute",

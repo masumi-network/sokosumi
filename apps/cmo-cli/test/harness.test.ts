@@ -358,6 +358,7 @@ describe("CmoHarness & CLI runner", () => {
   });
 
   it("supports /connect, /approve, and /subscribe slash commands and CLI subcommands with browser URL opening and --no-open", async () => {
+    let approvalByEmail = false;
     const openedUrls: string[] = [];
     const toolCalls: Array<{ name: string; args: Record<string, unknown> }> =
       [];
@@ -398,6 +399,13 @@ describe("CmoHarness & CLI runner", () => {
         });
       }
       if (name === "cuso_strategy_approve") {
+        if (approvalByEmail) {
+          return mcpOk(body.id, {
+            status: "approval_required",
+            strategyId: args.strategyId,
+            expiresAt: "2026-12-29T12:15:00.000Z",
+          });
+        }
         return mcpOk(body.id, {
           status: "approved",
           strategyId: args.strategyId,
@@ -443,6 +451,13 @@ describe("CmoHarness & CLI runner", () => {
       strategyId: "019a0000-0000-7000-8000-000000000099",
       confirmDirect: true,
     });
+
+    // An agent token cannot approve: the owner gets the link by email.
+    approvalByEmail = true;
+    const emailedRes = await harness.executeInput("/approve", {
+      openUrl: (url) => openedUrls.push(url),
+    });
+    expect(emailedRes.text).toContain("Check your email");
 
     // 3. /subscribe growth yearly -> calls cuso_get_checkout_link and opens Polar URL
     const subRes = await harness.executeInput("/subscribe growth yearly", {
