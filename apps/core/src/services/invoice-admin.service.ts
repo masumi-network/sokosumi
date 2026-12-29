@@ -687,10 +687,7 @@ export const invoiceAdminService = {
    * `invoice.paid` webhook later arrives (or is retried). Returns null when
    * the invoice does not exist, so the caller can surface a 404.
    */
-  async markInvoicePaid(
-    invoiceId: string,
-    paidByUserId: string,
-  ): Promise<InvoiceSummary | null> {
+  async markInvoicePaid(invoiceId: string): Promise<InvoiceSummary | null> {
     let existing: Stripe.Invoice;
     try {
       existing = await stripeClient.getInvoice(invoiceId);
@@ -714,7 +711,7 @@ export const invoiceAdminService = {
     const paidInvoice =
       existing.status === "paid"
         ? existing
-        : await stripeClient.payInvoiceOutOfBand(invoiceId, paidByUserId);
+        : await stripeClient.payInvoiceOutOfBand(invoiceId);
 
     await grantCreditsForPaidInvoice(paidInvoice, target);
 

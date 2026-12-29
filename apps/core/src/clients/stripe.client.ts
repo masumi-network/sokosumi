@@ -863,14 +863,7 @@ export const stripeClient = {
    * Stripe). Returns the updated invoice with line items expanded so callers
    * can run the invoice-paid automation directly.
    */
-  async payInvoiceOutOfBand(
-    invoiceId: string,
-    paidByUserId: string,
-  ): Promise<Stripe.Invoice> {
-    // Stripe merges metadata keys, so the grant's own keys stay.
-    await stripe.invoices.update(invoiceId, {
-      metadata: { paid_by_user_id: paidByUserId },
-    });
+  async payInvoiceOutOfBand(invoiceId: string): Promise<Stripe.Invoice> {
     return await stripe.invoices.pay(invoiceId, {
       paid_out_of_band: true,
       expand: ["lines.data.price.product"],

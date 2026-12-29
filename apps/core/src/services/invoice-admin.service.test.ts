@@ -674,10 +674,7 @@ describe("invoiceAdminService.markInvoicePaid", () => {
   it("returns null when the invoice cannot be retrieved", async () => {
     getInvoiceMock.mockRejectedValue(new Error("No such invoice"));
 
-    const summary = await invoiceAdminService.markInvoicePaid(
-      "missing",
-      "admin_1",
-    );
+    const summary = await invoiceAdminService.markInvoicePaid("missing");
 
     expect(summary).toBeNull();
     expect(payInvoiceOutOfBandMock).not.toHaveBeenCalled();
@@ -699,10 +696,7 @@ describe("invoiceAdminService.markInvoicePaid", () => {
     });
     creditBucketFindFirstMock.mockResolvedValue({ id: "cb_1" });
 
-    const summary = await invoiceAdminService.markInvoicePaid(
-      "in_1",
-      "admin_1",
-    );
+    const summary = await invoiceAdminService.markInvoicePaid("in_1");
 
     expect(getOrganizationByStripeCustomerIdMock).not.toHaveBeenCalled();
     expect(payInvoiceOutOfBandMock).not.toHaveBeenCalled();
@@ -737,10 +731,7 @@ describe("invoiceAdminService.markInvoicePaid", () => {
     });
     creditBucketFindFirstMock.mockResolvedValue({ id: "cb_1" });
 
-    const summary = await invoiceAdminService.markInvoicePaid(
-      "in_1",
-      "admin_1",
-    );
+    const summary = await invoiceAdminService.markInvoicePaid("in_1");
 
     expect(creditBucketFindFirstMock).toHaveBeenCalledWith({
       where: { organizationId: "org_1", referenceId: "org:ref" },
@@ -776,12 +767,9 @@ describe("invoiceAdminService.markInvoicePaid", () => {
     });
     creditBucketFindFirstMock.mockResolvedValue({ id: "cb_1" });
 
-    const summary = await invoiceAdminService.markInvoicePaid(
-      "in_1",
-      "admin_1",
-    );
+    const summary = await invoiceAdminService.markInvoicePaid("in_1");
 
-    expect(payInvoiceOutOfBandMock).toHaveBeenCalledWith("in_1", "admin_1");
+    expect(payInvoiceOutOfBandMock).toHaveBeenCalledWith("in_1");
     expect(handleInvoicePaidEventMock).toHaveBeenCalledTimes(1);
     expect(summary?.status).toBe("paid");
   });
@@ -796,9 +784,9 @@ describe("invoiceAdminService.markInvoicePaid", () => {
       amount_due: 1000,
     });
 
-    await expect(
-      invoiceAdminService.markInvoicePaid("in_1", "admin_1"),
-    ).rejects.toThrow("Invoice is not an admin invoice");
+    await expect(invoiceAdminService.markInvoicePaid("in_1")).rejects.toThrow(
+      "Invoice is not an admin invoice",
+    );
 
     expect(payInvoiceOutOfBandMock).not.toHaveBeenCalled();
   });

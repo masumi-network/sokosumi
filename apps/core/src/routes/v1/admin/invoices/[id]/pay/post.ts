@@ -5,7 +5,6 @@ import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireAdminAuthContext } from "@/middleware/auth";
 import { invoiceSummarySchema } from "@/schemas/invoice.schema";
 import { invoiceAdminService } from "@/services/invoice-admin.service";
 
@@ -63,7 +62,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { id } = c.req.valid("param");
 
     const summary = await invoiceAdminService
-      .markInvoicePaid(id, requireAdminAuthContext(c.var.authContext).userId)
+      .markInvoicePaid(id)
       .catch(mapInvoiceError);
 
     if (!summary) {
