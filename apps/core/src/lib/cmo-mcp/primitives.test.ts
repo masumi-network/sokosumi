@@ -1318,7 +1318,7 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
     expect(h.setCmoAdCampaignStatus).not.toHaveBeenCalled();
   });
 
-  it("dismisses a tuning proposal directly and sends an apply through a person", async () => {
+  it("dismisses a tuning proposal directly and refuses to request an apply", async () => {
     h.cmoAdReviews.mockResolvedValue([adReview()]);
 
     const dismissed = await callTool(ACTIVE_OWNER_CALLER, "cuso_ads_manage", {
@@ -1347,15 +1347,12 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
       reviewId: REVIEW_ID,
       index: 0,
     });
-    expect(tuningReq.isError).toBe(false);
-    expectEmailedOnly(tuningReq.payload);
-    expect(h.createCmoHumanApprovalLink).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "apply_ad_tuning",
-        campaignName: "Core Search",
-        text: "free pdf",
-      }),
+    expect(tuningReq.isError).toBe(true);
+    expect(tuningReq.payload.error).toBe("conflict");
+    expect(tuningReq.payload.message).toBe(
+      "Keyword changes are unavailable for managed Google Ads.",
     );
+    expect(h.createCmoHumanApprovalLink).not.toHaveBeenCalled();
     expect(h.decideCmoAdChange).not.toHaveBeenCalled();
   });
 
