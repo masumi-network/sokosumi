@@ -130,7 +130,7 @@ function renderSwitcher({
   workspaces: UserWorkspace[];
   activeOrganizationId: string | null;
   user?: SessionUser;
-  placement?: "sidebar" | "rail" | "drawer";
+  placement?: "sidebar" | "rail";
   network?: "mainnet" | "preprod";
 }) {
   return render(
@@ -582,22 +582,12 @@ describe("WorkspaceSwitcherMenu", () => {
         next: "preprod" as const,
       },
       {
-        placement: "drawer" as const,
-        current: "mainnet" as const,
-        next: "preprod" as const,
-      },
-      {
         placement: "sidebar" as const,
         current: "preprod" as const,
         next: "mainnet" as const,
       },
       {
         placement: "rail" as const,
-        current: "preprod" as const,
-        next: "mainnet" as const,
-      },
-      {
-        placement: "drawer" as const,
         current: "preprod" as const,
         next: "mainnet" as const,
       },
@@ -650,7 +640,7 @@ describe("WorkspaceSwitcherMenu", () => {
       },
     );
 
-    it.each(["sidebar", "rail", "drawer"] as const)(
+    it.each(["sidebar", "rail"] as const)(
       "renders no Network switch in %s placement when the active Workspace lacks canUsePreprod",
       async (placement) => {
         const user = userEvent.setup();

@@ -9,7 +9,7 @@ import {
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 // A new user's first look at the Calendar: reach it through the app's own
-// navigation (the You page on a phone, the Calendar rail item elsewhere), see
+// navigation (the Menu page on a phone, the Calendar rail item elsewhere), see
 // it open on today with the Show menu and empty state, then create an event
 // in the Sokosumi calendar and find it in the agenda. Runs in Los Angeles,
 // where the UTC day is tomorrow every evening.
@@ -21,10 +21,10 @@ test.use({ timezoneId: "America/Los_Angeles" });
 async function openCalendar(page: Page, size: string) {
   const tabs = page.getByRole("navigation", { name: "Main navigation" });
   if (size === "phone") {
-    await tabs.getByRole("link", { name: "You", exact: true }).click();
+    await tabs.getByRole("link", { name: "Menu", exact: true }).click();
     await page.waitForURL(/\/you(\?.*)?$/);
     await page
-      .getByRole("navigation", { name: "You" })
+      .getByRole("navigation", { name: "Menu" })
       .getByRole("link", { name: "Calendar", exact: true })
       .click();
   } else {

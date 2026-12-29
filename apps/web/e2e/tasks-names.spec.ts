@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-
+import { emptyBoardNewTask } from "./first-task.ts";
 import {
   collectPageErrors,
   expectNoSidewaysScroll,
@@ -28,10 +28,7 @@ test("the status picker finds Done, and initials read EN on three surfaces", asy
   await rejectNonEssentialCookies(page);
 
   // Create a Task for yourself.
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: "New task" })
-    .click();
+  await emptyBoardNewTask(page).click();
   const dialog = page.getByRole("dialog", { name: "New task" });
   await dialog.getByRole("textbox", { name: "Task name" }).fill(TASK);
   await dialog.getByRole("combobox", { name: /^Assignee:/ }).click();

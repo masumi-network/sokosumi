@@ -3,7 +3,7 @@ import type { ChatRoom } from "@sokosumi/core-client";
 /**
  * Session snapshot of membership-visible rooms from the chat sidebar list.
  * The open-room page only passes the selected room into RoomsClient (LCP);
- * Channel links still need the full set. Survives mobile Sheet unmount
+ * Channel links still need the full set. Survives the list unmounting
  * for the same workspace; ignored when organizationId does not match.
  *
  * Instant `/chat` loading and the Chats tab unread dot also read the latest
@@ -17,7 +17,7 @@ export interface MembershipVisibleRoomsSnapshot {
   organizationId: string | null;
   rooms: readonly ChatRoom[];
   currentUserId: string;
-  /** RSC collection that seeded the publisher; identifies stale Sheet remounts. */
+  /** RSC collection that seeded the publisher; identifies stale remounts. */
   sourceRooms?: readonly ChatRoom[];
 }
 

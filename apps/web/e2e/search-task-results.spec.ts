@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-
+import { emptyBoardNewTask } from "./first-task.ts";
 import {
   collectPageErrors,
   coreUrl,
@@ -75,10 +75,7 @@ async function createOwnTask(page: Page) {
   await expect(
     page.getByRole("heading", { name: "No tasks yet" }),
   ).toBeVisible();
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: "New task" })
-    .click();
+  await emptyBoardNewTask(page).click();
   const newTask = page.getByRole("dialog", { name: "New task" });
   await newTask
     .getByRole("textbox", { name: "Task name" })
@@ -174,7 +171,6 @@ test("finds a Task by words only in its result", async ({
 
   // List view, beside an open sidebar where there is one: the row's
   // excerpt still shows the words.
-  // Phone opens a modal drawer from Show sidebar that hides View options, so only tablet opens it beside the board.
   const showSidebar = page.getByRole("button", { name: "Show sidebar" });
   if (
     test.info().project.name === "tablet" &&
@@ -194,7 +190,6 @@ test("finds a Task by words only in its result", async ({
     page.getByRole("heading", { level: 1, name: "Get your Soko Bot" }),
   ).toBeVisible();
   if (test.info().project.name === "phone") {
-    // Legacy clicked Show sidebar on every size, which now opens a modal drawer on phone hiding Search.
     const mobileSearch = page
       .getByTestId("header-mobile-search-trigger")
       .filter({ visible: true });

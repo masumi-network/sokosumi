@@ -4,7 +4,7 @@ import { AnnouncedFeature, type ChatRoom } from "@sokosumi/core-client";
 import { CheckCheck, Loader2, Sunrise } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { markAllChatUnreadReadAction } from "@/app/chat/actions";
 import { CHAT_CATCH_UP_PATH } from "@/app/chat/utils/chat-route-base";
@@ -23,7 +23,6 @@ import {
 } from "@/components/chat/room-attention";
 import { ROOM_COUNT_CAP } from "@/components/chat/room-count-label";
 import { useNavPathname } from "@/components/navigation-progress.client";
-import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -216,8 +215,6 @@ interface ChatUnreadNavRowsProps {
   rooms: readonly ChatRoom[];
   /** What Mark all as read clears: `rooms`, and Pinned rooms of elsewhere. */
   markAllRooms: readonly ChatRoom[];
-  /** When false, render plain links (page-mounted list outside a Sheet). */
-  dismissSheetOnNavigate?: boolean;
   /** The All unreads filter: the list below shows only rooms with unread. */
   unreadOnly: boolean;
   /**
@@ -239,7 +236,6 @@ interface ChatUnreadNavRowsProps {
 export function ChatUnreadNavRows({
   rooms,
   markAllRooms,
-  dismissSheetOnNavigate = true,
   unreadOnly,
   onUnreadOnlyChange,
 }: ChatUnreadNavRowsProps) {
@@ -248,8 +244,6 @@ export function ChatUnreadNavRows({
   const showsChip = onUnreadOnlyChange !== undefined;
 
   const { threadCount, mentionCount } = resolveUnreadThreadsAttention(rooms);
-  const wrapLink = (link: ReactNode) =>
-    dismissSheetOnNavigate ? <SheetClose asChild>{link}</SheetClose> : link;
 
   const catchUpActive = pathname.startsWith(CHAT_CATCH_UP_PATH);
   const tSignals = useTranslations("App.Channels.Signals");
@@ -272,87 +266,83 @@ export function ChatUnreadNavRows({
     <SidebarMenu className="gap-0" aria-label={t("label")}>
       <SidebarMenuItem className="relative">
         <SidebarMenuButton asChild isActive={catchUpActive}>
-          {wrapLink(
-            <Link
-              href={CHAT_CATCH_UP_PATH}
-              aria-current={catchUpActive ? "page" : undefined}
-              className={SIDEBAR_ROW_LINK_CLASS}
-              data-testid="chat-catch-up-row"
+          <Link
+            href={CHAT_CATCH_UP_PATH}
+            aria-current={catchUpActive ? "page" : undefined}
+            className={SIDEBAR_ROW_LINK_CLASS}
+            data-testid="chat-catch-up-row"
+          >
+            <SidebarRowSlot>
+              <Sunrise aria-hidden />
+            </SidebarRowSlot>
+            {/* `truncate` of its own: the menu button truncates only its
+                last span, and the spacer below is that span here. */}
+            <span
+              className={cn(
+                SIDEBAR_ROW_LABEL_CLASS,
+                "truncate",
+                (needsYouTotal > 0 || mentionCount > 0) &&
+                  "text-foreground font-semibold",
+              )}
             >
-              <SidebarRowSlot>
-                <Sunrise aria-hidden />
-              </SidebarRowSlot>
-              {/* `truncate` of its own: the menu button truncates only its
-                  last span, and the spacer below is that span here. */}
-              <span
-                className={cn(
-                  SIDEBAR_ROW_LABEL_CLASS,
-                  "truncate",
-                  (needsYouTotal > 0 || mentionCount > 0) &&
-                    "text-foreground font-semibold",
-                )}
-              >
-                {tSignals("catchUp")}
+              {tSignals("catchUp")}
+            </span>
+            {needsYouTotal > 0 ? (
+              <span className="sr-only">
+                {tSignals("needsYouCount", { count: needsYouTotal })}
               </span>
-              {needsYouTotal > 0 ? (
-                <span className="sr-only">
-                  {tSignals("needsYouCount", { count: needsYouTotal })}
-                </span>
-              ) : null}
-              {threadCount > 0 ? (
-                <span className="sr-only">
-                  {mentionCount > 0
-                    ? `${t("mentions", { count: mentionCount })}, `
-                    : null}
-                  {threadCount > ROOM_COUNT_CAP
-                    ? t("unreadThreadsCapped", { max: ROOM_COUNT_CAP })
-                    : t("unreadThreads", { count: threadCount })}
-                </span>
-              ) : null}
-              {showCount ? (
-                <span
-                  aria-hidden
-                  data-slot="catch-up-count"
-                  className="flex size-7 shrink-0 items-center justify-center"
-                >
-                  {needsYouTotal > 0 ? (
-                    <NeedsYouPill count={needsYouTotal} />
-                  ) : (
-                    <RowCountMark
-                      mentionCount={mentionCount}
-                      count={threadCount}
-                    />
-                  )}
-                </span>
-              ) : null}
-              {/* Holds the label clear of the buttons drawn over the end: the
-                  same boxes, unseen, so the hole is as wide as the chip's
-                  word is in the reader's language. `-me-1` lines the hole up
-                  with the buttons, which sit at `right-1` inside the link's
-                  `px-2`. From md, `-ms-1` leaves 4px of the row's 8px gap
-                  before them; a phone keeps all 8px, as far as the buttons'
-                  touch targets reach. */}
-              {showMarkAll || showsChip ? (
-                <span
-                  aria-hidden
-                  data-slot="catch-up-end-spacer"
-                  className="invisible -me-1 flex shrink-0 items-center md:-ms-1"
-                >
-                  {showMarkAll ? (
-                    <span
-                      data-slot="catch-up-end-spacer-action"
-                      className="size-7"
-                    />
-                  ) : null}
-                  {showsChip ? (
-                    <span className={UNREADS_CHIP_CLASS}>
-                      {t("allUnreads")}
-                    </span>
-                  ) : null}
-                </span>
-              ) : null}
-            </Link>,
-          )}
+            ) : null}
+            {threadCount > 0 ? (
+              <span className="sr-only">
+                {mentionCount > 0
+                  ? `${t("mentions", { count: mentionCount })}, `
+                  : null}
+                {threadCount > ROOM_COUNT_CAP
+                  ? t("unreadThreadsCapped", { max: ROOM_COUNT_CAP })
+                  : t("unreadThreads", { count: threadCount })}
+              </span>
+            ) : null}
+            {showCount ? (
+              <span
+                aria-hidden
+                data-slot="catch-up-count"
+                className="flex size-7 shrink-0 items-center justify-center"
+              >
+                {needsYouTotal > 0 ? (
+                  <NeedsYouPill count={needsYouTotal} />
+                ) : (
+                  <RowCountMark
+                    mentionCount={mentionCount}
+                    count={threadCount}
+                  />
+                )}
+              </span>
+            ) : null}
+            {/* Holds the label clear of the buttons drawn over the end: the
+                same boxes, unseen, so the hole is as wide as the chip's
+                word is in the reader's language. `-me-1` lines the hole up
+                with the buttons, which sit at `right-1` inside the link's
+                `px-2`. From md, `-ms-1` leaves 4px of the row's 8px gap
+                before them; a phone keeps all 8px, as far as the buttons'
+                touch targets reach. */}
+            {showMarkAll || showsChip ? (
+              <span
+                aria-hidden
+                data-slot="catch-up-end-spacer"
+                className="invisible -me-1 flex shrink-0 items-center md:-ms-1"
+              >
+                {showMarkAll ? (
+                  <span
+                    data-slot="catch-up-end-spacer-action"
+                    className="size-7"
+                  />
+                ) : null}
+                {showsChip ? (
+                  <span className={UNREADS_CHIP_CLASS}>{t("allUnreads")}</span>
+                ) : null}
+              </span>
+            ) : null}
+          </Link>
         </SidebarMenuButton>
         {onUnreadOnlyChange ? (
           <div

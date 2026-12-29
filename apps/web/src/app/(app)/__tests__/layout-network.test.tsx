@@ -46,7 +46,6 @@ vi.mock("@/app/components/history-search-dialog-provider", () => ({
 
 vi.mock("@/app/components/sidebar/components/global-rail.client", () => ({
   GlobalRail: () => null,
-  SidebarSheetClose: () => null,
 }));
 
 vi.mock("@/i18n/client-message-boundary", () => ({

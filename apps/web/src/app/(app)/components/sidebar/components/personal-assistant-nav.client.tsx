@@ -15,7 +15,6 @@ import { useNavPathname } from "@/components/navigation-progress.client";
 import { BotFace } from "@/components/soko-bot/bot-face";
 import { SOKO_BOT_DOT_CLASS } from "@/components/soko-bot/soko-bot-status";
 import { SokoBotStatusLine } from "@/components/soko-bot/soko-bot-status-line";
-import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -124,33 +123,31 @@ function StaticSokoBotsRow() {
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild isActive={isActive}>
-        <SheetClose asChild>
-          <Link
-            href={AGENTS_ROUTE}
-            aria-current={isActive ? "page" : undefined}
+        <Link
+          href={AGENTS_ROUTE}
+          aria-current={isActive ? "page" : undefined}
+          className={cn(
+            isActive
+              ? "text-sidebar-accent-foreground"
+              : SIDEBAR_ROW_LINK_CLASS,
+          )}
+        >
+          <SidebarRowSlot>
+            <Bot aria-hidden />
+          </SidebarRowSlot>
+          <span
             className={cn(
-              isActive
-                ? "text-sidebar-accent-foreground"
-                : SIDEBAR_ROW_LINK_CLASS,
+              SIDEBAR_ROW_LABEL_CLASS,
+              SIDEBAR_FEATURE_LABEL_CLASS,
+              "font-medium",
             )}
           >
-            <SidebarRowSlot>
-              <Bot aria-hidden />
-            </SidebarRowSlot>
-            <span
-              className={cn(
-                SIDEBAR_ROW_LABEL_CLASS,
-                SIDEBAR_FEATURE_LABEL_CLASS,
-                "font-medium",
-              )}
-            >
-              <SidebarFeatureLabel
-                label={t("sokoBot")}
-                feature={AnnouncedFeature.SOKO_BOTS}
-              />
-            </span>
-          </Link>
-        </SheetClose>
+            <SidebarFeatureLabel
+              label={t("sokoBot")}
+              feature={AnnouncedFeature.SOKO_BOTS}
+            />
+          </span>
+        </Link>
       </SidebarMenuButton>
     </SidebarMenuItem>
   );
@@ -208,37 +205,33 @@ function SokoBotRow({ bot }: { bot: SidebarSokoBotLive }) {
       {/* The hover and selection fill stay on this one element and cover
           both lines. */}
       <SidebarMenuButton asChild isActive={isActive} lines={2}>
-        <SheetClose asChild>
-          <Link
-            href={SOKO_BOT_ROUTE}
-            aria-current={isActive ? "page" : undefined}
-            className={cn(
-              isActive
-                ? "text-sidebar-accent-foreground"
-                : SIDEBAR_ROW_LINK_CLASS,
-            )}
+        <Link
+          href={SOKO_BOT_ROUTE}
+          aria-current={isActive ? "page" : undefined}
+          className={cn(
+            isActive
+              ? "text-sidebar-accent-foreground"
+              : SIDEBAR_ROW_LINK_CLASS,
+          )}
+        >
+          <SidebarRowSlot>
+            <LiveBotFace bot={bot} />
+          </SidebarRowSlot>
+          <span
+            className={cn(SIDEBAR_ROW_LABEL_CLASS, "flex flex-col gap-0.5")}
           >
-            <SidebarRowSlot>
-              <LiveBotFace bot={bot} />
-            </SidebarRowSlot>
-            <span
-              className={cn(SIDEBAR_ROW_LABEL_CLASS, "flex flex-col gap-0.5")}
-            >
-              <span
-                className={cn(SIDEBAR_FEATURE_LABEL_CLASS, "leading-tight")}
-              >
-                <SidebarFeatureLabel
-                  label={bot.name ?? t("fallbackName")}
-                  feature={AnnouncedFeature.SOKO_BOTS}
-                />
-              </span>
-              <span className="sr-only">, </span>
-              <SokoBotStatusLine bot={bot} />
+            <span className={cn(SIDEBAR_FEATURE_LABEL_CLASS, "leading-tight")}>
+              <SidebarFeatureLabel
+                label={bot.name ?? t("fallbackName")}
+                feature={AnnouncedFeature.SOKO_BOTS}
+              />
             </span>
-            {/* Holds the label clear of the team link drawn over the end. */}
-            <span aria-hidden className="w-7 shrink-0" />
-          </Link>
-        </SheetClose>
+            <span className="sr-only">, </span>
+            <SokoBotStatusLine bot={bot} />
+          </span>
+          {/* Holds the label clear of the team link drawn over the end. */}
+          <span aria-hidden className="w-7 shrink-0" />
+        </Link>
       </SidebarMenuButton>
       <div
         className={cn(
@@ -246,17 +239,15 @@ function SokoBotRow({ bot }: { bot: SidebarSokoBotLive }) {
           !isTeamActive && SIDEBAR_ROW_HOVER_REVEAL_CLASS,
         )}
       >
-        <SheetClose asChild>
-          <Link
-            href={AGENTS_ROUTE}
-            aria-label={t("team")}
-            aria-current={isTeamActive ? "page" : undefined}
-            title={t("team")}
-            className={SIDEBAR_ICON_ACTION_CLASS}
-          >
-            <Users className="size-4 md:size-3.5" aria-hidden />
-          </Link>
-        </SheetClose>
+        <Link
+          href={AGENTS_ROUTE}
+          aria-label={t("team")}
+          aria-current={isTeamActive ? "page" : undefined}
+          title={t("team")}
+          className={SIDEBAR_ICON_ACTION_CLASS}
+        >
+          <Users className="size-4 md:size-3.5" aria-hidden />
+        </Link>
       </div>
     </SidebarMenuItem>
   );

@@ -1,442 +1,334 @@
+import { readdirSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { SOKO_BOT_FROM_HOME_ROUTE } from "@/lib/soko-bot/constants";
+import { NAV_DESTINATIONS } from "@/app/components/sidebar/components/sidebar-sections";
+import { isPathActive } from "@/lib/utils/is-path-active";
 import {
+  mobileTabPath,
   resolveMobileAppBackTarget,
   shouldShowMobileBottomNav,
-  shouldShowMobileBrandLeading,
-  withYouEntry,
 } from "./mobile-app-chrome";
 
-const FROM_YOU = new URLSearchParams("from=you");
+const HOME = "/chat";
+const TASKS = "/tasks";
+const CHATS = "/chat/rooms";
+const PROJECTS = "/projects";
+const MENU = "/you";
 
-describe("withYouEntry", () => {
-  it("marks a You row link and keeps its project", () => {
-    expect(withYouEntry("/contacts")).toBe("/contacts?from=you");
-    expect(withYouEntry("/tiktok-studio?project=p1")).toBe(
-      "/tiktok-studio?project=p1&from=you",
+/**
+ * Every page of the app on a phone: does the bar show, which tab is lit, where
+ * does Back lead (null: a tab, no Back). A new page fails until it is added.
+ * Show the bar on a list or section, hide it on one record or an editor.
+ */
+const PAGES: Record<
+  string,
+  [bar: "bar" | "no bar", tab: string, back: string | null]
+> = {
+  "/account": ["bar", MENU, "/you"],
+  "/account/design-md/edit": ["no bar", MENU, "/account"],
+  "/account/notifications": ["bar", MENU, "/you"],
+  "/admin": ["bar", MENU, "/you"],
+  "/admin/ad-evals": ["bar", MENU, "/admin"],
+  "/admin/agents": ["bar", MENU, "/admin"],
+  "/admin/agents/[agentId]": ["no bar", MENU, "/admin/agents"],
+  "/admin/badge-campaigns": ["bar", MENU, "/admin"],
+  "/admin/cmo-review": ["bar", MENU, "/admin"],
+  "/admin/cmo-spend": ["bar", MENU, "/admin"],
+  "/admin/cmo-video-formats": ["bar", MENU, "/admin"],
+  "/admin/cmo-waitlist": ["bar", MENU, "/admin"],
+  "/admin/coworkers": ["bar", MENU, "/admin"],
+  "/admin/coworkers/[id]": ["no bar", MENU, "/admin/coworkers"],
+  "/admin/design-system": ["bar", MENU, "/admin"],
+  "/admin/enterprise-contracts": ["bar", MENU, "/admin"],
+  "/admin/enterprise-contracts/[id]": [
+    "no bar",
+    MENU,
+    "/admin/enterprise-contracts",
+  ],
+  "/admin/enterprise-contracts/[id]/edit": [
+    "no bar",
+    MENU,
+    "/admin/enterprise-contracts/[id]",
+  ],
+  "/admin/enterprise-contracts/new": [
+    "no bar",
+    MENU,
+    "/admin/enterprise-contracts",
+  ],
+  "/admin/evals": ["bar", MENU, "/admin"],
+  "/admin/evals/runs/[id]": ["no bar", MENU, "/admin/evals"],
+  "/admin/evals/runs/[id]/cases/[caseId]": [
+    "no bar",
+    MENU,
+    "/admin/evals/runs/[id]",
+  ],
+  "/admin/free-credits": ["bar", MENU, "/admin"],
+  "/admin/invoices": ["bar", MENU, "/admin"],
+  "/admin/invoices/[invoiceId]": ["no bar", MENU, "/admin/invoices"],
+  "/admin/invoices/new": ["no bar", MENU, "/admin/invoices"],
+  "/admin/mailboxes": ["bar", MENU, "/admin"],
+  "/admin/matched-channels": ["bar", MENU, "/admin"],
+  "/admin/matched-channels/[roomId]": [
+    "no bar",
+    MENU,
+    "/admin/matched-channels",
+  ],
+  "/admin/organizations": ["bar", MENU, "/admin"],
+  "/admin/organizations/[slug]": ["no bar", MENU, "/admin/organizations"],
+  "/admin/seo-alerts": ["bar", MENU, "/admin"],
+  "/admin/seo-impact": ["bar", MENU, "/admin"],
+  "/admin/soko-bots": ["bar", MENU, "/admin"],
+  "/admin/soko-bots/[id]": ["no bar", MENU, "/admin/soko-bots"],
+  "/admin/soko-bots/[id]/advanced": ["no bar", MENU, "/admin/soko-bots/[id]"],
+  "/admin/soko-bots/[id]/chat": ["no bar", MENU, "/admin/soko-bots/[id]"],
+  "/admin/soko-bots/evaluations": ["bar", MENU, "/admin/soko-bots"],
+  "/admin/soko-bots/lab": ["bar", MENU, "/admin/soko-bots"],
+  "/admin/soko-bots/versions": ["bar", MENU, "/admin/soko-bots"],
+  "/admin/soko-bots/versions/[slug]": [
+    "no bar",
+    MENU,
+    "/admin/soko-bots/versions",
+  ],
+  "/admin/soko-bots/versions/new": [
+    "no bar",
+    MENU,
+    "/admin/soko-bots/versions",
+  ],
+  "/admin/tasks": ["bar", MENU, "/admin"],
+  "/admin/tasks/[taskId]": ["no bar", MENU, "/admin/tasks"],
+  "/admin/users": ["bar", MENU, "/admin"],
+  "/admin/users/[id]": ["no bar", MENU, "/admin/users"],
+  "/admin/vendors": ["bar", MENU, "/admin"],
+  "/admin/vendors/[id]": ["no bar", MENU, "/admin/vendors"],
+  "/admin/vendors/new": ["no bar", MENU, "/admin/vendors"],
+  "/admin/writing-skills": ["bar", MENU, "/admin"],
+  "/admin/x402-payments": ["bar", MENU, "/admin"],
+  "/ads": ["bar", MENU, "/you"],
+  "/ads/campaigns/[campaignId]": ["no bar", MENU, "/ads"],
+  "/ads/campaigns/[campaignId]/edit": [
+    "no bar",
+    MENU,
+    "/ads/campaigns/[campaignId]",
+  ],
+  "/agents": ["bar", MENU, "/you"],
+  "/agents/[agentId]": ["no bar", MENU, "/agents"],
+  "/agents/[agentId]/jobs": ["no bar", MENU, "/agents/[agentId]"],
+  "/agents/[agentId]/jobs/[jobId]": ["no bar", MENU, "/agents/[agentId]"],
+  "/agents/coworkers/[coworkerId]": ["no bar", MENU, "/agents"],
+  "/agents/soko-bots/[botId]": ["no bar", MENU, "/agents"],
+  "/billing": ["bar", MENU, "/you"],
+  "/calendar": ["bar", MENU, "/you"],
+  "/calendar/connections": ["bar", MENU, "/you"],
+  "/chat": ["bar", HOME, null],
+  "/chat/catch-up": ["bar", CHATS, "/chat/rooms"],
+  "/chat/catch-up/decisions": ["bar", CHATS, "/chat/rooms"],
+  "/chat/catch-up/saved": ["bar", CHATS, "/chat/rooms"],
+  "/chat/catch-up/threads": ["bar", CHATS, "/chat/rooms"],
+  "/chat/invites/[id]": ["bar", CHATS, "/chat/rooms"],
+  "/chat/join/[token]": ["bar", CHATS, "/chat/rooms"],
+  "/chat/rooms": ["bar", CHATS, null],
+  "/chat/rooms/[roomId]": ["no bar", CHATS, "/chat/rooms"],
+  "/company": ["bar", MENU, "/you/company"],
+  "/company/data-rooms": ["bar", MENU, "/you/company"],
+  "/company/data-rooms/[id]": ["no bar", MENU, "/company/data-rooms"],
+  "/company/fundraising": ["bar", MENU, "/you/company"],
+  "/company/holidays": ["bar", MENU, "/you/company"],
+  "/company/profile": ["bar", MENU, "/you/company"],
+  "/company/team": ["bar", MENU, "/you/company"],
+  "/competitors": ["bar", MENU, "/you"],
+  "/connections": ["bar", MENU, "/you"],
+  "/contacts": ["bar", MENU, "/you"],
+  "/developer/api-keys": ["bar", MENU, "/you/developer"],
+  "/developer/cli": ["bar", MENU, "/you/developer"],
+  "/developer/coworkers": ["bar", MENU, "/you/developer"],
+  "/developer/coworkers/[id]": ["no bar", MENU, "/developer/coworkers"],
+  "/developer/docs": ["bar", MENU, "/you/developer"],
+  "/developer/oauth-clients": ["bar", MENU, "/you/developer"],
+  "/developer/tasks": ["bar", MENU, "/you/developer"],
+  "/developer/tasks/[taskId]": ["no bar", MENU, "/developer/tasks"],
+  "/developer/vendors": ["bar", MENU, "/you/developer"],
+  "/developer/vendors/[id]": ["no bar", MENU, "/developer/vendors"],
+  "/documents/[id]": ["no bar", MENU, "/drive"],
+  "/drive": ["bar", MENU, "/you"],
+  "/drive/files/[resourceId]": ["no bar", MENU, "/drive"],
+  "/fundraising": ["bar", MENU, "/contacts"],
+  "/history": ["bar", MENU, "/you"],
+  "/mailboxes": ["bar", MENU, "/you"],
+  "/mailboxes/[id]": ["bar", MENU, "/you"],
+  "/mailboxes/[id]/members": ["no bar", MENU, "/mailboxes/[id]"],
+  "/mailboxes/[id]/new": ["no bar", MENU, "/mailboxes/[id]"],
+  "/mailboxes/[id]/threads/[threadId]": ["no bar", MENU, "/mailboxes/[id]"],
+  "/newsletter": ["bar", MENU, "/you"],
+  "/newsletter/analytics": ["bar", MENU, "/you"],
+  "/newsletter/calendar": ["bar", MENU, "/you"],
+  "/newsletter/issues": ["bar", MENU, "/you"],
+  "/newsletter/issues/[issueId]": ["no bar", MENU, "/newsletter/issues"],
+  "/newsletter/settings": ["bar", MENU, "/you"],
+  "/newsletter/signup-form": ["bar", MENU, "/you"],
+  "/newsletter/subscribers": ["bar", MENU, "/you"],
+  "/notifications": ["bar", HOME, "/chat"],
+  "/omi": ["bar", MENU, "/you"],
+  "/organization": ["bar", MENU, "/you"],
+  "/organizations/[organizationSlug]": ["bar", MENU, "/you"],
+  "/organizations/[organizationSlug]/design-md/edit": [
+    "no bar",
+    MENU,
+    "/organizations/[organizationSlug]",
+  ],
+  "/personal-assistant": ["bar", MENU, "/you"],
+  "/projects": ["bar", PROJECTS, null],
+  "/projects/[projectId]": ["no bar", PROJECTS, "/projects"],
+  "/projects/[projectId]/bots": ["no bar", PROJECTS, "/projects/[projectId]"],
+  "/projects/[projectId]/design-md": [
+    "no bar",
+    PROJECTS,
+    "/projects/[projectId]",
+  ],
+  "/projects/[projectId]/design-md/edit": [
+    "no bar",
+    PROJECTS,
+    "/projects/[projectId]/design-md",
+  ],
+  "/projects/[projectId]/edit": ["no bar", PROJECTS, "/projects/[projectId]"],
+  "/projects/[projectId]/memory": ["no bar", PROJECTS, "/projects/[projectId]"],
+  "/schedules": ["bar", MENU, "/you"],
+  "/schedules/[scheduleId]": ["no bar", MENU, "/schedules"],
+  "/seo": ["bar", MENU, "/you"],
+  "/social": ["bar", MENU, "/you"],
+  "/soko-bots/[id]": ["no bar", MENU, "/agents"],
+  "/studio": ["bar", MENU, "/you"],
+  "/tables": ["bar", MENU, "/you"],
+  "/tables/[id]": ["no bar", MENU, "/tables"],
+  "/tasks": ["bar", TASKS, null],
+  "/tasks/[taskId]": ["no bar", TASKS, "/tasks"],
+  "/tasks/[taskId]/edit": ["no bar", TASKS, "/tasks/[taskId]"],
+  "/tasks/[taskId]/result": ["no bar", TASKS, "/tasks/[taskId]"],
+  "/tasks/archived": ["bar", TASKS, "/tasks"],
+  "/tasks/archived/[taskId]": ["no bar", TASKS, "/tasks/archived"],
+  "/tiktok-studio": ["bar", MENU, "/you"],
+  "/you": ["bar", MENU, null],
+  "/you/company": ["bar", MENU, "/you"],
+  "/you/developer": ["bar", MENU, "/you"],
+  "/you/help": ["bar", MENU, "/you"],
+  "/you/legal": ["bar", MENU, "/you"],
+};
+
+/** Addresses that only send the reader on to another page. */
+const REDIRECTS = [
+  "/chat/threads",
+  "/developer",
+  "/personal-assistant/integrations/return",
+  "/personal-assistant/integrations/verify",
+  "/projects/[projectId]/newsletter",
+  "/projects/[projectId]/newsletter/issues",
+  "/projects/[projectId]/newsletter/issues/[issueId]",
+  "/projects/[projectId]/newsletter/subscribers",
+];
+
+/** Every page folder of the app; parallel slots repeat pages listed anyway. */
+function pageRoutes(): string[] {
+  const app = path.resolve(import.meta.dirname, "..");
+  return readdirSync(app, { recursive: true, encoding: "utf8" })
+    .map((file) => file.split(path.sep))
+    .filter((parts) => parts.at(-1) === "page.tsx")
+    .filter((parts) => !parts.some((part) => /^@|^\(\.+\)/.test(part)))
+    .map(
+      (parts) =>
+        `/${parts
+          .slice(0, -1)
+          .filter((part) => !/^\(.*\)$/.test(part))
+          .join("/")}`,
+    );
+}
+
+/** `/tasks/[taskId]` as the address of one task. */
+const address = (route: string) => route.replace(/\[(\w+)\]/g, "$1-1");
+
+describe("every page on a phone", () => {
+  it("lists every page of the app", () => {
+    expect([...Object.keys(PAGES), ...REDIRECTS].toSorted()).toEqual(
+      [...new Set(pageRoutes())].toSorted(),
     );
   });
 
-  it("leaves rows that are not You row lists alone", () => {
-    expect(withYouEntry("/seo")).toBe("/seo");
-    expect(withYouEntry("/account/notifications")).toBe(
-      "/account/notifications",
+  it.each(Object.entries(PAGES))("%s: %j", (route, [bar, tab, back]) => {
+    const pathname = address(route);
+    expect(shouldShowMobileBottomNav(pathname)).toBe(bar === "bar");
+    expect(mobileTabPath(pathname)).toBe(tab);
+    expect(resolveMobileAppBackTarget(pathname)?.href ?? null).toBe(
+      back && address(back),
     );
-    expect(withYouEntry("/newsletter")).toBe("/newsletter");
+  });
+
+  // "/" sends a signed-in reader on to /chat, with no page folder here.
+  it("treats / as Home", () => {
+    expect(shouldShowMobileBottomNav("/")).toBe(true);
+    expect(mobileTabPath("/")).toBe(HOME);
+    expect(resolveMobileAppBackTarget("/")).toBeNull();
+  });
+
+  it("goes back only to pages that exist and are not redirects", () => {
+    const targets = Object.values(PAGES).flatMap(([, , back]) => back ?? []);
+    expect(targets.filter((back) => !(back in PAGES))).toEqual([]);
+  });
+
+  it.each(
+    NAV_DESTINATIONS.map(({ href }) => href).filter((href) => href !== TASKS),
+  )("treats the nav destination %s as a Menu page", (href) => {
+    const list = isPathActive(href, "/company") ? "/you/company" : "/you";
+    expect(PAGES[href]).toEqual(["bar", MENU, list]);
   });
 });
 
-describe("mobile-app-chrome", () => {
+describe("resolveMobileAppBackTarget", () => {
   it.each([
-    "/newsletter",
-    "/newsletter/issues",
-    "/newsletter/subscribers",
-    "/newsletter/signup-form",
-    "/newsletter/analytics",
-    "/newsletter/settings",
-  ])("uses Social-style list chrome on %s", (pathname) => {
-    expect(shouldShowMobileBottomNav(pathname)).toBe(true);
-    expect(shouldShowMobileBrandLeading(pathname)).toBe(false);
-    expect(resolveMobileAppBackTarget(pathname)).toEqual({
-      href: "/",
-      labelKey: "back",
-    });
+    ["/contacts", "backToYou"],
+    ["/chat/rooms/r1", "backToChats"],
+    ["/notifications", "goHome"],
+    ["/tasks/t1", "back"],
+  ])("names where Back from %s leads: %s", (pathname, labelKey) => {
+    expect(resolveMobileAppBackTarget(pathname)?.labelKey).toBe(labelKey);
   });
 
-  it("returns from a newsletter issue to its project-scoped list", () => {
-    const pathname = "/newsletter/issues/issue-1";
-    expect(shouldShowMobileBottomNav(pathname)).toBe(false);
-    expect(shouldShowMobileBrandLeading(pathname)).toBe(false);
+  it("goes back to Menu whatever the page was opened with", () => {
+    for (const search of ["from=home", "projectId=p1&tab=accounts"]) {
+      expect(
+        resolveMobileAppBackTarget("/social", new URLSearchParams(search)),
+      ).toEqual({ href: "/you", labelKey: "backToYou" });
+    }
+  });
+
+  it.each([
+    [
+      "/newsletter/issues/i1",
+      "projectId=project%2Fone&cursor=old",
+      "/newsletter/issues?projectId=project%2Fone",
+    ],
+    [
+      "/ads/campaigns/c1",
+      "projectId=p1&accountId=a1&range=7d",
+      "/ads?projectId=p1&tab=campaigns&account=a1&range=7d",
+    ],
+    // An unknown range is dropped.
+    [
+      "/ads/campaigns/c1",
+      "projectId=p1&accountId=a1&range=1y",
+      "/ads?projectId=p1&tab=campaigns&account=a1",
+    ],
+    [
+      "/ads/campaigns/c%2F1/edit",
+      "projectId=p1&accountId=a1&range=7d",
+      "/ads/campaigns/c%2F1?projectId=p1&accountId=a1&range=7d",
+    ],
+  ])("keeps the project on Back from %s?%s", (pathname, search, href) => {
     expect(
-      resolveMobileAppBackTarget(
-        pathname,
-        new URLSearchParams("projectId=project%2Fone&cursor=old"),
-      ),
-    ).toEqual({
-      href: "/newsletter/issues?projectId=project%2Fone",
-      labelKey: "back",
-    });
-    expect(resolveMobileAppBackTarget(pathname)).toEqual({
-      href: "/newsletter/issues",
-      labelKey: "back",
-    });
+      resolveMobileAppBackTarget(pathname, new URLSearchParams(search))?.href,
+    ).toBe(href);
   });
 
-  describe("resolveMobileAppBackTarget", () => {
-    it("returns null on tab list roots (no leading back)", () => {
-      expect(resolveMobileAppBackTarget("/tasks")).toBeNull();
-      expect(resolveMobileAppBackTarget("/projects")).toBeNull();
-      expect(resolveMobileAppBackTarget("/history")).toBeNull();
-    });
-
-    it("sends agents, drive, calendar, schedules, social and studio roots back to home", () => {
-      expect(resolveMobileAppBackTarget("/agents")).toEqual({
-        href: "/",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/drive")).toEqual({
-        href: "/",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/calendar")).toEqual({
-        href: "/",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/schedules")).toEqual({
-        href: "/",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/studio")).toEqual({
-        href: "/",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/social")).toEqual({
-        href: "/",
-        labelKey: "back",
-      });
-    });
-
-    const YOU_ROWS = [
-      "/history",
-      "/agents",
-      "/schedules",
-      "/calendar",
-      "/studio",
-      "/tiktok-studio",
-      "/social",
-      "/contacts",
-      "/drive",
-    ];
-
-    it.each(YOU_ROWS)("sends %s opened from You back to You", (pathname) => {
-      expect(resolveMobileAppBackTarget(pathname, FROM_YOU)).toEqual({
-        href: "/you",
-        labelKey: "backToYou",
-      });
-    });
-
-    it("keeps a project-scoped page opened from You going back to You", () => {
-      expect(
-        resolveMobileAppBackTarget(
-          "/tiktok-studio",
-          new URLSearchParams(
-            withYouEntry("/tiktok-studio?project=p1").split("?")[1],
-          ),
-        ),
-      ).toEqual({ href: "/you", labelKey: "backToYou" });
-    });
-
-    // A project's post preview links to its Social accounts: not from You.
-    it("keeps Social opened from a project going back to Home", () => {
-      expect(
-        resolveMobileAppBackTarget(
-          "/social",
-          new URLSearchParams("projectId=p1&tab=accounts"),
-        ),
-      ).toEqual({ href: "/", labelKey: "back" });
-    });
-
-    // Soko Bot setup uses `from=home`; only `from=you` on a You row counts.
-    it("ignores other from values and the marker on other pages", () => {
-      expect(
-        resolveMobileAppBackTarget("/agents", new URLSearchParams("from=home")),
-      ).toEqual({ href: "/", labelKey: "back" });
-      expect(resolveMobileAppBackTarget("/tasks", FROM_YOU)).toBeNull();
-    });
-
-    it("keeps nested pages of a You row going back to their list", () => {
-      expect(resolveMobileAppBackTarget("/agents/a1", FROM_YOU)).toEqual({
-        href: "/agents",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/schedules/s1", FROM_YOU)).toEqual({
-        href: "/schedules",
-        labelKey: "back",
-      });
-    });
-
-    it("sends nested studio paths back to the studio root", () => {
-      expect(resolveMobileAppBackTarget("/studio/x")).toEqual({
-        href: "/studio",
-        labelKey: "back",
-      });
-    });
-
-    it("sends a schedule back to the Schedules list", () => {
-      expect(resolveMobileAppBackTarget("/schedules/schedule-1")).toEqual({
-        href: "/schedules",
-        labelKey: "back",
-      });
-    });
-
-    it("sends non-tab hub roots back to Chats", () => {
-      expect(resolveMobileAppBackTarget("/personal-assistant")).toEqual({
-        href: "/chat/rooms",
-        labelKey: "backToChats",
-      });
-      expect(resolveMobileAppBackTarget("/admin")).toEqual({
-        href: "/chat/rooms",
-        labelKey: "backToChats",
-      });
-      expect(resolveMobileAppBackTarget("/notifications")).toEqual({
-        href: "/chat/rooms",
-        labelKey: "backToChats",
-      });
-    });
-
-    it("sends Soko Bot setup opened from Home back to Home", () => {
-      const fromHome = new URL(SOKO_BOT_FROM_HOME_ROUTE, "https://x.test");
-      expect(
-        resolveMobileAppBackTarget(fromHome.pathname, fromHome.searchParams),
-      ).toEqual({ href: "/", labelKey: "goHome" });
-    });
-
-    it("sends a shared Soko Bot's console back to Agents, where it is listed", () => {
-      expect(resolveMobileAppBackTarget("/soko-bots/b1")).toEqual({
-        href: "/agents",
-        labelKey: "back",
-      });
-    });
-
-    it("sends an agent's jobs back to that agent, not the catalog", () => {
-      expect(resolveMobileAppBackTarget("/agents/a1/jobs")).toEqual({
-        href: "/agents/a1",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/agents/a1/jobs/j1")).toEqual({
-        href: "/agents/a1",
-        labelKey: "back",
-      });
-    });
-
-    it("sends nested pages back to their list root", () => {
-      expect(resolveMobileAppBackTarget("/tasks/t1")).toEqual({
-        href: "/tasks",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/agents/a1")).toEqual({
-        href: "/agents",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/projects/p1/edit")).toEqual({
-        href: "/projects",
-        labelKey: "back",
-      });
-      expect(
-        resolveMobileAppBackTarget("/personal-assistant/settings"),
-      ).toEqual({
-        href: "/personal-assistant",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/admin/users")).toEqual({
-        href: "/admin",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/admin/coworkers/c1")).toEqual({
-        href: "/admin",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/notifications/n1")).toEqual({
-        href: "/notifications",
-        labelKey: "back",
-      });
-      expect(resolveMobileAppBackTarget("/you/developer")).toEqual({
-        href: "/you",
-        labelKey: "backToYou",
-      });
-      expect(resolveMobileAppBackTarget("/you/help")).toEqual({
-        href: "/you",
-        labelKey: "backToYou",
-      });
-      expect(resolveMobileAppBackTarget("/you/legal")).toEqual({
-        href: "/you",
-        labelKey: "backToYou",
-      });
-    });
-
-    it("returns null outside the main hub tree", () => {
-      expect(resolveMobileAppBackTarget("/chat")).toBeNull();
-      expect(resolveMobileAppBackTarget("/chat/rooms")).toBeNull();
-      expect(resolveMobileAppBackTarget("/chat/rooms/r1")).toBeNull();
-      expect(resolveMobileAppBackTarget("/accounts")).toBeNull();
-      expect(resolveMobileAppBackTarget(null)).toBeNull();
-    });
-
-    it.each([
-      "/developer",
-      "/developer/docs",
-      "/developer/oauth-clients",
-      "/developer/api-keys",
-      "/developer/vendors",
-      "/developer/coworkers",
-      "/developer/tasks",
-    ])("sends Developer section %s back to the Developer menu", (pathname) => {
-      expect(resolveMobileAppBackTarget(pathname)).toEqual({
-        href: "/you/developer",
-        labelKey: "back",
-      });
-    });
-
-    it.each([
-      ["/developer/coworkers/c1", "/developer/coworkers"],
-      ["/developer/tasks/t1", "/developer/tasks"],
-      ["/developer/vendors/v1", "/developer/vendors"],
-    ])("sends Developer detail %s back to its list", (pathname, href) => {
-      expect(resolveMobileAppBackTarget(pathname)).toEqual({
-        href,
-        labelKey: "back",
-      });
-    });
-
-    it.each([
-      "/account",
-      "/account/notifications",
-      "/billing",
-      "/connections",
-      // Phones open SEO, Ads and Competitors from the You page.
-      "/seo",
-      "/ads",
-      "/competitors",
-    ])("sends You page row %s back to You", (pathname) => {
-      expect(resolveMobileAppBackTarget(pathname)).toEqual({
-        href: "/you",
-        labelKey: "backToYou",
-      });
-    });
-
-    it("keeps Competitors going back to You once a project is picked", () => {
-      expect(
-        resolveMobileAppBackTarget(
-          "/competitors",
-          new URLSearchParams("projectId=p1"),
-        ),
-      ).toEqual({ href: "/you", labelKey: "backToYou" });
-    });
-
-    it.each(["/ads/campaigns/c1", "/ads/campaigns/c1/edit"])(
-      "sends Ads page %s back to its project, account and range",
-      (pathname) => {
-        expect(
-          resolveMobileAppBackTarget(
-            pathname,
-            new URLSearchParams("projectId=p1&accountId=a1&range=7d"),
-          ),
-        ).toEqual({
-          href: "/ads?projectId=p1&tab=campaigns&account=a1&range=7d",
-          labelKey: "back",
-        });
-      },
-    );
-
-    it("drops an unknown range from the Ads list it goes back to", () => {
-      expect(
-        resolveMobileAppBackTarget(
-          "/ads/campaigns/c1",
-          new URLSearchParams("projectId=p1&accountId=a1&range=1y"),
-        ),
-      ).toEqual({
-        href: "/ads?projectId=p1&tab=campaigns&account=a1",
-        labelKey: "back",
-      });
-    });
-
-    it("sends an Ads page with no project or account back to Ads", () => {
-      expect(resolveMobileAppBackTarget("/ads/campaigns/c1")).toEqual({
-        href: "/ads",
-        labelKey: "back",
-      });
-    });
-  });
-
-  describe("shouldShowMobileBottomNav", () => {
-    it("shows on Welcome home and chats list except rooms and drafts", () => {
-      expect(shouldShowMobileBottomNav("/")).toBe(true);
-      expect(shouldShowMobileBottomNav("/chat")).toBe(true);
-      // `welcome=1` used to open the questionnaire, which hid the nav. The
-      // param is retired, so a stale link must now behave like bare home.
-      expect(
-        shouldShowMobileBottomNav("/", new URLSearchParams("welcome=1")),
-      ).toBe(true);
-      expect(shouldShowMobileBottomNav("/chat/rooms/r1")).toBe(false);
-      expect(
-        shouldShowMobileBottomNav("/", new URLSearchParams("dm=new")),
-      ).toBe(true);
-      expect(
-        shouldShowMobileBottomNav("/", new URLSearchParams("create=channel")),
-      ).toBe(true);
-    });
-
-    it("shows on main hub list routes", () => {
-      expect(shouldShowMobileBottomNav("/tasks")).toBe(true);
-      expect(shouldShowMobileBottomNav("/agents")).toBe(true);
-      expect(shouldShowMobileBottomNav("/projects")).toBe(true);
-      expect(shouldShowMobileBottomNav("/you")).toBe(true);
-      expect(shouldShowMobileBottomNav("/history")).toBe(true);
-      expect(shouldShowMobileBottomNav("/calendar")).toBe(true);
-      expect(shouldShowMobileBottomNav("/studio")).toBe(true);
-      expect(shouldShowMobileBottomNav("/social")).toBe(true);
-      expect(shouldShowMobileBottomNav("/admin")).toBe(true);
-      expect(shouldShowMobileBottomNav("/notifications")).toBe(true);
-    });
-
-    it("hides on nested detail and unrelated routes", () => {
-      expect(shouldShowMobileBottomNav("/tasks/t1")).toBe(false);
-      expect(shouldShowMobileBottomNav("/agents/a1")).toBe(false);
-      expect(shouldShowMobileBottomNav("/admin/users")).toBe(false);
-      expect(shouldShowMobileBottomNav("/notifications/n1")).toBe(false);
-      expect(shouldShowMobileBottomNav("/you/developer")).toBe(false);
-      expect(shouldShowMobileBottomNav("/you/help")).toBe(false);
-      expect(shouldShowMobileBottomNav("/you/legal")).toBe(false);
-      expect(shouldShowMobileBottomNav("/studio/x")).toBe(false);
-      expect(shouldShowMobileBottomNav("/account")).toBe(false);
-      expect(shouldShowMobileBottomNav(null)).toBe(false);
-    });
-  });
-
-  describe("shouldShowMobileBrandLeading", () => {
-    it("shows brand on Welcome, chats, and every bottom-nav tab root", () => {
-      expect(shouldShowMobileBrandLeading("/")).toBe(true);
-      expect(shouldShowMobileBrandLeading("/chat")).toBe(true);
-      // Retired param: falls through to home, so the brand stays.
-      expect(
-        shouldShowMobileBrandLeading("/", new URLSearchParams("welcome=1")),
-      ).toBe(true);
-      expect(shouldShowMobileBrandLeading("/tasks")).toBe(true);
-      expect(shouldShowMobileBrandLeading("/projects")).toBe(true);
-      expect(shouldShowMobileBrandLeading("/you")).toBe(true);
-      expect(shouldShowMobileBrandLeading("/history")).toBe(true);
-    });
-
-    it("hides brand for rooms, hubs, nested detail, and agents", () => {
-      expect(shouldShowMobileBrandLeading("/chat/rooms/r1")).toBe(false);
-      expect(
-        shouldShowMobileBrandLeading(
-          "/",
-          new URLSearchParams("create=channel"),
-        ),
-      ).toBe(true);
-      expect(
-        shouldShowMobileBrandLeading("/", new URLSearchParams("dm=new")),
-      ).toBe(true);
-      expect(shouldShowMobileBrandLeading("/tasks/t1")).toBe(false);
-      expect(shouldShowMobileBrandLeading("/you/developer")).toBe(false);
-      expect(shouldShowMobileBrandLeading("/you/help")).toBe(false);
-      expect(shouldShowMobileBrandLeading("/you/legal")).toBe(false);
-      expect(shouldShowMobileBrandLeading("/agents")).toBe(false);
-      expect(shouldShowMobileBrandLeading("/studio")).toBe(false);
-      expect(shouldShowMobileBrandLeading("/social")).toBe(false);
-      expect(shouldShowMobileBrandLeading("/studio/x")).toBe(false);
-      expect(shouldShowMobileBrandLeading("/personal-assistant")).toBe(false);
-      expect(shouldShowMobileBrandLeading("/account")).toBe(false);
-    });
-
-    it.each(["/history", "/schedules", "/calendar", "/contacts", "/drive"])(
-      "swaps brand for back to You on %s opened from You",
-      (pathname) => {
-        expect(shouldShowMobileBrandLeading(pathname)).toBe(true);
-        expect(shouldShowMobileBrandLeading(pathname, FROM_YOU)).toBe(false);
-      },
-    );
+  it("has no Back without an address", () => {
+    expect(resolveMobileAppBackTarget(null)).toBeNull();
+    expect(shouldShowMobileBottomNav(null)).toBe(false);
   });
 });

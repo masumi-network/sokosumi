@@ -75,13 +75,12 @@ vi.mock("@/app/projects/components/project-avatar", () => ({
 import { HeaderProjectScope } from "./header-project-scope";
 import { closedScopeProjectResponse } from "./project-scope-fixtures";
 import { ProjectScopeRequired } from "./project-scope-required";
-import { SidebarProjectScope as SidebarTop } from "./sidebar-project-scope";
 import { SidebarScopeMobileChip } from "./sidebar-project-scope-mobile";
 import {
   openProjectScope,
   openScopeCreate,
-  openScopeSheet,
   resetScopeDialogs,
+  setScopeSheetOpen,
 } from "./sidebar-project-scope-state";
 import { useRememberWebsite } from "./use-remember-website";
 
@@ -100,7 +99,6 @@ function Harness({
         <button type="button">header-home</button>
       </header>
       <HeaderProjectScope />
-      <SidebarTop />
       {chip ? <SidebarScopeMobileChip /> : null}
       {prompt ? (
         <ProjectScopeRequired body="Ads need a project" onSelect={onSelect} />
@@ -144,10 +142,6 @@ function renderHarness({
       );
     },
   };
-}
-
-function title() {
-  return screen.getByTestId("project-scope-sidebar-title");
 }
 
 function headerTrigger() {
@@ -198,6 +192,7 @@ beforeEach(() => {
   );
   vi.stubGlobal("fetch", mocks.fetch);
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -226,7 +221,7 @@ describe("sidebar project scope store", () => {
   it("resets the store when the chip unmounts", async () => {
     const user = userEvent.setup();
     const view = renderHarness();
-    await user.click(title());
+    await user.click(chip());
     await user.click(await screen.findByTestId("project-scope-create"));
     await screen.findByRole("dialog", { name: "create-project" });
 
@@ -243,20 +238,15 @@ describe("sidebar project scope store", () => {
     const view = renderHarness();
     act(() => {
       openScopeCreate();
-      openScopeSheet();
+      setScopeSheetOpen(true);
     });
     expect(
       await screen.findByRole("dialog", { name: "switchLabel" }),
     ).toBeInTheDocument();
-    expect(title()).toHaveAttribute("aria-expanded", "true");
     // The open sheet hides the rest of the page from role queries.
     expect(modal().open).toBe(true);
 
     view.setChip(false);
-
-    // The title reads the store with no chip mounted.
-    expect(title()).toHaveAttribute("aria-expanded", "false");
-
     view.setChip(true);
 
     expect(
@@ -270,9 +260,8 @@ describe("sidebar project scope scope name", () => {
   it("names the workspace view All projects when no project is scoped", () => {
     renderHarness();
 
-    // One name for the view, from one key: the sidebar title, the header chip
-    // and the picker's own row all say "All projects".
-    expect(title()).toHaveAccessibleName("label: allProjects");
+    // One name for the view, from one key: the header chip and
+    // the picker's own row all say "All projects".
     expect(chip()).toHaveAccessibleName("label: allProjects");
     expect(chip()).toHaveTextContent("allProjects");
     expect(mocks.fetch).not.toHaveBeenCalled();
@@ -288,12 +277,10 @@ describe("sidebar project scope scope name", () => {
     mocks.search = "projectId=p-1";
     renderHarness();
 
-    expect(title()).toHaveAccessibleName("label: label");
     expect(chip()).toHaveAccessibleName("label: label");
 
     answer(Response.json({ project: { id: "p-1", name: "Acme", logo: null } }));
-    await waitFor(() => expect(title()).toHaveAccessibleName("label: Acme"));
-    expect(chip()).toHaveAccessibleName("label: Acme");
+    await waitFor(() => expect(chip()).toHaveAccessibleName("label: Acme"));
     expect(mocks.fetch).toHaveBeenCalledWith(
       "/api/project-scope/p-1",
       expect.anything(),
@@ -327,36 +314,78 @@ describe("sidebar project scope chip", () => {
     expect(chip()).toHaveFocus();
   });
 
-  it("gives the chip the row on a project's own page, × inside its pill", () => {
-    mocks.pathname = "/projects/p-1";
-    renderHarness();
-
-    const pill = chip().parentElement;
-    expect(pill?.className).toContain("flex-1");
-    expect(chip().className).toContain("flex-1");
-    expect(chip().className).not.toContain("max-w-[40vw]");
-    // The name gets about 120px at 375: tight insets, the pill eats the
-    // row's gaps, and × keeps its 40px.
-    expect(pill?.className).toContain("-mx-1");
-    expect(chip().className).toContain("has-[>svg]:ps-2");
-    expect(chip().className).toContain("h-10");
-    expect(screen.getByTestId("project-scope-chip-clear").className).toContain(
-      "size-10",
-    );
-    expect(pill).toContainElement(
-      screen.getByTestId("project-scope-chip-clear"),
-    );
-  });
-
   it("shows only the mark on phones in the workspace view", () => {
     renderHarness();
     expect(chip().querySelector(".truncate")).toHaveClass("max-sm:hidden");
   });
 
-  it("keeps the name on a project's own page", () => {
-    mocks.pathname = "/projects/p-1";
+  it.each([
+    ["/tasks", true],
+    ["/social", true],
+    ["/history", true],
+    ["/tasks/t-1", false],
+    ["/projects/p-1", false],
+    ["/you", false],
+    ["/contacts", false],
+    ["/chat/rooms/r-1", false],
+  ])(
+    "on %s, shows the chip only if the filter changes the page: %s",
+    (pathname, shown) => {
+      mocks.pathname = pathname;
+      renderHarness();
+      expect(chip().closest(".hidden") === null).toBe(shown);
+    },
+  );
+
+  describe("on Menu, whose links keep the picked project", () => {
+    /** Picks a project on Tasks, then opens Menu. */
+    function openMenuWithProject() {
+      mocks.search = "projectId=p-1";
+      const view = renderHarness();
+      mocks.pathname = "/you";
+      mocks.search = "";
+      view.setChip(true);
+      // happy-dom has no layout, so `hidden` says whether the chip has a box.
+      vi.spyOn(chip(), "getClientRects").mockImplementation(
+        () =>
+          ({
+            length: chip().closest(".hidden") ? 0 : 1,
+          }) as unknown as DOMRectList,
+      );
+    }
+
+    it("shows the chip, and the sheet's All projects clears it", async () => {
+      const user = userEvent.setup();
+      mocks.isMobile = true;
+      openMenuWithProject();
+      await waitFor(() => expect(chip()).toHaveAccessibleName("label: Acme"));
+      expect(chip().closest(".hidden")).toBeNull();
+
+      await user.click(chip());
+      await user.click(await screen.findByTestId("project-scope-all"));
+
+      await waitFor(() => expect(chip().closest(".hidden")).not.toBeNull());
+      expect(chip()).toHaveAccessibleName("label: allProjects");
+    });
+
+    it("moves focus to the header when the × hides the chip", async () => {
+      const user = userEvent.setup();
+      openMenuWithProject();
+
+      await user.click(screen.getByTestId("project-scope-chip-clear"));
+
+      expect(chip().closest(".hidden")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "header-home" })).toHaveFocus();
+    });
+  });
+
+  // The picker still offers All projects there.
+  it("drops the × on the narrowest phones, for Back's name", () => {
+    mocks.search = "projectId=p-1";
     renderHarness();
-    expect(chip().querySelector(".truncate")).not.toHaveClass("max-sm:hidden");
+    expect(screen.getByTestId("project-scope-chip-clear")).toHaveClass(
+      "max-[360px]:hidden",
+    );
   });
 
   // The visible name is part of the accessible name (WCAG 2.5.3).
@@ -387,14 +416,14 @@ describe("sidebar project scope chip", () => {
     ).toHaveTextContent("closed");
   });
 
-  it("hides the chip on a chat room but keeps its dialog reachable", async () => {
+  it("keeps the dialog reachable where the chip is hidden", async () => {
     const user = userEvent.setup();
     mocks.pathname = "/chat/rooms/r-1";
     renderHarness();
 
     expect(chip().closest(".hidden")).not.toBeNull();
 
-    await user.click(title());
+    act(() => setScopeSheetOpen(true));
     await user.click(await screen.findByTestId("project-scope-create"));
     expect(
       await screen.findByRole("dialog", { name: "create-project" }),
@@ -411,7 +440,7 @@ describe("sidebar project scope chip", () => {
       length: 0,
     } as DOMRectList);
 
-    await user.click(title());
+    act(() => setScopeSheetOpen(true));
     await screen.findByRole("dialog", { name: "switchLabel" });
     await user.keyboard("{Escape}");
 
@@ -431,7 +460,7 @@ describe("sidebar project scope chip", () => {
 describe("sidebar project scope Create project", () => {
   it("switches to the project that Create made", async () => {
     renderHarness();
-    await openCreateFrom(title());
+    await openCreateFrom(chip());
     // Analytics tell switcher creates apart from the task form's.
     expect(modal().creationSource).toBe("project_switcher");
 
@@ -463,14 +492,17 @@ describe("sidebar project scope Create project", () => {
   });
 
   it("sends focus to the header when the opener is hidden", async () => {
+    const user = userEvent.setup();
     mocks.isMobile = true;
     mocks.pathname = "/chat/rooms/r-1";
     renderHarness();
     vi.spyOn(chip(), "getClientRects").mockReturnValue({
       length: 0,
     } as DOMRectList);
-    // The title hands off to the hidden chip's sheet, so the chip is the opener.
-    await openCreateFrom(title());
+    // A page's sheet belongs to the hidden chip, so the chip is the opener.
+    act(() => setScopeSheetOpen(true));
+    await user.click(await screen.findByTestId("project-scope-create"));
+    await screen.findByRole("dialog", { name: "create-project" });
 
     const event = cancelCreate();
 

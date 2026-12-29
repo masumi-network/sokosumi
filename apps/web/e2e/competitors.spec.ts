@@ -11,7 +11,7 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
  * A new Organization's Competitors, reached from the sidebar or, on a phone,
- * from the You page: the page asks for a project and creates one in place, then
+ * from the Menu page: the page asks for a project and creates one in place, then
  * a competitor added by hand shows under Watching with the weekly check off and
  * its price. A remove offers Undo, which brings it back; removing it for good
  * brings back the start with keyboard focus on Add by hand. Nothing is paid.
@@ -22,11 +22,11 @@ test.use({
 });
 
 async function openCompetitors(page: Page, size: string) {
-  // Phones have no sidebar: the You page is their menu.
+  // Phones have no sidebar: the Menu page is their menu.
   if (size === "phone") {
     await page
       .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: "You" })
+      .getByRole("link", { name: "Menu" })
       .click();
   }
   // The tablet layout keeps the sidebar behind a toggle.
@@ -84,7 +84,9 @@ test("a user watches a competitor added by hand, at no cost", async ({
   await expect(start).toBeVisible();
   // Opened from You, the page goes back to You, project picked or not.
   if (size === "phone") {
-    await expect(page.getByRole("link", { name: "Back to You" })).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Back to Menu" }),
+    ).toBeVisible();
   }
   await page.getByRole("button", { name: "Add by hand" }).click();
   await page.getByRole("textbox", { name: "Name" }).fill("Acme Roasters");

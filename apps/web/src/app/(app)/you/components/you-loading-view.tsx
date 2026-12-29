@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 /**
  * Sync Instant Nav shell for `/you` (no cookies/`connection()`/i18n).
- * Mirrors the live You page: left-aligned identity header + section list.
+ * Mirrors the live Menu page: left-aligned identity header + section list.
  */
 export function YouPageSkeleton(): React.ReactElement {
   return (

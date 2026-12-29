@@ -2,7 +2,10 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCoreNetwork } from "@/contexts/core-network-context";
-import { useRememberedProjectScope } from "@/hooks/effects/use-remembered-project-scope";
+import {
+  PROJECT_SCOPE_STORAGE_PREFIX,
+  useRememberedProjectScope,
+} from "@/hooks/effects/use-remembered-project-scope";
 import { useSession } from "@/lib/auth/auth.client";
 
 import {
@@ -34,7 +37,7 @@ export function useProjectScope() {
   const storageKey =
     session && !isPending && !error
       ? JSON.stringify([
-          "sokosumi.project-scope.v2",
+          PROJECT_SCOPE_STORAGE_PREFIX,
           network,
           session.user.id,
           session.session.activeOrganizationId ?? null,
@@ -75,13 +78,16 @@ export function useProjectScope() {
  */
 export function returnFocusTo(opener: HTMLElement | null) {
   return (event: Event) => {
-    if (!opener) return;
-    // A chat room hides some openers, and a navigation can remove one.
-    const target = isVisible(opener) ? opener : firstVisibleHeaderControl();
-    if (!target) return;
-    event.preventDefault();
-    target.focus();
+    if (opener && focusOpener(opener)) event.preventDefault();
   };
+}
+
+/** Focuses the opener, or the header's first control where it is hidden. */
+export function focusOpener(opener: HTMLElement): boolean {
+  // A chat room hides some openers, and a navigation can remove one.
+  const target = isVisible(opener) ? opener : firstVisibleHeaderControl();
+  target?.focus();
+  return target !== null;
 }
 
 function isVisible(element: HTMLElement): boolean {

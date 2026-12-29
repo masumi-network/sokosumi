@@ -1,6 +1,6 @@
 # Files
 
-Files lets a signed-in user open `/drive` (nav label **Files**) and see Recents, Workspace, or Tables, including empty states. Desktop puts **Files** in the main sidebar; mobile keeps it on the You page.
+Files lets a signed-in user open `/drive` (nav label **Files**) and see Recents, Workspace, or Tables, including empty states. Desktop puts **Files** in the main sidebar; phones list it on Menu.
 
 ## Sub-features
 
@@ -13,7 +13,7 @@ Files lets a signed-in user open `/drive` (nav label **Files**) and see Recents,
 ## How to get to it (user POV)
 
 - Desktop: choose **Files** in the sidebar **Records** group (with **Contacts**), above **Marketing**. **Social posts** is always in Marketing. **Ads** is always there too.
-- Mobile: open **You**, then **Files**.
+- Mobile: open **Menu**, then **Files**.
 - Open `/drive` directly.
 
 ## Driving it with agent-browser
@@ -34,6 +34,6 @@ Preconditions:
 - Nav label is **Files**; the route is `/drive`.
 - The browse tab label is **Workspace**, not **My files**. `myDrive` (**My files**) is used as a workspace-root label (for example copy dialogs), not the tab.
 - Canonical browse URL is `?view=workspace`. `?view=browse` still opens Workspace as a legacy alias.
-- Desktop **Records** is **Contacts** then **Files**. **Marketing** (Content Studio, TikTok Studio, Social posts, SEO, Ads, Competitors) comes after Records. **Calendar** is a Work sidebar row after **Schedules**. Mobile does **not** show Files in the sidebar — use the You page. The **New** browse control is the create-folder action; do not look for a **Create folder** button label. There is no header **Tasks** button; **Sokosumi Projects** is a folder-nav virtual row that opens `?view=tasks`.
+- Desktop **Records** is **Contacts** then **Files**. **Marketing** (Content Studio, TikTok Studio, Social posts, SEO, Ads, Competitors) comes after Records. **Calendar** is a Work sidebar row after **Schedules**. Phones have no sidebar — use **Menu**. The **New** browse control is the create-folder action; do not look for a **Create folder** button label. There is no header **Tasks** button; **Sokosumi Projects** is a folder-nav virtual row that opens `?view=tasks`.
 - Recents calls `GET /v1/drive/recents`, which needs a real Blob token. Missing token is Core **503**; placeholder tokens show an inline alert **Failed to load recent files** with **Retry**. The Workspace catalog calls `GET /v1/drive/search` and, on failure, an inline alert **Search could not be completed.** with **Retry**. Those are environment gaps, not proof the route is missing. `GET /v1/drive/files` is a different list used outside this catalog.
 - Upload, rename, delete, Tables contents, project File Browser (`/drive?view=tasks&projectId=…`), and data rooms are out of scope for this landing entry. A Workspace folder's **Data room** action opens `/drive/data-rooms/[id]` (`apps/web/src/app/(app)/drive/data-rooms/[id]/page.tsx`).

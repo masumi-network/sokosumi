@@ -6,7 +6,6 @@ import { Fragment, Suspense, useId } from "react";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
-import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -15,7 +14,6 @@ import {
   SidebarMenuItem,
   SidebarRowSlot,
   SidebarSeparator,
-  useSidebar,
 } from "@/components/ui/sidebar";
 import {
   SIDEBAR_ROW_LABEL_CLASS,
@@ -24,16 +22,11 @@ import {
 import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
+import { DestinationLabel } from "./destination-label";
 import { useMarkFeatureSeen } from "./feature-badges";
-import {
-  MailboxUnreadCount,
-  useMailboxesWithUnread,
-} from "./mailbox-unread.client";
+import { useMailboxesWithUnread } from "./mailbox-unread.client";
 import { useSidebarPanel } from "./sidebar-context-panel";
-import {
-  SIDEBAR_FEATURE_LABEL_CLASS,
-  SidebarFeatureLabel,
-} from "./sidebar-feature-label";
+import { SIDEBAR_FEATURE_LABEL_CLASS } from "./sidebar-feature-label";
 import {
   destinationIsActive,
   destinationTarget,
@@ -133,7 +126,6 @@ function ScopedMenuItems({
   const pathname = usePathname();
   const navPathname = useNavPathname();
   const searchParams = useSearchParams();
-  const { isMobile } = useSidebar();
   const markFeatureSeen = useMarkFeatureSeen();
   const subGroupIdPrefix = useId();
 
@@ -143,10 +135,7 @@ function ScopedMenuItems({
   if (group === "chats") return null;
 
   function renderItem(destination: NavDestination) {
-    const { key, href, labelKey, Icon, feature, betaBadge, prefetchContent } =
-      destination;
-    const { detail } = destination;
-    const label = destination.label ?? t(labelKey);
+    const { key, href, Icon, feature, detail, prefetchContent } = destination;
     const isActive =
       destinationIsActive(destination, navPathname, searchParams) ||
       (href === "/drive" && documentOpenFromFiles(navPathname));
@@ -155,66 +144,31 @@ function ScopedMenuItems({
     return (
       <SidebarMenuItem key={key}>
         <SidebarMenuButton asChild isActive={isActive} lines={detail ? 2 : 1}>
-          <SheetClose asChild>
-            <RestingIntentLink
-              href={target}
-              // The list on screen needs no prefetch of its own content. A
-              // task detail page still marks Tasks active, so match exactly.
-              prefetchContent={prefetchContent === true && pathname !== href}
-              onClick={() => feature && markFeatureSeen(feature)}
-              aria-current={isActive ? "page" : undefined}
+          <RestingIntentLink
+            href={target}
+            // The list on screen needs no prefetch of its own content. A
+            // task detail page still marks Tasks active, so match exactly.
+            prefetchContent={prefetchContent === true && pathname !== href}
+            onClick={() => feature && markFeatureSeen(feature)}
+            aria-current={isActive ? "page" : undefined}
+            className={cn(
+              isActive
+                ? "text-sidebar-accent-foreground"
+                : SIDEBAR_ROW_LINK_CLASS,
+            )}
+          >
+            <SidebarRowSlot aria-hidden>
+              <Icon aria-hidden />
+            </SidebarRowSlot>
+            <span
               className={cn(
-                isActive
-                  ? "text-sidebar-accent-foreground"
-                  : SIDEBAR_ROW_LINK_CLASS,
+                SIDEBAR_ROW_LABEL_CLASS,
+                SIDEBAR_FEATURE_LABEL_CLASS,
               )}
             >
-              <SidebarRowSlot aria-hidden>
-                <Icon aria-hidden />
-              </SidebarRowSlot>
-              <span
-                className={cn(
-                  SIDEBAR_ROW_LABEL_CLASS,
-                  SIDEBAR_FEATURE_LABEL_CLASS,
-                )}
-              >
-                {feature ? (
-                  <SidebarFeatureLabel label={label} feature={feature} />
-                ) : betaBadge ? (
-                  <>
-                    <span className="min-w-0 truncate">{label}</span>
-                    <span
-                      aria-hidden
-                      className="bg-muted text-foreground shrink-0 rounded-sm px-1 py-0.5 text-2xs leading-none font-semibold tracking-wide uppercase"
-                    >
-                      {t("beta")}
-                    </span>
-                    <span className="sr-only">, {t("beta")}</span>
-                  </>
-                ) : detail ? (
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate leading-tight" title={label}>
-                      {label}
-                    </span>
-                    <span className="sr-only">, </span>
-                    <span
-                      className="text-muted-foreground truncate text-xs"
-                      title={detail}
-                    >
-                      {detail}
-                    </span>
-                  </span>
-                ) : (
-                  <span className="min-w-0 truncate" title={destination.label}>
-                    {label}
-                  </span>
-                )}
-                <MailboxUnreadCount
-                  count={destination.unreadThreadCount ?? 0}
-                />
-              </span>
-            </RestingIntentLink>
-          </SheetClose>
+              <DestinationLabel destination={destination} />
+            </span>
+          </RestingIntentLink>
         </SidebarMenuButton>
       </SidebarMenuItem>
     );
@@ -222,11 +176,12 @@ function ScopedMenuItems({
 
   const sections = groupDestinationsForDisplay(
     group === "mailboxes"
-      ? mailboxRows(mailboxesWithUnread, isMobile)
-      : visibleSidebarDestinations(
-          { newsletterEnabled, companyManage, omiBetaEnabled },
-          isMobile,
-        ).filter((destination) => destination.group === group),
+      ? mailboxRows(mailboxesWithUnread, false)
+      : visibleSidebarDestinations({
+          newsletterEnabled,
+          companyManage,
+          omiBetaEnabled,
+        }).filter((destination) => destination.group === group),
   );
 
   return (
@@ -265,7 +220,7 @@ function ScopedMenuItems({
               </Fragment>
             );
           })}
-          {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
+          {group === "calendar" ? <CalendarSidebarSlot /> : null}
         </SidebarGroupContent>
       </SidebarGroup>
     </nav>

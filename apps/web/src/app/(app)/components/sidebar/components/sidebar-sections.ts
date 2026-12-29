@@ -77,10 +77,10 @@ export interface NavDestination extends MenuItemConfig {
   dividerBefore?: true;
   /** Current only on its own path: a section's overview, whose siblings sit under it. */
   exact?: true;
-  /** Left off the phone sheet, which reaches the page another way. */
+  /** Left off the phone menu, which reaches the page another way. */
   desktopOnly?: true;
   /**
-   * Only on the phone sheet. On desktop the rail icon opens the page and the
+   * Only on the phone menu. On desktop the rail icon opens the page and the
    * column holds the page's own controls, so a row would repeat the rail.
    */
   mobileOnly?: true;
@@ -166,7 +166,7 @@ export const NAV_DESTINATIONS = [
   // One calendar with layers (docs/adr/0089-one-calendar-with-layers.md):
   // the views are a switch in its toolbar, its filters fill the desktop
   // column. On desktop the rail icon opens it and "Manage" under Calendars
-  // opens the connections, so both rows are the phone sheet's only.
+  // opens the connections, so both rows are the phone menu's only.
   {
     key: "calendar",
     href: "/calendar",
@@ -196,7 +196,6 @@ export const NAV_DESTINATIONS = [
     mobileOnly: true,
     requiresMailboxes: true,
   },
-  // Mobile also keeps Files on the You page account surface.
   {
     key: "drive",
     href: "/drive",

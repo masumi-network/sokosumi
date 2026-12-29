@@ -3,7 +3,11 @@
 import { FolderKanban, Layers } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { RefObject } from "react";
-import { useProjectScopeSwitch } from "@/app/components/project-scope/use-project-scope";
+import { flushSync } from "react-dom";
+import {
+  focusOpener,
+  useProjectScopeSwitch,
+} from "@/app/components/project-scope/use-project-scope";
 import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
 import { ProjectAvatar } from "@/app/projects/components/project-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -60,8 +64,9 @@ export function useCurrentScope() {
 export function useClearScope(trigger: RefObject<HTMLElement | null>) {
   const { select } = useProjectScopeSwitch();
   return () => {
-    select(null);
-    trigger.current?.focus();
+    // Rendered first: on the phone's Menu the trigger hides with the scope.
+    flushSync(() => select(null));
+    if (trigger.current) focusOpener(trigger.current);
   };
 }
 

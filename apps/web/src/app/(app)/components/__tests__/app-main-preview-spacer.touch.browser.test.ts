@@ -3,7 +3,7 @@
  * the injected toolbar (`globals.css`). In WebKit the inner wrapper stops at
  * the main's height, so a long page overflows it and its rows sit over that
  * spacer. WebKit hit-tests the spacer as `main`, so a tap there missed the row
- * (You → Contacts and Files on an iPhone). Real WebKit touch, as on iOS.
+ * (Menu → Contacts and Files on an iPhone). Real WebKit touch, as on iOS.
  */
 import { expect, it, onTestFinished } from "vitest";
 import { commands } from "vitest/browser";
@@ -20,7 +20,7 @@ import {
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "@/app/components/app-shell-safe-area";
 
-/** The You page's rows, in its order. */
+/** Rows of the Menu page. */
 const ROWS = [
   "Credit history",
   "Agents",
@@ -61,7 +61,7 @@ it("lets a tap reach every row of a page longer than the screen", async () => {
           <div class="flex min-h-full flex-1 flex-col">
             <div class="flex flex-1 flex-col">
               <div class="w-full pb-6">
-                <div class="h-72">You header and credits</div>
+                <div class="h-72">Menu header and credits</div>
                 <nav class="border-border divide-border divide-y overflow-hidden rounded-lg border">${rows}</nav>
               </div>
             </div>

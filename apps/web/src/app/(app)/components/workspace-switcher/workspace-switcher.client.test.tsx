@@ -1,11 +1,12 @@
 import { MemberRole, type UserWorkspace } from "@sokosumi/core-client";
 import type { SessionUser } from "@sokosumi/utils";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceSwitcherProvider } from "@/app/components/workspace-switcher/workspace-switcher.client";
 import WorkspaceSwitcherMenu from "@/app/components/workspace-switcher/workspace-switcher-menu.client";
 import { useContactLinkWorkspaces } from "@/app/contacts/components/contact-link-workspace";
+import { PROJECT_SCOPE_STORAGE_PREFIX } from "@/hooks/effects/use-remembered-project-scope";
 
 const mocks = vi.hoisted(() => ({
   useSession: vi.fn(),
@@ -85,9 +86,6 @@ function renderChrome(activeOrganizationId: string | null = "org-a") {
       <aside data-testid="sidebar">
         <WorkspaceSwitcherMenu placement="sidebar" />
       </aside>
-      <aside data-testid="drawer">
-        <WorkspaceSwitcherMenu placement="drawer" />
-      </aside>
       <header data-testid="top-bar">
         <WorkspaceSwitcherMenu placement="topBar" />
       </header>
@@ -95,7 +93,7 @@ function renderChrome(activeOrganizationId: string | null = "org-a") {
   );
 }
 
-function trigger(placement: "sidebar" | "drawer" | "top-bar") {
+function trigger(placement: "sidebar" | "top-bar") {
   return within(screen.getByTestId(placement)).getByRole("button");
 }
 
@@ -159,29 +157,68 @@ describe("WorkspaceSwitcherProvider", () => {
     ]);
   });
 
-  // Under the trigger's own edge: its start in the sidebar, its end at the
-  // top bar's right. The placement says which, not the viewport.
+  it.each(["sidebar", "top-bar"] as const)(
+    "opens the %s menu under the trigger's start",
+    async (placement) => {
+      const user = userEvent.setup();
+      renderChrome();
+
+      await user.click(trigger(placement));
+
+      expect(screen.getByRole("menu")).toHaveAttribute("data-align", "start");
+    },
+  );
+
   it.each([
-    ["sidebar", "start"],
-    ["top-bar", "end"],
-  ] as const)("aligns the %s menu to its %s", async (placement, align) => {
+    ["top-bar", null],
+    ["sidebar", "proj-1"],
+  ] as const)(
+    "leaves the project filter after a switch from the %s at %s",
+    async (placement, expected) => {
+      const key = JSON.stringify([PROJECT_SCOPE_STORAGE_PREFIX, "org-b"]);
+      sessionStorage.setItem(key, "proj-1");
+      const handleSelectWorkspace = vi.fn();
+      mocks.useWorkspaceSwitcher.mockReturnValue({
+        isPending: false,
+        handleSelectWorkspace,
+        whenSettled: async () => {},
+      });
+      const user = userEvent.setup();
+      renderChrome();
+
+      await user.click(trigger(placement));
+      await user.click(screen.getByRole("menuitem", { name: "Org B" }));
+
+      await waitFor(() =>
+        expect(handleSelectWorkspace).toHaveBeenCalledWith("org-b"),
+      );
+      await waitFor(() => expect(sessionStorage.getItem(key)).toBe(expected));
+    },
+  );
+
+  it("keeps every project filter when the active workspace is picked again", async () => {
+    const keys = ["org-a", "org-b"].map((id) =>
+      JSON.stringify([PROJECT_SCOPE_STORAGE_PREFIX, id]),
+    );
+    for (const key of keys) sessionStorage.setItem(key, "proj-1");
+    const settled = vi.fn((done: () => void) => done());
+    mocks.useWorkspaceSwitcher.mockReturnValue({
+      isPending: false,
+      handleSelectWorkspace: vi.fn(async () => {}),
+      whenSettled: () => ({ then: settled }),
+    });
     const user = userEvent.setup();
     renderChrome();
 
-    await user.click(trigger(placement));
+    await user.click(trigger("top-bar"));
+    await user.click(screen.getByRole("menuitem", { name: "Org A" }));
 
-    expect(screen.getByRole("menu")).toHaveAttribute("data-align", align);
-  });
-
-  it("opens only the drawer workspace menu", async () => {
-    const user = userEvent.setup();
-    renderChrome();
-    const drawer = trigger("drawer");
-    const sidebar = trigger("sidebar");
-    await user.click(drawer);
-    expect(drawer).toHaveAttribute("aria-expanded", "true");
-    expect(sidebar).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    // The last step of a selection: whatever it clears is cleared by now.
+    await waitFor(() => expect(settled).toHaveBeenCalled());
+    expect(keys.map((key) => sessionStorage.getItem(key))).toEqual([
+      "proj-1",
+      "proj-1",
+    ]);
   });
 
   it("shows the workspace name in both placements", () => {
@@ -199,7 +236,7 @@ describe("WorkspaceSwitcherProvider", () => {
   // As in Linear: the sidebar's switcher is a pill as wide as its content.
   // Both placements carry the switch arrows the project title uses, so the
   // two pickers read alike.
-  it("keeps the desktop trigger compact and the drawer trigger full width", () => {
+  it("keeps the desktop trigger compact", () => {
     renderChrome();
 
     expect(
@@ -208,7 +245,6 @@ describe("WorkspaceSwitcherProvider", () => {
     expect(trigger("sidebar").className.split(/\s+/)).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/(^|:)w-full$/)]),
     );
-    expect(trigger("drawer")).toHaveClass("w-full");
     expect(
       trigger("top-bar").querySelector("svg.lucide-chevrons-up-down"),
     ).not.toBeNull();

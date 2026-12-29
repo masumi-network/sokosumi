@@ -167,7 +167,7 @@ describe("AppMobileChrome", () => {
       expect(
         screen.getByRole("navigation", { name: "ariaLabel" }),
       ).toBeTruthy();
-      expect(screen.getByRole("link", { name: "home" })).toHaveAttribute(
+      expect(screen.getByRole("link", { name: "you" })).toHaveAttribute(
         "aria-current",
         "page",
       );
@@ -218,7 +218,7 @@ describe("AppMobileChrome", () => {
     expect(screen.queryByRole("navigation", { name: "ariaLabel" })).toBeNull();
   });
 
-  it("hides bottom nav on You submenu stacks", () => {
+  it("keeps bottom nav on You submenu stacks", () => {
     mockPathname = "/you/developer";
 
     render(
@@ -227,7 +227,7 @@ describe("AppMobileChrome", () => {
       </AppMobileChrome>,
     );
 
-    expect(screen.queryByRole("navigation", { name: "ariaLabel" })).toBeNull();
+    expect(screen.getByRole("navigation", { name: "ariaLabel" })).toBeTruthy();
   });
 
   it("keeps bottom nav on bare /chat home", () => {

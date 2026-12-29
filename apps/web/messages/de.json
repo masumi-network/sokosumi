@@ -4,8 +4,6 @@
       "close": "Schließen",
       "commandPaletteTitle": "Befehlspalette",
       "commandPaletteDescription": "Nach einem Befehl suchen…",
-      "sidebarTitle": "Seitenleiste",
-      "sidebarDescription": "Zeigt die mobile Seitenleiste an.",
       "pagination": "Seitennummerierung",
       "colorPlaceholder": "Farbe auswählen",
       "presetColors": "Voreingestellte Farben",
@@ -11437,18 +11435,17 @@
     },
     "Channels": {
       "MobileNav": {
-        "backToRooms": "Zurück zu den Räumen",
-        "allChats": "Alle Chats",
         "tasks": "Aufgaben",
         "agents": "Agents",
         "chats": "Chats",
         "projects": "Projekte",
         "chatsUnread": "Ungelesene Chats",
-        "you": "Du",
+        "you": "Menü",
         "ariaLabel": "Hauptnavigation",
         "backToChats": "Zurück zu Chats",
         "back": "Zurück",
-        "backToYou": "Zurück zu „Du“",
+        "backTo": "Zurück zu {name}",
+        "backToYou": "Zurück zum Menü",
         "goHome": "Zur Startseite",
         "home": "Startseite"
       },
@@ -13907,8 +13904,8 @@
     },
     "You": {
       "Metadata": {
-        "title": "Du",
-        "description": "Dein Konto, Workspace, Credits und Einstellungen"
+        "title": "Menü",
+        "description": "Alle Seiten, dein Workspace, Konto, Credits und Einstellungen"
       }
     },
     "Tables": {
@@ -17378,7 +17375,7 @@
       "unavailableBody": "Dieses Audit oder diese Auswahl ist in diesem Workspace nicht verfügbar. Prüfe, welcher Workspace geöffnet ist, oder öffne die Audit-Liste.",
       "auditNotHereTitle": "Dieses Audit ist in diesem Workspace nicht verfügbar",
       "projectNotHereTitle": "Dieses Projekt ist in diesem Workspace nicht verfügbar",
-      "notHereBody": "Es gehört möglicherweise zu einem anderen Workspace. Wechsle den Workspace in der Seitenleiste oder öffne die Audits dieses Workspace.",
+      "notHereBody": "Es gehört möglicherweise zu einem anderen Workspace. Wechsle den Workspace oder öffne die Audits dieses Workspace.",
       "workspaceSwitchPrompt": {
         "title": "Dieses Audit liegt in einem anderen Arbeitsbereich",
         "description": "„{auditName}“ liegt im Arbeitsbereich <accountName>{account}</accountName>. Wechsle den Arbeitsbereich, um es zu öffnen, oder füge in diesem Arbeitsbereich eine neue Seite hinzu.",

@@ -201,7 +201,7 @@ export function useOtherWorkspaceRooms({
     networkMode: "always",
   });
 
-  // shortcut: the hold lives in this surface, so a phone sheet reopened during a visit no longer lists a read row, share it across surfaces if that reads as a bug
+  // shortcut: the hold lives in this surface, so a list mounted again during a visit no longer lists a read row, share it across surfaces if that reads as a bug
   const [hold, setHold] = useState<OpenRoomHold | null>(null);
   const holdKey = `${organizationId ?? ""}:${currentUserId}:${activeRoomId}`;
   if (answered && hold?.key !== holdKey) {

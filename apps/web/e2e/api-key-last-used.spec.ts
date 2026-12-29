@@ -54,7 +54,7 @@ test("a key shows its last use, and Delete warns while it is in use", async ({
   if (size === "phone") {
     await page
       .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: "You" })
+      .getByRole("link", { name: "Menu" })
       .click();
     await page.getByRole("link", { name: "Developer" }).click();
     await page

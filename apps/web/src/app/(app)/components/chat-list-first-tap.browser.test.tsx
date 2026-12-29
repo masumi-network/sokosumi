@@ -5,7 +5,6 @@ import { NextIntlClientProvider } from "next-intl";
 import { expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { OrganizationChatList } from "@/components/chat/organization-chat-list.client";
-import { Sheet } from "@/components/ui/sheet";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { createFormats } from "@/i18n/time-format";
 import messages from "@/messages/en.json";
@@ -41,9 +40,6 @@ vi.mock("@/app/chat/components/room-cache-provider", () => ({
   useRoomSelection: () => null,
   useRoomIntentPrefetch: () => undefined,
 }));
-vi.mock("./sidebar/components/sidebar-context-panel", () => ({
-  SidebarMobileChatsDestination: () => null,
-}));
 
 it.each([
   ["phone", 375, 812],
@@ -51,7 +47,7 @@ it.each([
   ["desktop", 1440, 900],
 ] as const)(
   "keeps the first Create channel click on %s",
-  async (device, width, height) => {
+  async (_, width, height) => {
     await page.viewport(width, height);
     const pending = Promise.withResolvers<SidebarChatListDeferred>();
     render(
@@ -63,15 +59,12 @@ it.each([
       >
         <QueryClientProvider client={new QueryClient()}>
           <SidebarProvider>
-            <Sheet>
-              <SidebarChatList
-                rooms={[]}
-                deferred={pending.promise}
-                currentUserId="user-1"
-                organizationId="org-1"
-                variant={device === "phone" ? "page" : "sidebar"}
-              />
-            </Sheet>
+            <SidebarChatList
+              rooms={[]}
+              deferred={pending.promise}
+              currentUserId="user-1"
+              organizationId="org-1"
+            />
           </SidebarProvider>
         </QueryClientProvider>
       </NextIntlClientProvider>,

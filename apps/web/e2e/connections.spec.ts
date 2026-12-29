@@ -22,11 +22,11 @@ async function openConnections(page: Page, size: string) {
   if (size === "phone") {
     await page
       .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: "You" })
+      .getByRole("link", { name: "Menu" })
       .click();
     await expect(page).toHaveURL(/\/you$/);
     await page
-      .getByRole("navigation", { name: "You" })
+      .getByRole("navigation", { name: "Menu" })
       .getByRole("link", { name: "Connections", exact: true })
       .click();
   } else {

@@ -7,7 +7,11 @@ vi.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
 }));
 
-import { HeaderCenter, HeaderMobileActions } from "./header-center.client";
+import {
+  HeaderCenter,
+  HeaderMobileActions,
+  HeaderMobileNewTask,
+} from "./header-center.client";
 
 describe("HeaderCenter", () => {
   beforeEach(() => {
@@ -84,5 +88,23 @@ describe("HeaderCenter", () => {
     expect(
       screen.getByRole("button", { name: "Search", hidden: true }),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["/tasks", true],
+    ["/tasks/archived", false],
+    ["/chat", false],
+  ])("on %s, hides New task but keeps it mounted: %s", (pathname, hidden) => {
+    mockPathname = pathname;
+    render(
+      <HeaderMobileNewTask>
+        <button type="button">New task</button>
+      </HeaderMobileNewTask>,
+    );
+    const slot = screen.getByTestId("header-mobile-new-task");
+    expect(slot.classList.contains("hidden")).toBe(hidden);
+    expect(slot).toContainElement(
+      screen.getByRole("button", { name: "New task", hidden: true }),
+    );
   });
 });

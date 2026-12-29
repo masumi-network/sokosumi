@@ -1,16 +1,8 @@
-import { SidebarProjectScopeSkeleton } from "@/app/components/project-scope/sidebar-project-scope-shape";
-import { SidebarWorkspaceRow } from "@/app/components/workspace-switcher/sidebar-workspace-row";
-import { WorkspaceSwitcherSkeleton } from "@/app/components/workspace-switcher/workspace-switcher-skeleton";
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { SIDEBAR_PROJECT_SCOPED_CLASS } from "@/components/ui/sidebar-classes";
-import {
-  GlobalRail,
-  SidebarSheetClose,
-} from "./sidebar/components/global-rail.client";
 import MenuItems from "./sidebar/components/menu-items";
 import { SidebarChatListSkeleton } from "./sidebar/components/sidebar-chat-list-skeleton";
 import { SidebarContextPanel } from "./sidebar/components/sidebar-context-panel";
@@ -25,33 +17,20 @@ import { SidebarAccountChipFallback } from "./sidebar-deferred-account";
  * when the real sidebar streams in, and a hidden preference is already applied
  * by `SidebarBootScript`, so the first frame is already the finished state.
  *
- * Only the session-backed surfaces are placeholders: the Workspace switcher,
- * the project title, the room list and the account chip.
+ * Only the session-backed surfaces are placeholders: the room list and the
+ * account chip.
  */
 export function AppSidebarFallback() {
   return (
-    <Sidebar
-      mobileTriggerId="app-sidebar-toggle"
-      className="md:top-16 md:h-[calc(100dvh-4rem)] md:left-(--app-rail-width) md:group-data-[collapsible=offcanvas]:left-[calc(var(--app-rail-width)-var(--sidebar-width))]"
-    >
-      <SidebarWorkspaceRow mobile actions={<SidebarSheetClose />}>
-        <WorkspaceSwitcherSkeleton placement="drawer" />
-      </SidebarWorkspaceRow>
-      <GlobalRail mobile />
+    <Sidebar className="md:top-16 md:h-[calc(100dvh-4rem)] md:left-(--app-rail-width) md:group-data-[collapsible=offcanvas]:left-[calc(var(--app-rail-width)-var(--sidebar-width))]">
       <SidebarContent className="min-h-0 w-full flex-1">
         <div className="flex w-full flex-col gap-0">
           {/* Soko Bot's nav and the Ads row are beta-gated on membership
               this frame has not loaded yet, so both are left out rather than
               guessed: a row that appears once is cheaper than one that
               appears and then goes away. */}
-          {/* The project title's scope is session-backed, so it is a
-              placeholder in the title's shape, and the line the groups hang
-              from has something to start under. */}
           <SidebarContextPanel chats={<SidebarChatListSkeleton />}>
-            <SidebarProjectScopeSkeleton />
-            <div className={SIDEBAR_PROJECT_SCOPED_CLASS}>
-              <MenuItems />
-            </div>
+            <MenuItems />
           </SidebarContextPanel>
         </div>
       </SidebarContent>

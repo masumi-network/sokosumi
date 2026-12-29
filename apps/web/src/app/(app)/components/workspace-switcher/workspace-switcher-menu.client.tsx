@@ -26,14 +26,15 @@ import {
   type WorkspaceItem,
 } from "./workspace-switcher.client";
 import {
-  WORKSPACE_SWITCHER_AVATAR_CLASS,
   WORKSPACE_SWITCHER_NAME_CLASS,
   WORKSPACE_SWITCHER_RAIL_AVATAR_CLASS,
   WORKSPACE_SWITCHER_ROW_CLASS,
+  WORKSPACE_SWITCHER_TOP_BAR_ROW_CLASS,
   WorkspaceSwitcherArrows,
   type WorkspaceSwitcherPlacement,
   WorkspaceSwitcherSkeleton,
   WorkspaceSwitcherSkeletonParts,
+  workspaceSwitcherAvatarClass,
 } from "./workspace-switcher-skeleton";
 
 /**
@@ -49,23 +50,15 @@ const SIDEBAR_TRIGGER_CLASS = cn(
 
 const TRIGGER_CLASS: Record<WorkspaceSwitcherPlacement, string> = {
   sidebar: SIDEBAR_TRIGGER_CLASS,
-  drawer: cn(SIDEBAR_TRIGGER_CLASS, "w-full"),
   topBar: cn(
     WORKSPACE_SWITCHER_ROW_CLASS,
-    "text-foreground press w-full justify-start transition-opacity hover:opacity-80",
+    WORKSPACE_SWITCHER_TOP_BAR_ROW_CLASS,
+    "text-foreground press transition-opacity hover:opacity-80",
   ),
   rail: cn(
     SIDEBAR_CONTROL_INTERACTION_CLASS,
     "press inline-flex size-10 items-center justify-center rounded-full transition-[opacity,background-color]",
   ),
-};
-
-/** Under the trigger's own edge: its start in the sidebar, its end at the top bar's right. */
-const MENU_ALIGN: Record<WorkspaceSwitcherPlacement, "start" | "end"> = {
-  sidebar: "start",
-  drawer: "start",
-  topBar: "end",
-  rail: "start",
 };
 
 function getWorkspaceKey(workspace: WorkspaceItem): string {
@@ -214,6 +207,10 @@ export default function WorkspaceSwitcherMenu({
   const tOrganizationSwitcher = useTranslations(
     "Components.OrganizationSwitcher",
   );
+  const state = useWorkspaceSwitcherState();
+  if (!state) {
+    return <WorkspaceSwitcherSkeleton placement={placement} />;
+  }
   const {
     sessionUser,
     personalWorkspace,
@@ -230,7 +227,7 @@ export default function WorkspaceSwitcherMenu({
     canUsePreprod,
     network,
     selectNetwork,
-  } = useWorkspaceSwitcherState();
+  } = state;
   const showOrganizationHeader =
     activeWorkspace !== null && activeOrganizationId !== null;
   const isRail = placement === "rail";
@@ -283,16 +280,11 @@ export default function WorkspaceSwitcherMenu({
                 <WorkspaceAvatar
                   sessionUser={sessionUser}
                   organization={activeWorkspace.organization ?? null}
-                  className={WORKSPACE_SWITCHER_AVATAR_CLASS}
+                  className={workspaceSwitcherAvatarClass(placement)}
                   logoSize={12}
                   decorative
                 />
-                <span
-                  className={cn(
-                    WORKSPACE_SWITCHER_NAME_CLASS,
-                    placement !== "sidebar" && "flex-1",
-                  )}
-                >
+                <span className={cn(WORKSPACE_SWITCHER_NAME_CLASS)}>
                   {activeWorkspace.name}
                 </span>
               </>
@@ -302,7 +294,7 @@ export default function WorkspaceSwitcherMenu({
                 className="contents"
                 aria-hidden
               >
-                <WorkspaceSwitcherSkeletonParts />
+                <WorkspaceSwitcherSkeletonParts placement={placement} />
               </span>
             )}
             {isRail ? null : <WorkspaceSwitcherArrows placement={placement} />}
@@ -313,7 +305,7 @@ export default function WorkspaceSwitcherMenu({
           // scrolls into view below it, never under it. No top padding: sticky
           // stops below it, which would push the header over the first row.
           className={cn("w-72", showOrganizationHeader && "scroll-pt-29 pt-0")}
-          align={MENU_ALIGN[placement]}
+          align="start"
         >
           {showOrganizationHeader ? (
             <ActiveOrganizationHeader
