@@ -6,25 +6,10 @@ const { startTurn, scope } = vi.hoisted(() => ({
   startTurn: vi.fn(),
   scope: { key: crypto.randomUUID() },
 }));
-vi.mock("@/lib/db/prisma", async () => {
-  const value = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-  if (!value) throw new Error("Explicit disposable local database required");
-  const url = new URL(value);
-  if (
-    url.hostname !== "127.0.0.1" ||
-    url.port !== "55439" ||
-    ![
-      "/soko_reliability_verified",
-      "/soko_reliability_integrated",
-      "/soko_reliability_integrated_6e",
-    ].includes(url.pathname)
-  )
-    throw new Error(
-      "Only the disposable local reliability database is allowed",
-    );
-  const { createPrismaClient } = await import("@sokosumi/database/client");
+vi.mock("@/lib/db/prisma", async (importOriginal) => {
   // Keep the durable sync key isolated from other suites and browser fixtures.
-  const client = createPrismaClient(value).$extends({
+  const actual = await importOriginal<typeof import("@/lib/db/prisma")>();
+  const client = actual.default.$extends({
     query: {
       syncMetadata: {
         upsert({ args, query }) {
@@ -42,11 +27,19 @@ vi.mock("@/lib/db/prisma", async () => {
       },
     },
   });
-  return { default: client };
+  return { ...actual, default: client };
 });
-vi.mock("@/config/env", () => ({
-  getEnv: () => ({ SOKO_BOT_ENABLED: true, SOKO_BOT_PROACTIVE_PAUSED: false }),
-}));
+vi.mock("@/config/env", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...original,
+    getEnv: () => ({
+      ...original.getEnv(),
+      SOKO_BOT_ENABLED: true,
+      SOKO_BOT_PROACTIVE_PAUSED: false,
+    }),
+  };
+});
 vi.mock("@/services/soko-bot-proactive.service", () => ({
   proactiveGate: vi.fn().mockResolvedValue({ ok: true }),
 }));
@@ -55,8 +48,8 @@ vi.mock("@/services/soko-bot-control-plane.service", () => ({
   sokoBotControlPlane: { startTurn, reconcileTurn: vi.fn() },
 }));
 
-describe.skipIf(!process.env.LOCAL_RELIABILITY_DATABASE_URL)(
-  "occurrence pagination (isolated local database)",
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
+  "occurrence pagination",
   () => {
     let db: ReturnType<typeof createPrismaClient>;
     const userId = randomUUID();
@@ -82,6 +75,8 @@ describe.skipIf(!process.env.LOCAL_RELIABILITY_DATABASE_URL)(
         await db.syncMetadata.deleteMany({
           where: { key: `soko-events-v2:${scope.key}` },
         });
+        await db.taskSchedule.deleteMany({ where: { workspaceId } });
+        await db.task.deleteMany({ where: { workspaceId } });
         await db.user.deleteMany({ where: { id: userId } });
         await db.$disconnect();
       }
@@ -92,6 +87,7 @@ describe.skipIf(!process.env.LOCAL_RELIABILITY_DATABASE_URL)(
       );
       const turn = await db.sokoBotTurn.create({
         data: {
+          network: "mainnet",
           sokoBotId: botId,
           requestedByUserId: userId,
           workspaceId,

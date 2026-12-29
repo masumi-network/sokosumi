@@ -1,40 +1,30 @@
 import { randomUUID } from "node:crypto";
 import type { createPrismaClient } from "@sokosumi/database/client";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { NetworkScope } from "@/lib/db/network-scope";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
-vi.mock("@/lib/db/prisma", async () => {
-  const { createPrismaClient } = await import("@sokosumi/database/client");
-  const value = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-  if (!value) throw new Error("Explicit disposable local database required");
-  const url = new URL(value);
-  if (
-    url.hostname !== "127.0.0.1" ||
-    url.port !== "55439" ||
-    ![
-      "/soko_reliability_verified",
-      "/soko_reliability_integrated",
-      "/soko_reliability_integrated_6e",
-    ].includes(url.pathname)
-  ) {
-    throw new Error(
-      "Only the disposable local reliability database is allowed",
-    );
-  }
-  const db = createPrismaClient(value);
-  return { default: db, networkPrisma: () => db };
-});
 vi.mock("@/lib/ably/publish", () => ({
   publishTaskEventData: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/helpers/task-notifications", () => ({
   notifyTaskStatusEvent: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
+vi.mock("@vercel/functions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/functions")>()),
+  waitUntil: vi.fn(),
+}));
 
-const databaseUrl = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-describe.skipIf(!databaseUrl)(
-  "action receipt transactions (isolated local database)",
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
+  "action receipt transactions",
   () => {
     let db: ReturnType<typeof createPrismaClient>;
     let networkScope: NetworkScope;
@@ -50,9 +40,6 @@ describe.skipIf(!databaseUrl)(
     let turnId: string;
 
     beforeAll(async () => {
-      const { testNetworkScope } = await import(
-        "@/test-fixtures/network-scope"
-      );
       networkScope = testNetworkScope();
       db = (await import("@/lib/db/prisma")).default;
       commit = (await import("@/lib/soko-bot/action-receipts"))
@@ -76,6 +63,9 @@ describe.skipIf(!databaseUrl)(
       await db.sokoBot.create({
         data: { id: botId, userId, workspaceId, status: "RUNNING" },
       });
+    });
+    // Vitest restores spies between tests.
+    beforeEach(() => {
       vi.spyOn(service, "authorize").mockImplementation(async () => ({
         provenance: { network: "mainnet" },
         scope: testNetworkScope(),
@@ -115,12 +105,27 @@ describe.skipIf(!databaseUrl)(
     });
     afterAll(async () => {
       if (!db) return;
+      await db.taskSchedule.deleteMany({ where: { workspaceId } });
+      await db.task.deleteMany({ where: { workspaceId } });
       await db.user.deleteMany({ where: { id: userId } });
       await db.$disconnect();
     });
     async function fixture() {
       const turn = await db.sokoBotTurn.create({
         data: {
+          contextSnapshot: {
+            create: {
+              generatedAt: new Date(),
+              schemaVersion: 1,
+              hash: "fixture",
+              packet: { trigger: { askedBy: { kind: "OWNER" } } },
+              byteSize: 2,
+              tokenEstimate: 1,
+              counts: {},
+              omissions: [],
+            },
+          },
+          network: "mainnet",
           sokoBotId: botId,
           requestedByUserId: userId,
           workspaceId,
@@ -398,6 +403,7 @@ describe.skipIf(!databaseUrl)(
           0,
         );
       } finally {
+        await db.task.deleteMany({ where: { ownerId: otherUser.id } });
         await db.user.delete({ where: { id: otherUser.id } });
       }
     });

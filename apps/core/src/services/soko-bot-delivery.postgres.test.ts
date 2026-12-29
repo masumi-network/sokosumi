@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { createPrismaClient } from "@sokosumi/database/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { expectCoreLog } from "@/test/core-log";
 
 const { publish, invalidate, humanNotify } = vi.hoisted(() => ({
   humanNotify: vi.fn(),
@@ -12,6 +13,7 @@ vi.mock("@/helpers/chat-room-message-realtime", () => ({
   publishChatRoomMessageRealtimeById: publish,
 }));
 vi.mock("@/helpers/chat-room-message-created-effects", () => ({
+  emitChatRoomMessageNotifications: vi.fn(),
   invalidateChatRoomMessageReaders: invalidate,
 }));
 vi.mock("@/helpers/chat-mention-notifications", () => ({
@@ -21,30 +23,9 @@ vi.mock("@/helpers/chat-direct-message-notifications", () => ({
   emitChatDirectMessageNotifications: vi.fn(),
   shouldEmitChatDirectMessageNotifications: () => false,
 }));
-vi.mock("@/lib/db/prisma", async () => {
-  const { createPrismaClient } = await import("@sokosumi/database/client");
-  const value = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-  if (!value) throw new Error("Explicit local reliability database required");
-  const url = new URL(value);
-  if (
-    url.hostname !== "127.0.0.1" ||
-    url.port !== "55439" ||
-    ![
-      "/soko_reliability_verified",
-      "/soko_reliability_integrated",
-      "/soko_reliability_integrated_6e",
-    ].includes(url.pathname)
-  ) {
-    throw new Error(
-      "Only the disposable local reliability database is allowed",
-    );
-  }
-  return { default: createPrismaClient(value) };
-});
 
-const databaseUrl = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-describe.skipIf(!databaseUrl)(
-  "delivery transaction/crash/race integration (local only)",
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
+  "delivery transaction/crash/race integration",
   () => {
     let db: ReturnType<typeof createPrismaClient>;
     let deliver: typeof import("./soko-bot-delivery.service").deliverSokoBotDelivery;
@@ -99,6 +80,19 @@ describe.skipIf(!databaseUrl)(
     }) {
       const turn = await db.sokoBotTurn.create({
         data: {
+          contextSnapshot: {
+            create: {
+              generatedAt: new Date(),
+              schemaVersion: 1,
+              hash: "fixture",
+              packet: { trigger: { askedBy: { kind: "OWNER" } } },
+              byteSize: 2,
+              tokenEstimate: 1,
+              counts: {},
+              omissions: [],
+            },
+          },
+          network: "mainnet",
           sokoBotId: botId,
           requestedByUserId: userId,
           workspaceId,
@@ -246,6 +240,7 @@ describe.skipIf(!databaseUrl)(
       );
       const effect = await newEffect();
       const count = await db.chatRoomMessage.count({ where: { roomId } });
+      expectCoreLog("error", "A committed Soko Bot effect was not published");
       publish.mockRejectedValueOnce(new Error("crash after commit"));
       await Promise.all([
         deliverSokoBotEffect(effect.id),
@@ -273,6 +268,7 @@ describe.skipIf(!databaseUrl)(
           where: { messageId: effect.messageId },
         }),
       ).toBe(0);
+      expectCoreLog("error", "A committed Soko Bot effect was not published");
       humanNotify.mockRejectedValueOnce(
         new Error("notification queue unavailable"),
       );

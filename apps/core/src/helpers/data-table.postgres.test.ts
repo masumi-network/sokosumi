@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   createDataTableSchema,
   tableBatchSchema,
@@ -47,12 +48,6 @@ describe.runIf(enabled)("native tables PostgreSQL invariants", () => {
     numberId = randomUUID();
   });
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL ?? "");
-    if (
-      !["localhost", "127.0.0.1"].includes(url.hostname) ||
-      !url.pathname.includes("native_tables")
-    )
-      throw new Error("Use the isolated native_tables database");
     await prisma.user.create({
       data: {
         id: userId,
@@ -839,7 +834,7 @@ describe.runIf(enabled)("native tables PostgreSQL invariants", () => {
   it("bounds filtered reads at the 10,000-row limit and preserves completed batches after failure", async () => {
     const table = await createDataTable(actor, input());
     // Seed representative storage directly; mutations and retry/audit are exercised above.
-    await prisma.$executeRaw`INSERT INTO table_row (id, "tableId", values, evidence, "updatedAt") SELECT gen_random_uuid(), ${table.id}::uuid, jsonb_build_object(${nameId}::text, 'Company ' || n, ${numberId}::text, n), '{}'::jsonb, NOW() FROM generate_series(0,9999) AS n`;
+    await prisma.$executeRaw`INSERT INTO ${sharedTable("table_row")} (id, "tableId", values, evidence, "updatedAt") SELECT gen_random_uuid(), ${table.id}::uuid, jsonb_build_object(${nameId}::text, 'Company ' || n, ${numberId}::text, n), '{}'::jsonb, NOW() FROM generate_series(0,9999) AS n`;
     const timings: number[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < 10; page++) {
@@ -915,7 +910,10 @@ describe.runIf(enabled)("native tables PostgreSQL invariants", () => {
       columnIds: request.columnIds,
       tableId: table.id,
     });
-    expect(task.events).toHaveLength(1);
+    expect(task.events.map(({ status }) => status).sort()).toEqual([
+      "CREATED",
+      "READY",
+    ]);
     await prisma.task.update({
       where: { id: task.id },
       data: { status: "COMPLETED" },

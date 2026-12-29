@@ -3,9 +3,8 @@ import type { createPrismaClient } from "@sokosumi/database/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { claimTaskEventAction } from "./soko-bot-event-action.service";
 
-const databaseUrl = process.env.LOCAL_RELIABILITY_DATABASE_URL;
-describe.skipIf(!databaseUrl)(
-  "event ownership (isolated local database)",
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
+  "event ownership",
   () => {
     let db: ReturnType<typeof createPrismaClient>;
     const userId = randomUUID();
@@ -13,24 +12,7 @@ describe.skipIf(!databaseUrl)(
     const ownerBotId = randomUUID();
     const assignedBotId = randomUUID();
     beforeAll(async () => {
-      if (!databaseUrl)
-        throw new Error("Explicit disposable local database required");
-      const url = new URL(databaseUrl);
-      if (
-        url.hostname !== "127.0.0.1" ||
-        url.port !== "55439" ||
-        ![
-          "/soko_reliability_verified",
-          "/soko_reliability_integrated",
-          "/soko_reliability_integrated_6e",
-        ].includes(url.pathname)
-      ) {
-        throw new Error(
-          "Only the disposable local reliability database is allowed",
-        );
-      }
-      const { createPrismaClient } = await import("@sokosumi/database/client");
-      db = createPrismaClient(databaseUrl);
+      db = (await import("@/lib/db/prisma")).default;
       await db.user.create({
         data: {
           id: userId,
@@ -66,6 +48,7 @@ describe.skipIf(!databaseUrl)(
       const assigned = await db.sokoBot.findUnique({
         where: { id: assignedBotId },
       });
+      await db.task.deleteMany({ where: { workspaceId } });
       await db.user.deleteMany({
         where: {
           id: { in: [userId, ...(assigned?.userId ? [assigned.userId] : [])] },
@@ -76,6 +59,7 @@ describe.skipIf(!databaseUrl)(
     async function eventTurn(botId: string, taskId: string, eventId: string) {
       const turn = await db.sokoBotTurn.create({
         data: {
+          network: "mainnet",
           sokoBotId: botId,
           requestedByUserId: userId,
           workspaceId,
@@ -279,7 +263,11 @@ describe.skipIf(!databaseUrl)(
         await db.$transaction((tx) =>
           claimTaskEventAction(tx, foreign, task.id, "update_task"),
         ),
-      ).toEqual({ allowed: false, claimId: null });
+      ).toEqual({
+        allowed: false,
+        claimId: null,
+        refusal: expect.stringContaining("woke for other Tasks"),
+      });
     });
     it("rejects a delayed event turn after a newer human occurrence", async () => {
       const task = await db.task.create({
@@ -313,7 +301,11 @@ describe.skipIf(!databaseUrl)(
           (tx) => claimTaskEventAction(tx, actor, task.id, "update_task"),
           { isolationLevel: "Serializable" },
         ),
-      ).toEqual({ allowed: false, claimId: null });
+      ).toEqual({
+        allowed: false,
+        claimId: null,
+        refusal: expect.stringContaining("Someone else answered or changed"),
+      });
       expect(
         await db.sokoBotTaskActionClaim.count({ where: { taskId: task.id } }),
       ).toBe(0);

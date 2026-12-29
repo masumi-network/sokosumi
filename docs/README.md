@@ -49,7 +49,7 @@ Root [`AGENTS.md`](../AGENTS.md) is the loading table and trigger list. Task-spe
 
 ## Native tables
 
-- [`native-tables.md`](./native-tables.md) — Files tables storage, Core API, bounds, and isolated `native_tables` verification
+- [`native-tables.md`](./native-tables.md) — Files tables storage, Core API, bounds, and verification
 
 ## Wayfinder
 

@@ -193,6 +193,18 @@
     "src/services/coworker-chat-runtime.postgres.test.ts",
     "src/lib/soko-bot/daily-credit-cap.postgres.test.ts",
     "src/routes/v1/admin/badge-campaigns/lifecycle.postgres.test.ts",
-    "src/routes/v1/chats/rooms/room-access.postgres.test.ts"
+    "src/routes/v1/chats/rooms/room-access.postgres.test.ts",
+    "src/helpers/data-table-bounds.postgres.test.ts",
+    "src/helpers/data-table-review.postgres.test.ts",
+    "src/helpers/data-table.postgres.test.ts",
+    "src/lib/soko-bot/evaluation-dispatch.postgres.test.ts",
+    "src/services/__tests__/soko-bot-table-recovery.postgres.test.ts",
+    "src/services/soko-bot-actions.postgres.test.ts",
+    "src/services/soko-bot-archive-receipts.postgres.test.ts",
+    "src/services/soko-bot-confirmation.postgres.test.ts",
+    "src/services/soko-bot-delivery.postgres.test.ts",
+    "src/services/soko-bot-event-action.postgres.test.ts",
+    "src/services/soko-bot-schedule.postgres.test.ts",
+    "src/services/soko-bot-events.postgres.test.ts"
   ]
 }
