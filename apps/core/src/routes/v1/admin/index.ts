@@ -1,7 +1,10 @@
 import { createMiddleware } from "hono/factory";
 
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireAdminAuthContext } from "@/middleware/auth";
+import {
+  requireAdminAuthContext,
+  requireInteractiveAdminAuthContext,
+} from "@/middleware/auth";
 import adEvalsRouter from "./ad-evals/index.js";
 import agentsRouter from "./agents/index.js";
 import badgeCampaignsRouter from "./badge-campaigns/index.js";
@@ -36,6 +39,11 @@ const requireAdmin = createMiddleware(async (c, next) => {
   await next();
 });
 
+const requireInteractiveAdmin = createMiddleware(async (c, next) => {
+  requireInteractiveAdminAuthContext(c.var.authContext);
+  await next();
+});
+
 // Note: ./impersonation is mounted from the v1 router *before* this
 // router — `use("*")` flattens to `/admin/*` on the parent and would
 // 403 stop otherwise. See the mount comment in ../index.ts.
@@ -49,6 +57,29 @@ const app = new OpenAPIHonoWithAuth({
 });
 
 app.use("*", requireAdmin);
+// Money, membership and private content need a browser session. The operations
+// the CLI runs (agent-surface/admin.json) stay on the role check above.
+for (const path of [
+  "/credits/*",
+  "/invoices/*",
+  "/matched-channels/*",
+  "/task-payment-claims/*",
+  "/task-x402-payments/*",
+  "/tasks/*",
+]) {
+  app.use(path, requireInteractiveAdmin);
+}
+app.on(
+  "GET",
+  ["/soko-bots/:sokoBotId/chats/*", "/soko-bots/turns/*"],
+  requireInteractiveAdmin,
+);
+app.on("DELETE", "/organizations/:slug/members/*", requireInteractiveAdmin);
+app.on(
+  "PATCH",
+  "/organizations/:slug/members/:memberId/role",
+  requireInteractiveAdmin,
+);
 mountSeoAlerts(app);
 mountSeoTimeline(app);
 mountSeoStep(app);

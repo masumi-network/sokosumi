@@ -1,12 +1,12 @@
 import { createMiddleware } from "hono/factory";
 
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireAdminAuthContext } from "@/middleware/auth";
+import { requireInteractiveAdminAuthContext } from "@/middleware/auth";
 
 import contractsRouter from "./contracts/index.js";
 
 const requireEnterpriseAdmin = createMiddleware(async (c, next) => {
-  requireAdminAuthContext(c.var.authContext);
+  requireInteractiveAdminAuthContext(c.var.authContext);
   await next();
 });
 

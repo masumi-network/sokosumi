@@ -395,8 +395,7 @@ function world() {
     const { fixture } = state.loaded;
     const user = await fixture.createPasswordUser("Claim operator", "admin");
     state.userIds.push(user.id);
-    const oauth = await fixture.createOAuthToken(user.id);
-    state.oauthClientIds.push(oauth.clientId);
+    const cookie = await fixture.signIn(state.loaded.app, user.email);
     const response = await state.loaded.app.request(
       `${fixture.ORIGIN}/v1/admin/task-payment-claims/${claimId}/${action}`,
       {
@@ -404,7 +403,7 @@ function world() {
         headers: {
           origin: fixture.ORIGIN,
           "content-type": "application/json",
-          authorization: `Bearer ${oauth.token}`,
+          cookie,
           "x-sokosumi-network": network,
         },
         body: JSON.stringify({ reason: `operator ${action}` }),

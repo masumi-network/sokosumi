@@ -175,9 +175,10 @@ import { testSchemaNames } from "@/test/split-layout";
 import {
   createApiKey,
   createCoreApp,
-  createOAuthToken,
   createPasswordUser,
+  credentialHeaders,
   ORIGIN,
+  signIn,
 } from "@/test-fixtures/core-session";
 import {
   client,
@@ -351,7 +352,7 @@ async function request(
     signal: options.signal,
     headers: {
       origin: ORIGIN,
-      authorization: `Bearer ${options.token ?? operator.token}`,
+      ...credentialHeaders(options.token ?? operator.token),
       ...(network && { [NETWORK_HEADER]: network }),
       ...(method === "POST" && { "content-type": "application/json" }),
       ...options.headers,
@@ -495,11 +496,7 @@ beforeAll(async () => {
     "@/helpers/personal-workspace"
   );
   await createPersonalWorkspace(admin.id);
-  const oauth = await createOAuthToken(admin.id);
-  record.removals.push(() =>
-    prisma.oauthClient.deleteMany({ where: { clientId: oauth.clientId } }),
-  );
-  operator = { id: admin.id, token: oauth.token };
+  operator = { id: admin.id, token: await signIn(app, admin.email) };
   payer = await owner(record, 0);
   twinPayer = await owner(record, 0);
   otherPayer = await owner(record, 0);
@@ -580,7 +577,8 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
           expect([path, answer.status, answer.body.kind]).toEqual([
             path,
             403,
-            "api_key_network_mismatch",
+            // An admin's API key is refused before its Network matters.
+            path.startsWith(LIST) ? undefined : "api_key_network_mismatch",
           ]);
         }
       }
@@ -588,20 +586,18 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
       expect(await claimOf("preprod", id)).toEqual(claim);
       expect(await actionsOf("preprod", id)).toEqual([]);
       expect(await ledgers()).toEqual(before);
-      // Without the header an admin's Preprod key is a Preprod request.
-      const listed = await request(`${LIST}?limit=100`, {
-        method: "GET",
-        token: operatorKeys.preprod,
-        network: null,
-      });
+      // An API key is refused here whatever its Network.
+      expect(
+        (await request(`${LIST}/${id}/retry`, { token: operatorKeys.preprod }))
+          .status,
+      ).toBe(403);
+      expect(await claimOf("preprod", id)).toEqual(claim);
+      const listed = await request(`${LIST}?limit=100`, { method: "GET" });
       expect(listed.status).toBe(200);
       expect(listed.body.data).toContainEqual(
         expect.objectContaining({ id, network: "Preprod" }),
       );
-      const retried = await request(`${LIST}/${id}/retry`, {
-        token: operatorKeys.preprod,
-        network: null,
-      });
+      const retried = await request(`${LIST}/${id}/retry`);
       expect(retried.status).toBe(200);
       expect((await claimOf("preprod", id))?.reviewRequiredAt).toBeNull();
       expect((await claimOf("mainnet", id))?.reviewRequiredAt).not.toBeNull();

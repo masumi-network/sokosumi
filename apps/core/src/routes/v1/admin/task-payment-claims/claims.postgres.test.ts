@@ -58,6 +58,7 @@ describe.runIf(enabled)(
       typeof import("@/test-fixtures/core-session").createCoreApp
     >;
     let token: string;
+    let credentialHeaders: typeof import("@/test-fixtures/core-session").credentialHeaders;
     let otherToken: string;
     let operator: string;
     let payer: string;
@@ -142,7 +143,7 @@ describe.runIf(enabled)(
         method,
         signal: options.signal,
         headers: {
-          ...(as ? { authorization: "Bearer " + as } : {}),
+          ...(as ? credentialHeaders(as) : {}),
           ...(network === undefined ? {} : { "X-Sokosumi-Network": network }),
           ...(method === "POST" ? { "content-type": "application/json" } : {}),
         },
@@ -195,12 +196,14 @@ describe.runIf(enabled)(
       );
       const { default: prisma } = await import("@/lib/db/prisma");
       app = fixtures.createCoreApp();
-      operator = (await fixtures.createPasswordUser("Operator", "admin")).id;
+      credentialHeaders = fixtures.credentialHeaders;
+      const admin = await fixtures.createPasswordUser("Operator", "admin");
+      operator = admin.id;
       payer = (await fixtures.createPasswordUser("Payer")).id;
       other = (await fixtures.createPasswordUser("Other")).id;
       const workspace = await createPersonalWorkspace(operator);
       await createPersonalWorkspace(other);
-      token = (await fixtures.createOAuthToken(operator)).token;
+      token = await fixtures.signIn(app, admin.email);
       otherToken = (await fixtures.createOAuthToken(other)).token;
       const makeTask = (name: string) =>
         prisma.task.create({

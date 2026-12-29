@@ -106,9 +106,11 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     let copy: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
     let writer: Client;
     let app: Hono;
+    let session: string;
     let mainKey: string;
     let preprodKey: string;
     let memberKey: string;
+    let credentialHeaders: typeof import("@/test-fixtures/core-session").credentialHeaders;
     const role = "x402_reports_" + randomUUID().replaceAll("-", "");
     let roleCreated = false;
     let trace: ReturnType<typeof recordStatements> | undefined;
@@ -172,6 +174,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         where: { referenceId: admin.id },
         data: { rateLimitEnabled: false },
       });
+      session = await fixtures.signIn(fixtures.createCoreApp(), admin.email);
+      credentialHeaders = fixtures.credentialHeaders;
       const { OpenAPIHonoWithAuth } = await import("@/lib/hono");
       const { errorHandler } = await import("@/helpers/error-handler");
       const router = new OpenAPIHonoWithAuth();
@@ -206,13 +210,13 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     function request(
       path: string,
       network?: string,
-      key = mainKey,
+      credential = session,
       method = "GET",
     ) {
       return app.request("https://example.com" + path, {
         method,
         headers: {
-          authorization: "Bearer " + key,
+          ...credentialHeaders(credential),
           ...(network ? { "X-Sokosumi-Network": network } : {}),
         },
       });
@@ -323,12 +327,12 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         ["post", "/{id}/resolve", "resolveAdminTaskX402Payment"],
       ]);
       for (const path of [list, aggregate]) {
-        const head = await request(path, undefined, mainKey, "HEAD");
+        const head = await request(path, undefined, session, "HEAD");
         expect([head.status, await head.text()]).toEqual([200, ""]);
         expect(
-          (await request(path, undefined, mainKey, "OPTIONS")).status,
+          (await request(path, undefined, session, "OPTIONS")).status,
         ).toBe(204);
-        expect((await request(path, undefined, mainKey, "PATCH")).status).toBe(
+        expect((await request(path, undefined, session, "PATCH")).status).toBe(
           404,
         );
       }
@@ -488,10 +492,10 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         );
         for (const path of [list, aggregate]) {
           for (const [url, header, key, status, kind] of [
-            [path, "preprod", mainKey, 403, "preprod_off"],
-            [path, "invalid", mainKey, 400, "network_unknown"],
+            [path, "preprod", session, 403, "preprod_off"],
+            [path, "invalid", session, 400, "network_unknown"],
             [path, undefined, memberKey, 403, undefined],
-            [path + "?agentId=", undefined, mainKey, 422, undefined],
+            [path + "?agentId=", undefined, session, 422, undefined],
           ] as const) {
             const response = await request(url, header, key);
             expect(response.status).toBe(status);
@@ -509,25 +513,18 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         state.on = true;
         try {
           for (const path of [list, aggregate]) {
-            for (const [header, key] of [
-              ["mainnet", preprodKey],
-              ["preprod", mainKey],
-            ] as const) {
-              const denied = await request(path, header, key);
-              expect(denied.status).toBe(403);
-              expect((await denied.json()).kind).toBe(
-                "api_key_network_mismatch",
-              );
+            // An API key is refused here whatever its Network.
+            for (const key of [mainKey, preprodKey]) {
+              expect((await request(path, "preprod", key)).status).toBe(403);
             }
             const empty = await request(
               path + "?caip2Network=eip155:8453",
               "preprod",
-              preprodKey,
             );
             expect(await empty.json()).toMatchObject({ data: [] });
           }
-          for (const header of [undefined, "preprod"]) {
-            const response = await request(list, header, preprodKey);
+          {
+            const response = await request(list, "preprod");
             expect(response.status).toBe(200);
             const page = await response.json();
             expect(page.meta.pagination.total).toBe(5);
@@ -537,9 +534,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                 p.creditsCharged,
               ]),
             ).toEqual(Array(5).fill(["50000", 0]));
-            const rollups = await (
-              await request(aggregate, header, preprodKey)
-            ).json();
+            const rollups = await (await request(aggregate, "preprod")).json();
             expect(rollups.data).toMatchObject([
               {
                 agentId: "b",
@@ -575,12 +570,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           try {
             expect(await usage(role)).toBe(false);
             for (const path of [list, aggregate]) {
-              expect((await request(path, "preprod", preprodKey)).status).toBe(
-                500,
-              );
-              expect((await request(path, "mainnet", mainKey)).status).toBe(
-                200,
-              );
+              expect((await request(path, "preprod")).status).toBe(500);
+              expect((await request(path, "mainnet")).status).toBe(200);
             }
           } finally {
             await writer.query(

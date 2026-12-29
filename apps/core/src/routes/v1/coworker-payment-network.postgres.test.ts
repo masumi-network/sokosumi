@@ -1436,10 +1436,11 @@ describe.runIf(enabled && onSplitLayout)(
               validBefore: new Date(Date.now() + 60000),
             },
           });
-          await loaded.prisma.user.update({
+          const { email } = await loaded.prisma.user.update({
             where: { id: owner.id },
             data: { role: "admin" },
           });
+          const session = await loaded.fixture.signIn(loaded.app, email);
           const keys = {
             mainnet: await loaded.fixture.createApiKey(
               owner.id,
@@ -1552,7 +1553,7 @@ describe.runIf(enabled && onSplitLayout)(
                   [
                     `/v1/admin/task-payment-claims/${id}/${action}`,
                     { reason: "test" },
-                    keys.preprod,
+                    session,
                     409,
                     undefined,
                   ] as const,
@@ -1562,7 +1563,7 @@ describe.runIf(enabled && onSplitLayout)(
                 method: path.endsWith("/receipt") ? "GET" : "POST",
                 headers: {
                   ...preprod,
-                  authorization: "Bearer " + token,
+                  ...loaded.fixture.credentialHeaders(token),
                   "content-type": "application/json",
                 },
                 ...(body === undefined ? {} : { body: JSON.stringify(body) }),

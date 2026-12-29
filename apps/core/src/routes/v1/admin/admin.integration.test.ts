@@ -1,6 +1,9 @@
 import type { z } from "@hono/zod-openapi";
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { adminSeoAlerts } from "@/schemas/admin-seo-alerts.schema";
+import { operations as adminSurface } from "../../../../agent-surface/admin.json";
 
 const { queryRawMock, projectSeoObservationGroupByMock } = vi.hoisted(() => ({
   queryRawMock: vi.fn(),
@@ -25,6 +28,7 @@ const {
   taskMock,
   getSessionMock,
   verifyApiKeyMock,
+  findUserMock,
   searchUsersMock,
   searchOrganizationsMock,
   getOrgBySlugMock,
@@ -40,6 +44,7 @@ const {
   markHandledMock: vi.fn(),
   getSessionMock: vi.fn(),
   verifyApiKeyMock: vi.fn(),
+  findUserMock: vi.fn(),
   searchUsersMock: vi.fn(),
   searchOrganizationsMock: vi.fn(),
   getOrgBySlugMock: vi.fn(),
@@ -68,7 +73,7 @@ vi.mock("@/lib/db/prisma", () => ({
     $transaction: vi.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
     $queryRaw: queryRawMock,
     task: { findFirst: taskMock },
-    user: { findMany: searchUsersMock },
+    user: { findMany: searchUsersMock, findUnique: findUserMock },
     organization: { findMany: searchOrganizationsMock },
     projectSeoObservation: { groupBy: projectSeoObservationGroupByMock },
     projectSeoImpactVerdict: {
@@ -587,5 +592,84 @@ describe("admin router (real mount, real auth + admin guard)", () => {
 
     expect(response.status).toBe(200);
     expect(body.data).toEqual([{ id: "org_1", name: "Acme", slug: "acme" }]);
+  });
+});
+
+describe("admin routes by credential", () => {
+  const bearer = { authorization: "Bearer soko_mainnet_fixture" };
+  const guarded = [
+    ["POST", "/credits"],
+    ["GET", "/invoices"],
+    ["POST", "/invoices"],
+    ["POST", "/invoices/in_1/pay"],
+    ["DELETE", "/invoices/in_1"],
+    ["GET", "/matched-channels"],
+    ["POST", "/matched-channels/room_1/participants"],
+    ["GET", "/task-payment-claims"],
+    ["POST", "/task-payment-claims/claim_1/refund"],
+    ["GET", "/task-x402-payments"],
+    ["GET", "/task-x402-payments/aggregate"],
+    ["GET", "/tasks"],
+    ["GET", "/tasks/task_1"],
+    ["GET", "/soko-bots/bot_1/chats"],
+    ["GET", "/soko-bots/bot_1/chats/room_1/messages"],
+    ["GET", "/soko-bots/turns/turn_1"],
+    ["GET", "/soko-bots/turns/turn_1/conversation"],
+    ["DELETE", "/organizations/acme/members/member_1"],
+    ["DELETE", "/organizations/acme/members/member_1/seat"],
+    ["PATCH", "/organizations/acme/members/member_1/role"],
+  ] as const;
+  // Handlers past the guard reach services this file does not mock; only the
+  // guard's answer matters here.
+  const app = new Hono();
+  app.onError((error) =>
+    error instanceof HTTPException
+      ? new Response(error.message, { status: error.status })
+      : new Response("handler reached", { status: 500 }),
+  );
+  app.route("/", adminRouter);
+  const ask = async (method: string, path: string, headers = {}) => {
+    const response = await app.request("http://localhost" + path, {
+      method,
+      headers,
+    });
+    return { status: response.status, text: await response.text() };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    verifyApiKeyMock.mockResolvedValue({
+      valid: true,
+      key: { referenceId: "user_1", prefix: "soko_mainnet_" },
+    });
+    findUserMock.mockResolvedValue({ id: "user_1", role: "admin" });
+  });
+
+  it.each(guarded)(
+    "needs a browser session for %s %s",
+    async (method, path) => {
+      const withKey = await ask(method, path, bearer);
+      expect(withKey.status).toBe(403);
+      expect(withKey.text).toContain("Interactive admin session required");
+
+      mockSession("admin");
+      expect((await ask(method, path)).text).not.toContain(
+        "Interactive admin session required",
+      );
+    },
+  );
+
+  it("keeps an API key working on every operation the CLI runs", async () => {
+    for (const operation of Object.keys(adminSurface)) {
+      const [method = "", path = ""] = operation.split(" ");
+      const { text } = await ask(
+        method,
+        path.replace("/admin", "").replaceAll(/\{\w+\}/g, "x"),
+        bearer,
+      );
+      expect(text, operation).not.toContain(
+        "Interactive admin session required",
+      );
+    }
   });
 });
