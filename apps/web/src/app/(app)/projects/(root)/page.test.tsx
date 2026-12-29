@@ -1,5 +1,7 @@
 import { render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ProjectsPageSkeleton } from "@/app/projects/components/projects-loading-view";
 
 const {
   connectionMock,
@@ -306,6 +308,32 @@ describe("ProjectsPage", () => {
     expect(projectsViewMock).toHaveBeenCalledWith(
       expect.objectContaining({ otherViews: [], otherMatches: [] }),
     );
+  });
+
+  it("shows the bones while the page's data is on its way", async () => {
+    const { default: ProjectsPage } = await import("./page");
+
+    const html = renderToString(
+      <ProjectsPage searchParams={new Promise(() => {})} />,
+    );
+
+    expect(html).toContain("projects-loading");
+  });
+
+  it("gives the page the same shell as its bones", async () => {
+    projectServiceMock.listProjects.mockResolvedValue({
+      projects: [],
+      pagination: null,
+    });
+    const { ProjectsPageContent } = await import("./page");
+    const { container } = render(
+      await ProjectsPageContent({ searchParams: Promise.resolve({}) }),
+    );
+    const bones = render(<ProjectsPageSkeleton />).container;
+
+    const shell = container.firstElementChild?.className ?? "";
+    expect(shell).not.toBe("");
+    expect(bones.firstElementChild).toHaveClass(shell);
   });
 
   // The project lists are cached, so a link prefetch carries the page.

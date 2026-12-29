@@ -5,9 +5,11 @@ import {
 } from "@sokosumi/utils";
 import { expectConsole } from "@sokosumi/utils/test-console";
 import { render, screen } from "@testing-library/react";
+import { useLayoutEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
 
+const { layoutEffects } = vi.hoisted(() => ({ layoutEffects: [] as string[] }));
 const readRouteSessionMock = vi.fn();
 const getMyWorkspacesMock =
   vi.fn<
@@ -85,9 +87,17 @@ vi.mock("../sidebar/components/feature-badges", () => ({
   ),
 }));
 vi.mock("@/contexts/notification-provider", () => ({
-  NotificationProvider: ({ children }: { children: React.ReactNode }) => (
-    <>{children}</>
-  ),
+  NotificationProvider: ({
+    children,
+    userId,
+  }: {
+    children: React.ReactNode;
+    userId: string;
+  }) => {
+    // Like the real provider's notifications, this stays until a remount.
+    const [firstUserId] = useState(userId);
+    return <div data-testid="notifications-of">{[firstUserId, children]}</div>;
+  },
 }));
 vi.mock("@/contexts/org-presence-provider", () => ({
   OrgPresenceProvider: ({ children }: { children: React.ReactNode }) => (
@@ -142,7 +152,10 @@ vi.mock("../private-cached-app-sidebar", () => ({
   },
 }));
 vi.mock("../header", () => ({
-  default: () => null,
+  default: () => {
+    useLayoutEffect(() => void layoutEffects.push("header"), []);
+    return null;
+  },
 }));
 vi.mock("../app-shell-overlays", () => ({
   default: () => null,
@@ -164,7 +177,10 @@ vi.mock("../notification-toaster.client", () => ({
   NotificationToaster: () => null,
 }));
 vi.mock("../auth-session-hydrator.client", () => ({
-  AuthSessionHydrator: () => null,
+  AuthSessionHydrator: () => {
+    useLayoutEffect(() => void layoutEffects.push("session"), []);
+    return null;
+  },
 }));
 vi.mock("@/components/emergency-dialog/emergency-dialog", () => ({
   EmergencyDialog: () => null,
@@ -383,6 +399,38 @@ describe("AuthenticatedAppFrame workspace gate", () => {
     expect(privateCachedAppSidebarMock.mock.calls[0]?.[0]).toMatchObject({
       mailboxes,
     });
+  });
+
+  it("hands the session to the client before the header's layout effects run", async () => {
+    layoutEffects.length = 0;
+    const { default: AuthenticatedAppFrame } = await import(
+      "../authenticated-app-frame"
+    );
+
+    render(await AuthenticatedAppFrame({ children: <div>app</div> }));
+
+    expect(layoutEffects).toEqual(["session", "header"]);
+  });
+
+  it("starts notifications afresh when another person signs in", async () => {
+    const { default: AuthenticatedAppFrame } = await import(
+      "../authenticated-app-frame"
+    );
+    const { rerender } = render(
+      await AuthenticatedAppFrame({ children: null }),
+    );
+    expect(screen.getByTestId("notifications-of")).toHaveTextContent("user-1");
+
+    readRouteSessionMock.mockResolvedValue({
+      status: "authenticated",
+      session: {
+        user: { id: "user-2", role: "user" },
+        session: { id: "session-2", activeOrganizationId: null },
+      },
+    });
+    rerender(await AuthenticatedAppFrame({ children: null }));
+
+    expect(screen.getByTestId("notifications-of")).toHaveTextContent("user-2");
   });
 
   it.each([
