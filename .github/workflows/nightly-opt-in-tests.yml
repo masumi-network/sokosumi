@@ -1,0 +1,123 @@
+name: Nightly opt-in tests
+
+# Suites too slow, or too dependent on another site, to run on every PR. They
+# skip without the variables set here, so they run here or nowhere.
+on:
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nightly-opt-in-tests.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: nightly-opt-in-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  media:
+    name: Render video with FFmpeg
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      - name: Build Core dependencies
+        run: pnpm exec turbo run build prisma:generate --filter=@sokosumi/core^... --output-logs=errors-only
+
+      # The build production downloads; the test files read FFMPEG_PATH.
+      - name: Download production's FFmpeg
+        run: |
+          url=$(grep -o 'https://[^"]*/ffmpeg-linux-x64.gz' apps/core/src/lib/ffmpeg.ts)
+          sha256=$(grep -A1 'ffmpeg-linux-x64.gz' apps/core/src/lib/ffmpeg.ts | grep -oE '[0-9a-f]{64}')
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/ffmpeg.gz" "$url"
+          echo "$sha256  $RUNNER_TEMP/ffmpeg.gz" | sha256sum --check
+          gunzip "$RUNNER_TEMP/ffmpeg.gz"
+          chmod +x "$RUNNER_TEMP/ffmpeg"
+
+      # `vitest run` ignores a name that matches nothing, so check each first.
+      - name: Test
+        env:
+          DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: |
+          files=(
+            src/lib/image-studio/commercial-edit.integration.test.ts
+            src/lib/image-studio/launch-film.integration.test.ts
+            src/lib/image-studio/reference-music.integration.test.ts
+            src/lib/image-studio/short-video-harness-renderer.integration.test.ts
+            src/lib/image-studio/talking-video-edit.integration.test.ts
+            src/lib/image-studio/video-layout.integration.test.ts
+            src/services/cmo-short-video-audio.integration.test.ts
+            src/soko-bot-runner/remake-render.integration.test.ts
+            src/soko-bot-runner/remake.integration.test.ts
+          )
+          for file in "${files[@]}"; do
+            test -f "apps/core/$file" || { echo "Missing $file"; exit 1; }
+          done
+          FFMPEG_PATH="$RUNNER_TEMP/ffmpeg" CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)" \
+            pnpm --filter core --fail-if-no-match exec vitest run --passWithNoTests=false "${files[@]}"
+
+  postgres:
+    name: Test slow PostgreSQL suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+      DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi"
+    steps:
+      - name: Start PostgreSQL
+        run: >-
+          nohup docker run --name postgres --publish 5432:5432
+          --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off > /tmp/postgres.log 2>&1 &
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      - name: Build Core dependencies
+        run: pnpm exec turbo run build prisma:generate --filter=@sokosumi/core^... --output-logs=errors-only
+
+      - name: Wait for PostgreSQL
+        run: timeout 120 bash -c 'until docker exec postgres pg_isready --host 127.0.0.1 --username user; do sleep 1; done' || { cat /tmp/postgres.log; exit 1; }
+
+      - name: Test the Core suites
+        env:
+          DATABASE_SCHEMA_SHARED: shared
+          DATABASE_SCHEMA_MAINNET: mainnet
+          DATABASE_SCHEMA_PREPROD: preprod
+          SPLIT_LAYOUT_RUN: must-pass
+          RUN_DATABASE_INTEGRATION_TESTS: "true"
+        run: |
+          pnpm --filter @sokosumi/database prisma:apply-baselines "$DATABASE_URL"
+          status=0
+          # Holds row locks for seconds at a time.
+          RUN_HIRE_LOCK_HOLD=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
+            pnpm --filter core --fail-if-no-match test post-payment-lock-holds.postgres.test.ts --passWithNoTests=false || status=1
+          # Downloads public files from GitHub. Copies the database it is given.
+          RUN_NETWORK_INTEGRATION_TESTS=true FILES_IMPORT_TEST_DATABASE_DISPOSABLE=true FILES_IMPORT_TEST_DATABASE_URL="$DATABASE_URL" \
+            pnpm --filter core --fail-if-no-match test source-import-github.postgres.test.ts --passWithNoTests=false || status=1
+          exit "$status"
+
+      # The suites start from the tables as they were before the Network move.
+      - name: Test the Network rehearsal
+        if: ${{ !cancelled() }}
+        env:
+          LEGACY_URL: "postgresql://user:password@localhost:5432/legacy"
+        run: |
+          git fetch --no-tags --depth=1 origin "$(node -p 'require("./packages/database/network-migrations/source.json").commit')"
+          docker exec postgres createdb --username user legacy
+          pnpm --filter @sokosumi/database exec tsx scripts/network-deploy/build-legacy-database.ts "$LEGACY_URL"
+          NETWORK_REHEARSAL_TEST_DATABASE_URL="$LEGACY_URL" \
+            pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-rehearsal/

@@ -8,6 +8,7 @@
     "src/services/soko-bot-usage-spend.postgres.test.ts"
   ],
   "parallel": [
+    "src/routes/v1/tasks/[id]/events/post-payment-lock-holds.postgres.test.ts",
     "src/services/date-only-columns.postgres.test.ts",
     "src/services/json-column-nulls.postgres.test.ts",
     "src/services/cmo-post-respacing.postgres.test.ts",
