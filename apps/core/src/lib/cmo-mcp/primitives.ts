@@ -1568,60 +1568,11 @@ export function registerCmoMcpPrimitivesSurface(
           });
         }
 
-        if (!args.reviewId || args.index === undefined) {
-          return errorToolResult(
-            "invalid_input",
-            "reviewId and index are required for action='request_tuning_approval'.",
-          );
-        }
-        const reviews = await cmoAdReviews({
-          userId: caller.userId,
-          projectId: cuso.projectId,
-        });
-        const review = reviews.find((item) => item.id === args.reviewId);
-        const proposal = review?.proposals[args.index];
-        if (
-          !review ||
-          !proposal ||
-          review.decisions.some((decision) => decision.index === args.index)
-        ) {
-          return errorToolResult(
-            "conflict",
-            "That search optimization proposal has expired or was already reviewed.",
-          );
-        }
-        const link = await emailCmoHumanApprovalLink(
-          {
-            action: "apply_ad_tuning",
-            userId: caller.userId,
-            projectId: cuso.projectId,
-            workspaceId: cuso.workspaceId,
-            reviewId: review.id,
-            index: args.index,
-            campaignId: review.campaignId,
-            campaignName: review.name,
-            proposalAction: proposal.action,
-            text: proposal.text,
-            criterion: proposal.criterion,
-            fromMicros: proposal.fromMicros,
-            toMicros: proposal.toMicros,
-            requestUrl: context.requestUrl,
-            hostHeader: context.hostHeader,
-          },
-          cuso.businessName,
+        // decideCmoAdChange refuses every apply, so no approval link is sent.
+        return errorToolResult(
+          "conflict",
+          "Keyword changes are unavailable for managed Google Ads.",
         );
-        return jsonToolResult({
-          status: "approval_required",
-          projectId: cuso.projectId,
-          reviewId: review.id,
-          index: args.index,
-          campaignName: clipUntrustedText(review.name, ADS_TEXT_MAX_CHARS).text,
-          proposalAction: proposal.action,
-          text: clipUntrustedText(proposal.text, ADS_TEXT_MAX_CHARS).text,
-          expiresAt: link.expiresAt,
-          instructions:
-            "The approval link was emailed to the owner's account address; it is not returned here. Tell them to open that email before it expires to confirm this live search ad change (ADR 0077).",
-        });
       }),
   );
 
