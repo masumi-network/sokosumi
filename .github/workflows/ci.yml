@@ -232,11 +232,14 @@ jobs:
         # files in the drift suite), which exceeded vitest's 30 s hook timeout.
         # Keep template copies in memory on this runner. Test Packages uses
         # its own disk-backed container for the larger migration fixtures.
+        # The pull gets a loop of its own: Docker Hub sometimes refuses it.
+        # "Wait for PostgreSQL" ends the job when the database never comes up.
         run: >-
-          nohup docker run --name postgres --publish 5432:5432
+          nohup sh -c 'until docker pull --quiet pgvector/pgvector:pg17; do sleep 5; done;
+          exec docker run --name postgres --publish 5432:5432
           --tmpfs /var/lib/postgresql/data:rw,size=3g
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
-          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off > /tmp/postgres.log 2>&1 &
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off' > /tmp/postgres.log 2>&1 &
 
       - &checkout
         name: Checkout repository
@@ -391,10 +394,13 @@ jobs:
       # started when the database steps below are skipped.
       - name: Start PostgreSQL
         if: env.DATABASE_STEPS == 'true'
+        # The pull gets a loop of its own: Docker Hub sometimes refuses it.
+        # "Wait for PostgreSQL" ends the job when the database never comes up.
         run: >-
-          nohup docker run --name postgres --publish 5432:5432
+          nohup sh -c 'until docker pull --quiet pgvector/pgvector:pg17; do sleep 5; done;
+          exec docker run --name postgres --publish 5432:5432
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
-          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off > /tmp/postgres.log 2>&1 &
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off' > /tmp/postgres.log 2>&1 &
 
       # Depth 2 also fetches the parents of the PR merge commit, which the
       # migration check below reads.
