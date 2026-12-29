@@ -1347,6 +1347,7 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
       reviewId: REVIEW_ID,
       index: 0,
     });
+    expect(tuningReq.isError).toBe(true);
     expect(tuningReq.payload.error).toBe("conflict");
     expect(tuningReq.payload.message).toBe(
       "Keyword changes are unavailable for managed Google Ads.",
