@@ -159,15 +159,11 @@ it("reports Network SQL parity on every PR and merge group and runs the heavy ch
   );
   assert.deepEqual(
     workflow.split(/^jobs:\n/m)[1]?.match(/^ {2}[\w-]+(?=:$)/gm),
-    ["  changes", "  parity-split", "  cache-inventory", "  result"],
+    ["  changes", "  parity-split", "  result"],
   );
   assert.match(
     workflow,
     /^        run: pnpm --filter @sokosumi\/core exec tsx scripts\/check-parity-run\.mts$/m,
-  );
-  assert.match(
-    workflow,
-    /^ {8}# .*\n {8}run: \|\n {10}test -f apps\/web\/src\/lib\/network\/network-cache-inventory\.test\.ts\n {10}pnpm --filter web exec vitest run src\/lib\/network\/network-cache-inventory\.test\.ts --passWithNoTests=false$/m,
   );
   const triggers = workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1];
   assert.ok(triggers);
@@ -182,7 +178,7 @@ it("reports Network SQL parity on every PR and merge group and runs the heavy ch
   assert.doesNotMatch(
     workflow,
     /^\s+ref: main$/m,
-    "parity and inventory must check out the event's revision",
+    "parity must check out the event's revision",
   );
   assert.match(
     workflow,
@@ -202,32 +198,28 @@ it("reports Network SQL parity on every PR and merge group and runs the heavy ch
   ]) {
     assert.ok(relevantPatterns.includes(pattern));
   }
-  for (const job of ["parity-split", "cache-inventory"]) {
-    const body = workflow.split(`\n  ${job}:\n`)[1]?.split(/^ {2}[\w-]+:$/m)[0];
-    assert.match(
-      body ?? "",
-      /^    needs: changes\n    if: needs.changes.outputs.relevant == 'true'$/m,
-    );
-  }
+  assert.match(
+    workflow.split("\n  parity-split:\n")[1]?.split(/^ {2}[\w-]+:$/m)[0] ?? "",
+    /^    needs: changes\n    if: needs.changes.outputs.relevant == 'true'$/m,
+  );
   assert.match(
     workflow,
-    /^  result:\n    name: Network SQL parity\n    needs: \[changes, parity-split, cache-inventory\]\n    if: \$\{\{ always\(\) && !github\.event\.pull_request\.draft \}\}$/m,
+    /^  result:\n    name: Network SQL parity\n    needs: \[changes, parity-split\]\n    if: \$\{\{ always\(\) && !github\.event\.pull_request\.draft \}\}$/m,
   );
   const resultCommand = workflow
-    .split("      - name: Check parity and cache inventory results\n")[1]
+    .split("      - name: Check parity results\n")[1]
     ?.split("        run: |\n")[1];
   assert.ok(resultCommand);
-  for (const [RELEVANT, CHANGES, SPLIT, INVENTORY, expected] of [
-    ["true", "success", "success", "success", 0],
-    ["false", "success", "skipped", "skipped", 0],
-    ["", "failure", "skipped", "skipped", 1],
-    ["true", "success", "failure", "success", 1],
-    ["true", "success", "success", "failure", 1],
-    ["true", "success", "skipped", "success", 1],
-    ["true", "success", "success", "cancelled", 1],
+  for (const [RELEVANT, CHANGES, SPLIT, expected] of [
+    ["true", "success", "success", 0],
+    ["false", "success", "skipped", 0],
+    ["", "failure", "skipped", 1],
+    ["true", "success", "failure", 1],
+    ["true", "success", "skipped", 1],
+    ["true", "success", "cancelled", 1],
   ]) {
     const result = spawnSync("bash", ["-c", resultCommand], {
-      env: { ...process.env, RELEVANT, CHANGES, SPLIT, INVENTORY },
+      env: { ...process.env, RELEVANT, CHANGES, SPLIT },
     });
     assert.equal(result.status, expected, result.stderr?.toString());
   }

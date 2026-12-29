@@ -516,6 +516,8 @@ describe("Web affected-test selection", () => {
     }
     assert.deepEqual(missing, []);
     for (const known of [
+      // `Test Web` is its only CI run, so a PR must never leave it out.
+      "apps/web/src/lib/network/network-cache-inventory.test.ts",
       "apps/web/src/proxy.test.ts",
       "apps/web/src/app/(app)/components/__tests__/chat-list-chrome-cache.test.ts",
       "apps/web/src/lib/clients/core.notifications.browser.client.test.ts",

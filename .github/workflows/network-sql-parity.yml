@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'merge_group'
-      - name: Detect changes to parity and cache inventory inputs
+      - name: Detect changes to parity inputs
         id: filter
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         uses: dorny/paths-filter@v4.0.3
@@ -35,7 +35,7 @@ jobs:
           predicate-quantifier: "every"
           filters: |
             relevant:
-              - '{.github/workflows/network-sql-parity.yml,.github/actions/setup/**,apps/core/**,apps/web/src/**,apps/web/tsconfig.json,packages/database/**,pnpm-lock.yaml}'
+              - '{.github/workflows/network-sql-parity.yml,.github/actions/setup/**,apps/core/**,packages/database/**,pnpm-lock.yaml}'
               - '!**/*.md'
 
   # One run, on a database built from the Network baselines. The run on
@@ -61,10 +61,8 @@ jobs:
           exec docker run --name postgres --publish 5432:5432
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
           --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off' > /tmp/postgres.log 2>&1 &
-      - &checkout
-        uses: actions/checkout@v7
-      - &setup
-        uses: ./.github/actions/setup
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
       - name: Build Core dependencies
         run: pnpm exec turbo run build prisma:generate --filter=@sokosumi/core^... --output-logs=errors-only
       - name: Wait for PostgreSQL
@@ -80,38 +78,20 @@ jobs:
           SPLIT_LAYOUT_RUN: must-pass
         run: pnpm --filter @sokosumi/core exec tsx scripts/check-parity-run.mts
 
-  # Test Web fails on these too; this job puts them behind the required check.
-  cache-inventory:
-    needs: changes
-    if: needs.changes.outputs.relevant == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - *checkout
-      - *setup
-      # Test Web's turbo task builds these first; this job runs the one file.
-      - name: Build Web dependencies
-        run: pnpm exec turbo run build prisma:generate --filter=web^... --output-logs=errors-only
-      - name: Check the cache-site classification
-        # Web's vitest config passes on no match; fail closed if the file moves.
-        run: |
-          test -f apps/web/src/lib/network/network-cache-inventory.test.ts
-          pnpm --filter web exec vitest run src/lib/network/network-cache-inventory.test.ts --passWithNoTests=false
-
   result:
     name: Network SQL parity
-    needs: [changes, parity-split, cache-inventory]
+    needs: [changes, parity-split]
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
-      - name: Check parity and cache inventory results
+      - name: Check parity results
         env:
           RELEVANT: ${{ needs.changes.outputs.relevant }}
           CHANGES: ${{ needs.changes.result }}
           SPLIT: ${{ needs.parity-split.result }}
-          INVENTORY: ${{ needs.cache-inventory.result }}
         run: |
-          case "$RELEVANT:$CHANGES:$SPLIT:$INVENTORY" in
-            true:success:success:success | false:success:skipped:skipped) exit 0 ;;
+          case "$RELEVANT:$CHANGES:$SPLIT" in
+            true:success:success | false:success:skipped) exit 0 ;;
           esac
-          echo "::error::Network SQL parity failed (relevant: $RELEVANT, changes: $CHANGES, split: $SPLIT, cache inventory: $INVENTORY)"
+          echo "::error::Network SQL parity failed (relevant: $RELEVANT, changes: $CHANGES, split: $SPLIT)"
           exit 1
