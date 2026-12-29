@@ -81,12 +81,33 @@ describe("requireAccessToTargetUserData", () => {
         userId: "usr_admin",
         organizationId: null,
         role: "admin",
+        authenticationMethod: "session",
       },
       target,
     );
     expect(ctx.source).toBe("session");
     expect(ctx.userId).toBe("usr_admin");
   });
+
+  it.each(["api_key", "oauth"] as const)(
+    "keeps an admin's %s credential to their own user id",
+    (authenticationMethod) => {
+      const admin = {
+        actor: "user" as const,
+        userId: "usr_admin",
+        organizationId: null,
+        role: "admin",
+        authenticationMethod,
+      };
+
+      expect(() => requireAccessToTargetUserData(admin, target)).toThrow(
+        "Interactive admin session required for this action",
+      );
+      expect(requireAccessToTargetUserData(admin, "usr_admin").userId).toBe(
+        "usr_admin",
+      );
+    },
+  );
 
   it("rejects session non-admin for another user id", () => {
     expect(() =>

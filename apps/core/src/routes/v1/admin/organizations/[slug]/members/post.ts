@@ -12,6 +12,7 @@ import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { requireInteractiveAdminAuthContext } from "@/middleware/auth";
 import {
   adminAddOrganizationMemberBodySchema,
   adminOrganizationMemberOverviewItemSchema,
@@ -23,7 +24,7 @@ const route = createRoute({
   path: "/{slug}/members",
   operationId: "addAdminOrganizationMember",
   description:
-    "Add an existing user as a member of an organization (admin only).",
+    "Add an existing user as a member of an organization (admin only). Adding an owner or admin needs an interactive admin session.",
   tags: ["Admin"],
   request: {
     params: adminOrganizationSlugParamSchema,
@@ -52,6 +53,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { slug } = c.req.valid("param");
     const body = c.req.valid("json");
+    const role = body.role as MemberRole;
+    // The CLI adds plain members with an API key; it never sends another role.
+    if (role !== MemberRole.MEMBER) {
+      requireInteractiveAdminAuthContext(c.var.authContext);
+    }
 
     const organization = await prisma.organization.findUnique({
       where: { slug },
@@ -79,8 +85,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     if (existingMember) {
       throw conflict("User is already a member of this organization");
     }
-
-    const role = body.role as MemberRole;
 
     const member = await prisma.$transaction(async (tx) => {
       const created = await tx.member.create({

@@ -857,7 +857,7 @@ export const listAdminOrganizationMembers = <ThrowOnError extends boolean = fals
 });
 
 /**
- * Add an existing user as a member of an organization (admin only).
+ * Add an existing user as a member of an organization (admin only). Adding an owner or admin needs an interactive admin session.
  */
 export const addAdminOrganizationMember = <ThrowOnError extends boolean = false>(options: Options<AddAdminOrganizationMemberData, ThrowOnError>): RequestResult<AddAdminOrganizationMemberResponses, AddAdminOrganizationMemberErrors, ThrowOnError> => (options.client ?? client).post<AddAdminOrganizationMemberResponses, AddAdminOrganizationMemberErrors, ThrowOnError>({
     responseTransformer: addAdminOrganizationMemberResponseTransformer,

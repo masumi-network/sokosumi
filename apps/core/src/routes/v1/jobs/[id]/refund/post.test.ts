@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { forbidden } from "@/helpers/error";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { stubMemberFindUnique } from "@/test-fixtures/organization-membership";
 import { publicWorkMadeBy, WORK_MAKERS } from "@/test-fixtures/work-made-by";
 
 import mountPostJobRefund from "./post";
@@ -256,6 +257,7 @@ describe("POST /jobs/{id}/refund", () => {
             findUnique: typeof jobFindUniqueMock;
           };
           workspace: { findUnique: typeof workspaceFindUniqueMock };
+          member: { findUnique: typeof stubMemberFindUnique };
         }) => Promise<unknown>,
       ) => {
         if (transactionPhase === "preflight") {
@@ -277,6 +279,7 @@ describe("POST /jobs/{id}/refund", () => {
             findUnique: jobFindUniqueMock,
           },
           workspace: { findUnique: workspaceFindUniqueMock },
+          member: { findUnique: stubMemberFindUnique },
         });
       },
     );

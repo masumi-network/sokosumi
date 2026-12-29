@@ -57,15 +57,18 @@ const app = new OpenAPIHonoWithAuth({
 });
 
 app.use("*", requireAdmin);
-// Money, membership and private content need a browser session. The operations
-// the CLI runs (agent-surface/admin.json) stay on the role check above.
+// Money, membership, vendor trust and private content need a browser session.
+// The operations the CLI runs (agent-surface/admin.json) stay on the role check
+// above; adding a member asks for a session itself when the role is elevated.
 for (const path of [
+  "/ad-evals/export",
   "/credits/*",
   "/invoices/*",
   "/matched-channels/*",
   "/task-payment-claims/*",
   "/task-x402-payments/*",
   "/tasks/*",
+  "/vendors/*",
 ]) {
   app.use(path, requireInteractiveAdmin);
 }

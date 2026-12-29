@@ -199,6 +199,23 @@ describe("GET /organizations/{id}/billing-details", () => {
     expect(getOrganizationBillingDetailsMock).not.toHaveBeenCalled();
   });
 
+  it("checks membership for an OAuth token of a platform admin", async () => {
+    const response = await createApp({
+      actor: "user",
+      userId: "admin_123",
+      organizationId: null,
+      role: "admin",
+      authenticationMethod: "oauth",
+    }).request("http://localhost/org_123/billing-details");
+
+    expect(response.status).toBe(200);
+    expect(getOrganizationBillingDetailsMock).toHaveBeenCalledWith(
+      "org_123",
+      "admin_123",
+    );
+    expect(getOrganizationBillingDetailsByIdMock).not.toHaveBeenCalled();
+  });
+
   it("returns empty billing details when no stripe customer is provisioned", async () => {
     getOrganizationBillingDetailsMock.mockResolvedValue({
       stripeCustomerId: null,

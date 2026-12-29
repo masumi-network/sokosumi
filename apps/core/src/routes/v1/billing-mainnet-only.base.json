@@ -2498,8 +2498,17 @@
           "values": ["11111111-1111-4111-8111-111111111101", "0"]
         },
         {
-          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"stripeCustomerId\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["11111111-1111-4111-8111-111111111105", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\", \"shared\".\"member\".\"organizationId\", \"shared\".\"member\".\"role\", \"shared\".\"member\".\"seatAssignedAt\", \"shared\".\"member\".\"createdAt\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "values": [
+            "11111111-1111-4111-8111-111111111102",
+            "11111111-1111-4111-8111-111111111105",
+            "1",
+            "0"
+          ]
         }
       ]
     },
@@ -2537,8 +2546,17 @@
           "values": ["11111111-1111-4111-8111-111111111101", "0"]
         },
         {
-          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"stripeCustomerId\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["11111111-1111-4111-8111-111111111105", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\", \"shared\".\"member\".\"organizationId\", \"shared\".\"member\".\"role\", \"shared\".\"member\".\"seatAssignedAt\", \"shared\".\"member\".\"createdAt\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "values": [
+            "11111111-1111-4111-8111-111111111102",
+            "11111111-1111-4111-8111-111111111105",
+            "1",
+            "0"
+          ]
         }
       ]
     },
