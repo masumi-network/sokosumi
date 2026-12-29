@@ -697,14 +697,65 @@ export const cmoCalendarEntrySchema = z.object({
 });
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
 
+/** Who acted in the Alexa review: the review agent (CLI) or a person (Web). */
+export const socialPostReviewActorSchema = z.object({
+  kind: z.enum(["agent", "person"]),
+  name: z.string().trim().min(1).max(80),
+});
+export type SocialPostReviewActor = z.infer<typeof socialPostReviewActorSchema>;
+
+export const SOCIAL_POST_REVIEW_TEXT_MAX = 4000;
+export const SOCIAL_POST_REVIEW_HISTORY_MAX = 10;
+
+const socialPostReviewMediaSchema = z.object({
+  url: z.string().max(2000),
+  kind: z.enum(["image", "gif", "video"]),
+});
+
+/** One step of the Alexa review, newest last, with what it changed. */
+export const socialPostReviewHistoryEntrySchema = z.object({
+  action: z.enum([
+    "approved",
+    "rewritten",
+    "regenerated",
+    "flagged",
+    "media_replaced",
+  ]),
+  at: z.string().max(40),
+  by: socialPostReviewActorSchema,
+  reason: z.string().trim().max(400).nullable().optional(),
+  textBefore: z.string().max(SOCIAL_POST_REVIEW_TEXT_MAX).optional(),
+  textAfter: z.string().max(SOCIAL_POST_REVIEW_TEXT_MAX).optional(),
+  mediaBefore: z.array(socialPostReviewMediaSchema).max(20).optional(),
+  mediaAfter: z.array(socialPostReviewMediaSchema).max(20).optional(),
+  target: z.enum(["copy", "visual", "both"]).optional(),
+  /** The kind of piece a remake was asked to become. */
+  pieceKind: z.enum(["image", "video", "text"]).optional(),
+});
+export type SocialPostReviewHistoryEntry = z.infer<
+  typeof socialPostReviewHistoryEntrySchema
+>;
+
+/** A post the review agent could not decide alone: a person answers it. */
+export const socialPostHumanCallSchema = z.object({
+  status: z.literal("open"),
+  note: z.string().trim().min(1).max(400),
+  flaggedAt: z.string().max(40),
+  by: socialPostReviewActorSchema,
+});
+export type SocialPostHumanCall = z.infer<typeof socialPostHumanCallSchema>;
+
 export const socialPostHumanReviewSchema = z.object({
   /**
    * `flagged`: Studio's reviewers still saw problems in the made video, so
    * the post waits for a person instead of being scheduled (`findings`).
    */
   status: z.enum(["approved", "regenerating", "flagged"]),
+  /** The name customers see on the badge; `reviewedBy` says who acted. */
   reviewerName: z.string().trim().min(1).max(80),
   reviewedAt: z.string().max(40),
+  reviewedBy: socialPostReviewActorSchema.optional(),
+  reason: z.string().trim().max(400).nullable().optional(),
   note: z.string().trim().max(400).nullable().optional(),
   /** The reviewer changed the post's words or first comment before approving. */
   edited: z.boolean().optional(),
@@ -772,6 +823,12 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     textAuthored: z.boolean().optional(),
     /** Human quality review state (Alexa-In-The-Loop). */
     humanReview: socialPostHumanReviewSchema.nullable().optional(),
+    /** Every Alexa review step, newest last; kept across remakes. */
+    reviewHistory: z
+      .array(socialPostReviewHistoryEntrySchema)
+      .max(SOCIAL_POST_REVIEW_HISTORY_MAX)
+      .optional(),
+    humanCall: socialPostHumanCallSchema.nullable().optional(),
     postedBy: cmoCalendarEntrySchema.shape.postedBy,
   });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;

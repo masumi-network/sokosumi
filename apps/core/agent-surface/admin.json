@@ -66,6 +66,41 @@
       "mcp": false,
       "reason": "Admin back office stays off MCP."
     },
+    "GET /admin/cmo-review/stuck": {
+      "cli": "cmo-review stuck",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "POST /admin/cmo-review/{postId}/flag": {
+      "cli": "cmo-review flag",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "POST /admin/cmo-review/{postId}/cancel": {
+      "cli": "cmo-review cancel",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "POST /admin/cmo-review/{postId}/media/upload": {
+      "cli": "cmo-review replace-media",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "POST /admin/cmo-review/{postId}/media": {
+      "cli": "cmo-review replace-media",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "GET /admin/cmo-review/projects/{projectId}/brand": {
+      "cli": "cmo-review brand",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "POST /admin/cmo-review/projects/{projectId}/cancel-overdue": {
+      "cli": "cmo-review cancel-overdue",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
     "POST /admin/cmo-review/respace": {
       "cli": "cmo-review respace",
       "mcp": false,

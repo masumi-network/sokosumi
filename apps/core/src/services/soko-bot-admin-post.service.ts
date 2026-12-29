@@ -92,6 +92,26 @@ function botDrive(bot: Awaited<ReturnType<typeof liveBot>>) {
   throw unprocessableEntity("This Soko Bot has no Drive");
 }
 
+/** Where an upload named `filename` lands in the bot's Content Studio folder. */
+export async function adminSokoBotUploadPathname(
+  sokoBotId: string,
+  filename: string,
+): Promise<string> {
+  return botDrive(await liveBot(sokoBotId)).pathname(
+    clampDriveFileName(filename),
+  );
+}
+
+/** True when `pathname` is a file name directly in the bot's Content Studio folder. */
+export async function isAdminSokoBotUploadPathname(
+  sokoBotId: string,
+  pathname: string,
+): Promise<boolean> {
+  const name = pathname.split("/").pop() ?? "";
+  if (!name) return false;
+  return botDrive(await liveBot(sokoBotId)).pathname(name) === pathname;
+}
+
 /** A direct Blob upload into the bot's Content Studio folder. */
 export async function createAdminSokoBotUpload(input: {
   sokoBotId: string;

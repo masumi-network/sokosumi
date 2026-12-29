@@ -44,7 +44,9 @@ import type {
   AddNewsletterSubscribersFromContactsRequest,
   AgentStatus,
   AggregateAdminTaskX402PaymentsByAgentData,
+  ApproveAdminCmoReviewPostData,
   CreateAdminBadgeCampaignData,
+  CreateAdminCmoReviewMediaUploadData,
   CreateAdminCmoWaitlistEntryData,
   CreateAdminVendorData,
   CreateChatRoomMessageRequest,
@@ -60,6 +62,7 @@ import type {
   DeleteProjectsByIdSocialConnectionsByConnectionIdData,
   DeleteTasksByIdShareError,
   DraftNewsletterIssueRequest,
+  FlagAdminCmoReviewPostData,
   GetAgentsByIdJobsData,
   GetAgentsByIdReviewsData,
   GetAgentsData,
@@ -203,6 +206,7 @@ import type {
   PutUsersByIdDesignMdData,
   RefundAdminTaskX402PaymentData,
   RegenerateAdminCmoReviewPostData,
+  ReplaceAdminCmoReviewMediaData,
   ResolveAdminTaskX402PaymentData,
   RewriteAdminCmoReviewPostData,
   ScheduleNewsletterIssueRequest,
@@ -221,8 +225,11 @@ import {
   approveAdminCmoReviewPost as coreApproveAdminCmoReviewPost,
   archiveAdminMatchedChannel as coreArchiveAdminMatchedChannel,
   assignAdminOrganizationMemberSeat as coreAssignAdminOrganizationMemberSeat,
+  cancelAdminCmoReviewOverdue as coreCancelAdminCmoReviewOverdue,
+  cancelAdminCmoReviewPost as coreCancelAdminCmoReviewPost,
   claimCoupon as coreClaimCoupon,
   createAdminBadgeCampaign as coreCreateAdminBadgeCampaign,
+  createAdminCmoReviewMediaUpload as coreCreateAdminCmoReviewMediaUpload,
   createAdminCmoWaitlistEntry as coreCreateAdminCmoWaitlistEntry,
   createAdminFreeCreditGrant as coreCreateAdminFreeCreditGrant,
   createAdminInvoice as coreCreateAdminInvoice,
@@ -273,7 +280,9 @@ import {
   deleteUsersByIdOauthConsentsByConsentId as coreDeleteUsersByIdOauthConsentsByConsentId,
   deleteUsersByIdWorkspacesByWorkspaceId as coreDeleteUsersByIdWorkspacesByWorkspaceId,
   endAdminBadgeCampaign as coreEndAdminBadgeCampaign,
+  flagAdminCmoReviewPost as coreFlagAdminCmoReviewPost,
   getAdminAgent as coreGetAdminAgent,
+  getAdminCmoReviewBrand as coreGetAdminCmoReviewBrand,
   getAdminInvoice as coreGetAdminInvoice,
   getAdminMatchedChannel as coreGetAdminMatchedChannel,
   getAdminOrganizationBySlug as coreGetAdminOrganizationBySlug,
@@ -436,6 +445,7 @@ import {
   listAdminAgents as coreListAdminAgents,
   listAdminBadgeCampaigns as coreListAdminBadgeCampaigns,
   listAdminCmoReviewQueue as coreListAdminCmoReviewQueue,
+  listAdminCmoReviewStuck as coreListAdminCmoReviewStuck,
   listAdminCmoWaitlist as coreListAdminCmoWaitlist,
   listAdminInvoices as coreListAdminInvoices,
   listAdminMatchedChannels as coreListAdminMatchedChannels,
@@ -616,6 +626,7 @@ import {
   removeAdminMatchedChannelParticipant as coreRemoveAdminMatchedChannelParticipant,
   removeAdminOrganizationMember as coreRemoveAdminOrganizationMember,
   removeProjectCompetitor as coreRemoveProjectCompetitor,
+  replaceAdminCmoReviewMedia as coreReplaceAdminCmoReviewMedia,
   resolveAdminTaskX402Payment as coreResolveAdminTaskX402Payment,
   restoreAdminMatchedChannel as coreRestoreAdminMatchedChannel,
   restoreProjectCompetitor as coreRestoreProjectCompetitor,
@@ -5893,16 +5904,132 @@ export function createCoreClient(getClient: GetCoreClient) {
     return response.data;
   }
 
-  async function approveAdminCmoReviewPost(postId: string) {
+  async function approveAdminCmoReviewPost(
+    postId: string,
+    body?: ApproveAdminCmoReviewPostData["body"],
+  ) {
     const response = await executeCoreOperation(
       getClient,
       (client) =>
         coreApproveAdminCmoReviewPost({
           client,
           path: { postId },
+          ...(body ? { body } : {}),
           cache: "no-store",
         }),
       "Failed to approve CMO post",
+    );
+
+    return response.data;
+  }
+
+  async function listAdminCmoReviewStuck() {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) => coreListAdminCmoReviewStuck({ client, cache: "no-store" }),
+      "Failed to fetch stuck CMO posts",
+    );
+
+    return response.data;
+  }
+
+  async function flagAdminCmoReviewPost(
+    postId: string,
+    body: NonNullable<FlagAdminCmoReviewPostData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreFlagAdminCmoReviewPost({
+          client,
+          path: { postId },
+          body,
+          cache: "no-store",
+        }),
+      "Failed to flag CMO post",
+    );
+
+    return response.data;
+  }
+
+  async function cancelAdminCmoReviewPost(postId: string) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreCancelAdminCmoReviewPost({
+          client,
+          path: { postId },
+          cache: "no-store",
+        }),
+      "Failed to cancel CMO post",
+    );
+
+    return response.data;
+  }
+
+  async function cancelAdminCmoReviewOverdue(projectId: string) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreCancelAdminCmoReviewOverdue({
+          client,
+          path: { projectId },
+          cache: "no-store",
+        }),
+      "Failed to cancel overdue CMO posts",
+    );
+
+    return response.data;
+  }
+
+  async function getAdminCmoReviewBrand(projectId: string) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetAdminCmoReviewBrand({
+          client,
+          path: { projectId },
+          cache: "no-store",
+        }),
+      "Failed to fetch brand facts",
+    );
+
+    return response.data;
+  }
+
+  async function createAdminCmoReviewMediaUpload(
+    postId: string,
+    body: NonNullable<CreateAdminCmoReviewMediaUploadData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreCreateAdminCmoReviewMediaUpload({
+          client,
+          path: { postId },
+          body,
+          cache: "no-store",
+        }),
+      "Failed to start the media upload",
+    );
+
+    return response.data;
+  }
+
+  async function replaceAdminCmoReviewMedia(
+    postId: string,
+    body: NonNullable<ReplaceAdminCmoReviewMediaData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreReplaceAdminCmoReviewMedia({
+          client,
+          path: { postId },
+          body,
+          cache: "no-store",
+        }),
+      "Failed to replace the post's media",
     );
 
     return response.data;
@@ -7676,6 +7803,13 @@ export function createCoreClient(getClient: GetCoreClient) {
     approveAdminCmoReviewPost,
     rewriteAdminCmoReviewPost,
     regenerateAdminCmoReviewPost,
+    listAdminCmoReviewStuck,
+    flagAdminCmoReviewPost,
+    cancelAdminCmoReviewPost,
+    cancelAdminCmoReviewOverdue,
+    getAdminCmoReviewBrand,
+    createAdminCmoReviewMediaUpload,
+    replaceAdminCmoReviewMedia,
     listAdminCmoWaitlist,
     createAdminCmoWaitlistEntry,
     updateAdminCmoWaitlistEntry,

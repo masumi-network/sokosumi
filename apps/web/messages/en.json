@@ -9356,8 +9356,6 @@
         "rewriteSuccess": "Saved and marked Alexa-Approved.",
         "regenerateFailed": "Could not queue regeneration. Please try again.",
         "regenerateSuccess": "Sent back for regeneration.",
-        "remainingCount": "{count} left",
-        "pendingCount": "{count} pending review",
         "allCaughtUpBadge": "All caught up",
         "reviewedCount": "{count} reviewed this session",
         "refresh": "Refresh",
@@ -9400,6 +9398,106 @@
           "facebook": "Facebook",
           "tiktok": "TikTok",
           "youtube": "YouTube"
+        },
+        "dueSoonCount": "{count} due in 48h",
+        "laterCount": "{count} later",
+        "dueSoonBadge": "Due in 48h",
+        "dueSoonEmptyTitle": "Nothing due in the next 48 hours.",
+        "dueSoonEmptyDescription": "{count, plural, one {# later post waits} other {# later posts wait}} below.",
+        "showLater": "Show {count, plural, one {# later post} other {# later posts}}",
+        "hideLater": "Hide later posts",
+        "reasonPlaceholder": "Reason (optional), kept on the history",
+        "pieceKindLabel": "Make it:",
+        "pieceKinds": {
+          "keep": "Same kind",
+          "image": "Image",
+          "video": "Video",
+          "text": "Text only"
+        },
+        "frames": {
+          "play": "Play from {time}"
+        },
+        "replaceMedia": {
+          "button": "Replace media",
+          "uploading": "Uploading {percent}%",
+          "success": "Media replaced. The post stays in the queue for approval.",
+          "failed": "Could not replace the media."
+        },
+        "history": {
+          "title": "Already done",
+          "agent": "Agent",
+          "person": "Person",
+          "actions": {
+            "approved": "{name} approved",
+            "rewritten": "{name} rewrote the text",
+            "regenerated": "{name} sent it to be remade",
+            "flagged": "{name} asked for a human call",
+            "media_replaced": "{name} replaced the media"
+          },
+          "madeInto": "as {kind, select, image {an image} video {a video} other {text only}}",
+          "reason": "Why: {reason}",
+          "before": "Before",
+          "after": "After",
+          "mediaBefore": "Old media",
+          "mediaAfter": "New media"
+        },
+        "humanCalls": {
+          "title": "Needs a human call",
+          "description": "The review agent left these for a person. Acting on one closes the question.",
+          "count": "{count, plural, one {# human call} other {# human calls}}",
+          "flaggedBy": "Asked by {name} · {time}",
+          "approve": "Approve",
+          "cancelPost": "Cancel post",
+          "remake": "Remake",
+          "confirmRemake": "Send to remake",
+          "remakeNotePlaceholder": "Optional note for the remake",
+          "cancelTitle": "Cancel this post?",
+          "cancelDescription": "It will not go out. This is the same cancel the customer has in Social.",
+          "keep": "Keep it",
+          "failed": "Could not do that. Please try again.",
+          "done": {
+            "approve": "Approved.",
+            "cancel": "Post canceled.",
+            "remake": "Sent back to be remade."
+          }
+        },
+        "remaking": {
+          "title": "Remaking",
+          "description": "Sent back to Cuso. Each post returns to the queue when its new version is ready.",
+          "requestedBy": "asked by {name} · {time}",
+          "job": "Remaking {step}: {status}",
+          "waiting": "Remaking: waiting for Cuso to start"
+        },
+        "stuck": {
+          "title": "Stuck posts",
+          "description": "Posts past their time, failed, or held by the publisher, per workspace.",
+          "truncated": "Showing the first 2,000 stuck posts.",
+          "postCount": "{count, plural, one {# post} other {# posts}}",
+          "overdueCount": "{count} overdue",
+          "cancelOverdue": "Cancel overdue",
+          "confirmTitle": "Cancel {count, plural, one {# overdue post} other {# overdue posts}} for {name}?",
+          "confirmDescription": "They will not go out, even after the account is reconnected. Each one is canceled the way the customer would cancel it in Social.",
+          "confirmAction": "Cancel {count, plural, one {# post} other {# posts}}",
+          "keep": "Keep them",
+          "canceled": "{count, plural, one {# post canceled.} other {# posts canceled.}}",
+          "partial": "{canceled} canceled, {failed} could not be canceled.",
+          "more": "More overdue posts are left. Run it again.",
+          "failed": "Could not cancel the overdue posts."
+        },
+        "brand": {
+          "title": "Brand facts",
+          "loading": "Loading brand facts…",
+          "loadFailed": "Could not load the brand facts.",
+          "rules": "Customer rules",
+          "rulesEmpty": "No standing rules yet.",
+          "summary": "Brand",
+          "tone": "Tone",
+          "do": "Do",
+          "dont": "Don't",
+          "neverSay": "Never say",
+          "month": "Plan for {month}",
+          "goals": "Goals",
+          "brief": "Brief"
         }
       },
       "CmoWaitlist": {

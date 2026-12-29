@@ -85,7 +85,7 @@ test("cmo-review queue passes pagination and filter query parameters", async () 
   assert.deepEqual(JSON.parse(f.output.join("")), body);
 });
 
-test("cmo-review approve sends an empty POST body and rejects --input-json", async () => {
+test("cmo-review approve sends no body by default and an optional reason", async () => {
   const body = {
     data: { postId: "post-1", status: "SCHEDULED", reviewerName: "Alexa" },
   };
@@ -100,21 +100,23 @@ test("cmo-review approve sends an empty POST body and rejects --input-json", asy
   ]);
   assert.deepEqual(JSON.parse(f.output.join("")), body);
 
-  await assert.rejects(
-    () =>
-      runCli(
-        [
-          ...API,
-          "cmo-review",
-          "approve",
-          "post-1",
-          "--input-json",
-          '{"ignored":true}',
-        ],
-        f.deps,
-      ),
-    /takes no --input-json or --input-file/i,
+  await runCli(
+    [
+      ...API,
+      "cmo-review",
+      "approve",
+      "post-1",
+      "--input-json",
+      '{"reason":"Checked the customer rules"}',
+      "--json",
+    ],
+    f.deps,
   );
+  assert.deepEqual(f.calls[1], {
+    method: "POST",
+    url: "https://fixture.invalid/v1/admin/cmo-review/post-1/approve",
+    body: { reason: "Checked the customer rules" },
+  });
 });
 
 test("cmo-review rewrite sends text and firstComment edits", async () => {

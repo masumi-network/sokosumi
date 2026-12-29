@@ -155,6 +155,34 @@ const POST_AS_BOT: CliSurfaceFixture = {
         : core(request),
 };
 
+/** `cmo-review replace-media` with a local file: upload grant, Blob PUT, replace. */
+const REPLACE_MEDIA: CliSurfaceFixture = {
+  argv: [
+    ...API,
+    "cmo-review",
+    "replace-media",
+    "post-1",
+    "--input-json",
+    JSON.stringify({
+      file: fileURLToPath(new URL("../../package.json", import.meta.url)),
+      reason: "The customer sent their own photo",
+    }),
+  ],
+  response: (request) =>
+    request === "POST /admin/cmo-review/post-1/media/upload"
+      ? {
+          data: {
+            pathname: "drive/package.json",
+            upload: {
+              uploadUrl: "https://blob.fixture.invalid/drive/package.json",
+              pathname: "drive/package.json",
+              headers: { "Content-Type": "application/json" },
+            },
+          },
+        }
+      : core(request),
+};
+
 /**
  * Runs `runtime serve`'s agent without the OS sandbox: these fixtures check
  * the ACP and Core protocol on every host, and `chat-runtime.test.ts` proves
@@ -320,6 +348,31 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"target":"copy"}',
       "--json",
     ],
+  },
+  "GET /admin/cmo-review/stuck": {
+    argv: [...API, "cmo-review", "stuck", "--json"],
+  },
+  "POST /admin/cmo-review/{postId}/flag": {
+    argv: [
+      ...API,
+      "cmo-review",
+      "flag",
+      "post-1",
+      "--input-json",
+      '{"note":"Commercial due today 20:30 UTC: approve, cancel or remake?"}',
+      "--json",
+    ],
+  },
+  "POST /admin/cmo-review/{postId}/cancel": {
+    argv: [...API, "cmo-review", "cancel", "post-1", "--json"],
+  },
+  "POST /admin/cmo-review/{postId}/media/upload": REPLACE_MEDIA,
+  "POST /admin/cmo-review/{postId}/media": REPLACE_MEDIA,
+  "GET /admin/cmo-review/projects/{projectId}/brand": {
+    argv: [...API, "cmo-review", "brand", "project-1", "--json"],
+  },
+  "POST /admin/cmo-review/projects/{projectId}/cancel-overdue": {
+    argv: [...API, "cmo-review", "cancel-overdue", "project-1", "--json"],
   },
   "POST /admin/cmo-review/respace": {
     argv: [

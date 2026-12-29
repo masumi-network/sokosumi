@@ -1,4 +1,3 @@
-import type { AdminCmoReviewQueueResponse } from "@sokosumi/core-client";
 import type { Metadata } from "next";
 import { unstable_rethrow } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -15,25 +14,31 @@ export const metadata: Metadata = {
     "Alexa-In-The-Loop human quality review queue for upcoming CMO social posts",
 };
 
+async function readOrNull<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    unstable_rethrow(error);
+    return null;
+  }
+}
+
 export default async function AdminCmoReviewPage() {
   const [, t] = await Promise.all([
     requireAdminSession(),
     getTranslations("App.Admin.CmoReview"),
   ]);
 
-  let queue: AdminCmoReviewQueueResponse | null = null;
-  try {
-    queue = await coreClient.listAdminCmoReviewQueue({ limit: 50 });
-  } catch (error) {
-    unstable_rethrow(error);
-    queue = null;
-  }
+  const [queue, stuck] = await Promise.all([
+    readOrNull(() => coreClient.listAdminCmoReviewQueue({ limit: 50 })),
+    readOrNull(() => coreClient.listAdminCmoReviewStuck()),
+  ]);
 
   return (
     <div className="min-h-full w-full">
       <div className="w-full space-y-6 py-2">
         {queue ? (
-          <CmoReviewDeck initialQueue={queue} />
+          <CmoReviewDeck initialQueue={queue} initialStuck={stuck} />
         ) : (
           <p className="text-destructive text-sm">{t("loadFailed")}</p>
         )}
