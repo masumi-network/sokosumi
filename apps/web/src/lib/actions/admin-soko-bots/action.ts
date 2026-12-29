@@ -19,10 +19,9 @@ import {
   toActionResult,
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
+import { toAdminActionError } from "@/lib/actions/errors/admin-action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { assertAdminSession } from "@/lib/auth/admin-access";
-import { isAdminAccessRequiredError } from "@/lib/auth/errors";
-import { toCoreApiActionError } from "@/lib/clients/core.client";
 import { adminSokoBotService } from "@/lib/services/admin-soko-bot.service";
 import {
   ADMIN_SOKO_BOT_ACTIONS,
@@ -114,13 +113,6 @@ const migrateVersionsSchema = z.object({
   notifyOwners: z.boolean().optional(),
 });
 
-function mapError(error: unknown): ActionError {
-  if (isAdminAccessRequiredError(error)) {
-    return { code: CommonErrorCode.UNAUTHORIZED, message: error.message };
-  }
-  return toCoreApiActionError(error);
-}
-
 interface ListParams extends AuthenticatedRequest {
   query?: unknown;
   limit?: unknown;
@@ -142,7 +134,7 @@ export const listAdminSokoBotsAction = withSession<
     }
     return toActionResult(ok(await adminSokoBotService.list(parsed.data)));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -184,7 +176,7 @@ export const loadAdminSokoBotChatPageAction = withSession<
       ),
     );
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -204,7 +196,7 @@ export const getAdminSokoBotTurnConversationAction = withSession<
       ok(await adminSokoBotService.turnConversation(parsed.data)),
     );
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -241,7 +233,7 @@ export const performAdminSokoBotAction = withSession<
     revalidatePath(`${ADMIN_SOKO_BOTS_ROUTE}/${parsed.data.sokoBotId}`);
     return toActionResult(ok(detail));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -272,7 +264,7 @@ export const setAdminSokoBotAvatarCodeAction = withSession<
     revalidatePath(`${ADMIN_SOKO_BOTS_ROUTE}/${sokoBotId}`);
     return toActionResult(ok(result));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -297,7 +289,7 @@ export const deleteAdminSokoBotAction = withSession<
     revalidatePath(ADMIN_SOKO_BOTS_ROUTE);
     return toActionResult(ok(result));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -356,7 +348,7 @@ export const deleteAllAdminCusosAction = withSession<
     revalidatePath(ADMIN_SOKO_BOTS_ROUTE);
     return toActionResult(ok({ deleted, failed }));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -403,7 +395,7 @@ export const setSokoBotAvailabilityAction = withSession<
     revalidatePath(SOKO_BOT_ROUTE);
     return toActionResult(ok(availability));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -434,7 +426,7 @@ export const createAdminSokoBotVersionAction = withSession<
     revalidateVersionPaths(version.id);
     return toActionResult(ok(version));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -464,7 +456,7 @@ export const updateAdminSokoBotVersionAction = withSession<
     revalidateVersionPaths(parsed.data.slug);
     return toActionResult(ok(version));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -488,7 +480,7 @@ export const archiveAdminSokoBotVersionAction = withSession<
     revalidateVersionPaths(parsed.data);
     return toActionResult(ok(undefined));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -518,7 +510,7 @@ export const setAdminSokoBotVersionAction = withSession<
     revalidatePath(ADMIN_SOKO_BOTS_ROUTE);
     return toActionResult(ok(detail));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -543,7 +535,7 @@ export const notifyAdminCusoOwnerAction = withSession<
     revalidatePath(`${ADMIN_SOKO_BOTS_ROUTE}/${sokoBotId}`);
     return toActionResult(ok(detail));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -572,7 +564,7 @@ export const migrateAdminSokoBotVersionsAction = withSession<
     revalidateVersionPaths(parsed.data.toVersionId);
     return toActionResult(ok(result));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -592,6 +584,6 @@ export const promoteAdminSokoBotVersionAction = withSession<
     revalidateVersionPaths(parsed.data);
     return toActionResult(ok(result));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });

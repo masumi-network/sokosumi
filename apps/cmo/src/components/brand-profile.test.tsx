@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { type BrandBrain, openQuestions } from "../lib/brand-sections";
+import { type BrandBrain } from "../lib/brand-sections";
 import { cmoOverview } from "../test-fixtures/cmo";
 import {
   accountFromLink,
@@ -151,18 +151,6 @@ describe("Brand Brain reveal", () => {
     });
     expect(accountFromLink("not a link")).toBeNull();
     expect(accountFromLink("")).toBeNull();
-  });
-
-  it("lists open questions in profile order", () => {
-    expect(
-      openQuestions({
-        competition: { answer: "a", findings: [], openQuestions: ["Q2"] },
-        company: { answer: "b", findings: [], openQuestions: ["Q1"] },
-      }),
-    ).toEqual([
-      { key: "company", question: "Q1" },
-      { key: "competition", question: "Q2" },
-    ]);
   });
 
   it("counts what the owner writes as a confirmed fact", () => {

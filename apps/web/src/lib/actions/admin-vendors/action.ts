@@ -9,10 +9,9 @@ import {
   toActionResult,
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
+import { toAdminActionError } from "@/lib/actions/errors/admin-action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { assertAdminSession } from "@/lib/auth/admin-access";
-import { isAdminAccessRequiredError } from "@/lib/auth/errors";
-import { toCoreApiActionError } from "@/lib/clients/core.client";
 import { adminVendorService } from "@/lib/services/admin-vendor.service";
 import {
   type AuthenticatedRequest,
@@ -60,16 +59,6 @@ function revalidateAdminVendorRoutes(vendorId?: string) {
   if (vendorId) {
     revalidatePath(`/admin/vendors/${vendorId}`);
   }
-}
-
-function toAdminActionError(error: unknown): ActionError {
-  if (isAdminAccessRequiredError(error)) {
-    return {
-      code: CommonErrorCode.UNAUTHORIZED,
-      message: "Admin access required",
-    };
-  }
-  return toCoreApiActionError(error);
 }
 
 interface CreateAdminVendorParameters extends AuthenticatedRequest {

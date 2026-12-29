@@ -1,5 +1,7 @@
 import type { ErrorEvent } from "@sentry/nextjs";
 
+import { getStackFrameFilenames } from "@/lib/sentry/stack-frame-filenames";
+
 /**
  * React DevTools injects `hook.js` into the page. When the extension probes
  * fiber metadata it can throw `Cannot read properties of undefined (reading
@@ -19,14 +21,6 @@ const extensionOnlyStackFilenamePatterns: RegExp[] = [
   /^moz-extension:/i,
   /^safari-extension:/i,
 ];
-
-function getStackFrameFilenames(event: ErrorEvent): string[] {
-  const frames = event.exception?.values?.[0]?.stacktrace?.frames ?? [];
-
-  return frames
-    .map((frame) => frame.filename)
-    .filter((filename): filename is string => typeof filename === "string");
-}
 
 export function isBrowserExtensionOnlyStackError(event: ErrorEvent): boolean {
   const filenames = getStackFrameFilenames(event);
