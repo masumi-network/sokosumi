@@ -14,6 +14,8 @@ export interface CliCommandCatalogEntry {
   readonly operation?: `${CoreMethod} /${string}`;
   /** The operation takes no JSON body: the command refuses --input-json like a read. */
   readonly noBody?: true;
+  /** The operation's JSON body is optional: the command sends --input-json when given, else none. */
+  readonly optionalBody?: true;
   /** A DELETE whose operation takes a JSON body: the command needs --input-json like a write. */
   readonly body?: true;
   /** Deprecated: still runs, but help leaves it out. */
@@ -2831,10 +2833,42 @@ export const CLI_COMMAND_CATALOG = [
     operation: "GET /admin/cmo-review/queue",
   },
   {
+    command: "cmo-review stuck",
+    usage: "",
+    operation: "GET /admin/cmo-review/stuck",
+  },
+  {
     command: "cmo-review approve",
-    usage: "POST_ID",
+    usage: "POST_ID [--input-json JSON]",
     operation: "POST /admin/cmo-review/{postId}/approve",
+    optionalBody: true,
+  },
+  {
+    command: "cmo-review flag",
+    usage: "POST_ID --input-json JSON",
+    operation: "POST /admin/cmo-review/{postId}/flag",
+  },
+  {
+    command: "cmo-review cancel",
+    usage: "POST_ID",
+    operation: "POST /admin/cmo-review/{postId}/cancel",
     noBody: true,
+  },
+  {
+    command: "cmo-review replace-media",
+    usage: "POST_ID --input-json JSON",
+    operation: "POST /admin/cmo-review/{postId}/media",
+  },
+  {
+    command: "cmo-review brand",
+    usage: "PROJECT_ID",
+    operation: "GET /admin/cmo-review/projects/{projectId}/brand",
+  },
+  {
+    command: "cmo-review cancel-overdue",
+    usage: "PROJECT_ID [--input-json JSON]",
+    operation: "POST /admin/cmo-review/projects/{projectId}/cancel-overdue",
+    optionalBody: true,
   },
   {
     command: "cmo-review rewrite",

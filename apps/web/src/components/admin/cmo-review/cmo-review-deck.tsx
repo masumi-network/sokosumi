@@ -3,6 +3,7 @@
 import type {
   AdminCmoReviewQueueItem,
   AdminCmoReviewQueueResponse,
+  AdminCmoReviewStuckResponse,
   SocialPost,
 } from "@sokosumi/core-client";
 import {
@@ -10,6 +11,8 @@ import {
   ArrowRight,
   Calendar,
   Check,
+  ChevronDown,
+  ChevronRight,
   PenLine,
   RefreshCw,
   RotateCcw,
@@ -30,14 +33,34 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useInterval } from "@/hooks/effects/use-interval";
 import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
 import {
   approveAdminCmoReviewPostAction,
   fetchAdminCmoReviewQueueAction,
+  fetchAdminCmoReviewStuckAction,
   regenerateAdminCmoReviewPostAction,
   rewriteAdminCmoReviewPostAction,
 } from "@/lib/actions/admin-cmo-review/action";
 import { cn } from "@/lib/utils";
+
+import { CmoReviewBrandPanel } from "./cmo-review-brand-panel";
+import { CmoReviewHistory } from "./cmo-review-history";
+import {
+  CmoReviewHumanCalls,
+  type HumanCallRemake,
+} from "./cmo-review-human-calls";
+import { CmoReviewRemaking } from "./cmo-review-remaking";
+import { CmoReviewReplaceMedia } from "./cmo-review-replace-media";
+import { CmoReviewStuck } from "./cmo-review-stuck";
+import { CmoReviewVideoFrames } from "./cmo-review-video-frames";
+
+/** While a remake is in flight the queue rereads this often, so it comes back on its own. */
+const REMAKE_POLL_MS = 60_000;
+/** Coming back to the tab rereads the queue when the last read is older than this. */
+const FOCUS_REFRESH_MS = 30_000;
+const PIECE_KINDS = ["image", "video", "text"] as const;
+type PieceKind = (typeof PIECE_KINDS)[number];
 
 const PROVIDERS = [
   "linkedin",
@@ -59,9 +82,13 @@ function isKnownProvider(value: string): value is SocialPost["provider"] {
 
 interface CmoReviewDeckProps {
   initialQueue: AdminCmoReviewQueueResponse;
+  initialStuck: AdminCmoReviewStuckResponse | null;
 }
 
-export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
+export function CmoReviewDeck({
+  initialQueue,
+  initialStuck,
+}: CmoReviewDeckProps) {
   const t = useTranslations("App.Admin.CmoReview");
   const formatter = useFormatter();
 
@@ -71,6 +98,12 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
   const [totalPending, setTotalPending] = useState<number>(
     initialQueue.totalPending,
   );
+  const [dueSoonCount, setDueSoonCount] = useState(initialQueue.dueSoonCount);
+  const [laterCount, setLaterCount] = useState(initialQueue.laterCount);
+  const [humanCalls, setHumanCalls] = useState(initialQueue.humanCalls);
+  const [remaking, setRemaking] = useState(initialQueue.remaking);
+  const [stuck, setStuck] = useState(initialStuck);
+  const [showLater, setShowLater] = useState(false);
   const [projects, setProjects] = useState(initialQueue.projects);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     null,
@@ -84,6 +117,11 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
   const [rewriteText, setRewriteText] = useState<string>("");
   const [regenNote, setRegenNote] = useState<string>("");
   const [regenTarget, setRegenTarget] = useState<RegenTarget>("both");
+  const [regenKind, setRegenKind] = useState<PieceKind | null>(null);
+  const [reasonDraft, setReasonDraft] = useState<{
+    postId: string;
+    text: string;
+  } | null>(null);
   const [slideDir, setSlideDir] = useState<SlideDirection>(null);
 
   const [isMutating, startMutation] = useTransition();
@@ -91,9 +129,40 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
   const slideTimer = useScheduledTimeout();
   const inFlightRef = useRef(false);
   const loadSeqRef = useRef(0);
+  const loadedAtRef = useRef(Date.now());
 
-  const current = items[0] ?? null;
-  const remainingCount = Math.max(totalPending, items.length);
+  const visibleItems = showLater ? items : items.filter((item) => item.dueSoon);
+  const current = visibleItems[0] ?? null;
+  // A reason belongs to the post it was typed for; another post starts empty.
+  const reason =
+    current && reasonDraft?.postId === current.id ? reasonDraft.text : "";
+  const trimmedReason = reason.trim();
+  const isComposing = mode !== "review" || trimmedReason.length > 0;
+
+  function setReason(text: string) {
+    setReasonDraft(current ? { postId: current.id, text } : null);
+  }
+
+  function refreshStuck() {
+    void fetchAdminCmoReviewStuckAction({ input: {} })
+      .then((result) => {
+        if (result.ok) setStuck(result.value);
+      })
+      .catch(() => undefined);
+  }
+
+  /** Rereads the queue in the background unless the reviewer is busy with a card. */
+  function refreshQuietly() {
+    if (isComposing || inFlightRef.current || slideDir !== null) return;
+    loadQueue(selectedProjectId, selectedProvider, false);
+  }
+
+  useInterval(refreshQuietly, remaking.length > 0 ? REMAKE_POLL_MS : null);
+  useEventListener("window", "focus", () => {
+    if (Date.now() - loadedAtRef.current < FOCUS_REFRESH_MS) return;
+    refreshQuietly();
+    refreshStuck();
+  });
 
   function loadQueue(
     projectId: string | null,
@@ -102,6 +171,7 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
   ) {
     slideTimer.cancel();
     const seq = ++loadSeqRef.current;
+    loadedAtRef.current = Date.now();
     startRefresh(async () => {
       try {
         const result = await fetchAdminCmoReviewQueueAction({
@@ -120,6 +190,10 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
         }
         setItems(result.value.items);
         setTotalPending(result.value.totalPending);
+        setDueSoonCount(result.value.dueSoonCount);
+        setLaterCount(result.value.laterCount);
+        setHumanCalls(result.value.humanCalls);
+        setRemaking(result.value.remaking);
         setProjects(result.value.projects);
         setMode("review");
         setSlideDir(null);
@@ -137,6 +211,8 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     removedPostId: string,
     removedProjectId: string,
   ) {
+    const removed = items.find((item) => item.id === removedPostId);
+    const wasDueSoon = removed?.dueSoon ?? false;
     const remainingLocal = items.filter(
       (item) => item.id !== removedPostId,
     ).length;
@@ -149,10 +225,14 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     setRewriteText("");
     setRegenNote("");
     setRegenTarget("both");
+    setRegenKind(null);
+    setReason("");
 
     slideTimer.schedule(() => {
       setItems((prev) => prev.filter((item) => item.id !== removedPostId));
       setTotalPending((prev) => Math.max(0, prev - 1));
+      if (wasDueSoon) setDueSoonCount((prev) => Math.max(0, prev - 1));
+      else setLaterCount((prev) => Math.max(0, prev - 1));
       setProjects((prev) =>
         prev
           .map((project) =>
@@ -160,6 +240,9 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
               ? {
                   ...project,
                   pendingCount: Math.max(0, project.pendingCount - 1),
+                  dueSoonCount: wasDueSoon
+                    ? Math.max(0, project.dueSoonCount - 1)
+                    : project.dueSoonCount,
                 }
               : project,
           )
@@ -184,7 +267,10 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     startMutation(async () => {
       try {
         const result = await approveAdminCmoReviewPostAction({
-          input: { postId },
+          input: {
+            postId,
+            ...(trimmedReason ? { reason: trimmedReason } : {}),
+          },
         });
         if (!result.ok) {
           toast.error(result.error.message || t("approveFailed"));
@@ -225,7 +311,11 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     startMutation(async () => {
       try {
         const result = await rewriteAdminCmoReviewPostAction({
-          input: { postId, text: trimmed },
+          input: {
+            postId,
+            text: trimmed,
+            ...(trimmedReason ? { reason: trimmedReason } : {}),
+          },
         });
         if (!result.ok) {
           toast.error(result.error.message || t("rewriteFailed"));
@@ -249,7 +339,53 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     }
     setRegenNote("");
     setRegenTarget("both");
+    setRegenKind(null);
     setMode("regenerate");
+  }
+
+  /** Lists a remake at once; the next queue read brings its job. */
+  function addRemaking(card: AdminCmoReviewQueueItem, remade: HumanCallRemake) {
+    setRemaking((prev) => [
+      {
+        id: card.id,
+        projectId: card.projectId,
+        businessName: card.businessName,
+        provider: card.provider,
+        title: card.title,
+        scheduledAt: card.scheduledAt,
+        target: remade.humanReview.requestedTarget ?? "both",
+        note: remade.note,
+        requestedAt: remade.humanReview.reviewedAt,
+        requestedBy: remade.humanReview.reviewedBy ?? null,
+        job: null,
+      },
+      ...prev.filter((remake) => remake.id !== card.id),
+    ]);
+  }
+
+  function handleHumanCallDone(postId: string, remade?: HumanCallRemake) {
+    const call = humanCalls.find((post) => post.id === postId);
+    setHumanCalls((prev) => prev.filter((post) => post.id !== postId));
+    if (call && remade) addRemaking(call, remade);
+    setItems((prev) => prev.filter((item) => item.id !== postId));
+    if (isComposing) return;
+    loadQueue(selectedProjectId, selectedProvider, false);
+  }
+
+  function handleMediaReplaced(
+    postId: string,
+    media: AdminCmoReviewQueueItem["media"],
+  ) {
+    setItems((prev) =>
+      prev.map((item) => (item.id === postId ? { ...item, media } : item)),
+    );
+    setReason("");
+    loadQueue(selectedProjectId, selectedProvider, false);
+  }
+
+  function handleRefresh() {
+    loadQueue(selectedProjectId, selectedProvider);
+    refreshStuck();
   }
 
   function handleSubmitRegenerate() {
@@ -260,6 +396,7 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     const postId = current.id;
     const projectId = current.projectId;
     const note = regenNote.trim();
+    const removedCard = current;
     const seq = loadSeqRef.current;
     startMutation(async () => {
       try {
@@ -268,6 +405,8 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
             postId,
             target: regenTarget,
             ...(note ? { note } : {}),
+            ...(regenKind ? { pieceKind: regenKind } : {}),
+            ...(trimmedReason ? { reason: trimmedReason } : {}),
           },
         });
         if (!result.ok) {
@@ -277,6 +416,10 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
         toast.success(t("regenerateSuccess"));
         if (seq === loadSeqRef.current) {
           advanceCard("left", postId, projectId);
+          addRemaking(removedCard, {
+            humanReview: result.value.humanReview,
+            note: note || null,
+          });
         }
       } catch {
         toast.error(t("regenerateFailed"));
@@ -383,9 +526,14 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                 <h1 className="text-xl font-semibold tracking-tight">
                   {t("title")}
                 </h1>
-                <Badge variant="default">
-                  {t("remainingCount", { count: remainingCount })}
+                <Badge variant="default" data-testid="cmo-review-due-soon">
+                  {t("dueSoonCount", { count: dueSoonCount })}
                 </Badge>
+                {laterCount > 0 && (
+                  <Badge variant="outline">
+                    {t("laterCount", { count: laterCount })}
+                  </Badge>
+                )}
                 {reviewedCount > 0 && (
                   <Badge variant="secondary">
                     {t("reviewedCount", { count: reviewedCount })}
@@ -403,7 +551,7 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
             variant="outline"
             size="sm"
             loading={isRefreshing}
-            onClick={() => loadQueue(selectedProjectId, selectedProvider)}
+            onClick={handleRefresh}
           >
             <RefreshCw className="size-4" aria-hidden />
             {t("refresh")}
@@ -442,7 +590,8 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                   >
                     <span>{project.businessName}</span>
                     <span className="text-xs opacity-75">
-                      ({formatter.number(project.pendingCount)})
+                      ({formatter.number(project.dueSoonCount)}/
+                      {formatter.number(project.pendingCount)})
                     </span>
                   </Button>
                 ))}
@@ -486,172 +635,287 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
         )}
       </section>
 
-      {/* Main Deck Stage */}
-      <section className={cn(HOLDER_CLASS, "py-8")}>
-        {current ? (
-          <div className="mx-auto max-w-2xl space-y-6">
-            {/* Stacked card deck */}
-            <div className="relative pt-3">
-              {items.length > 2 && (
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    HOLDER_ITEM_CLASS,
-                    "bg-muted pointer-events-none absolute inset-x-6 top-0 bottom-4 rounded-xl",
-                  )}
-                />
-              )}
-              {items.length > 1 && (
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    HOLDER_ITEM_CLASS,
-                    "bg-secondary pointer-events-none absolute inset-x-3 top-1.5 bottom-2 rounded-xl",
-                  )}
-                />
-              )}
+      <CmoReviewHumanCalls posts={humanCalls} onDone={handleHumanCallDone} />
 
-              {/* Active hero card */}
-              <article
-                data-testid="cmo-review-card"
-                className={cn(
-                  HOLDER_ITEM_CLASS,
-                  "bg-card relative z-10 overflow-hidden rounded-xl shadow-sm transition-[transform,opacity] duration-200 motion-reduce:transition-none motion-reduce:transform-none",
-                  slideDir === "right" && "translate-x-16 rotate-2 opacity-0",
-                  slideDir === "left" && "-translate-x-16 -rotate-2 opacity-0",
+      <div
+        className={cn(
+          "grid gap-6",
+          current && "lg:grid-cols-[minmax(0,1fr)_20rem]",
+        )}
+      >
+        {/* Main Deck Stage */}
+        <section className={cn(HOLDER_CLASS, "py-8")}>
+          {current ? (
+            <div className="mx-auto max-w-2xl space-y-6">
+              {/* Stacked card deck */}
+              <div className="relative pt-3">
+                {visibleItems.length > 2 && (
+                  <div
+                    aria-hidden="true"
+                    className={cn(
+                      HOLDER_ITEM_CLASS,
+                      "bg-muted pointer-events-none absolute inset-x-6 top-0 bottom-4 rounded-xl",
+                    )}
+                  />
                 )}
-              >
-                {/* Card Header */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="bg-muted border-border flex size-9 shrink-0 items-center justify-center rounded-lg border">
-                      {isKnownProvider(current.provider) ? (
-                        <SocialPostProviderIcon
-                          provider={current.provider}
-                          className="size-4"
-                          aria-hidden
-                        />
-                      ) : (
-                        <Calendar className="size-4" aria-hidden />
-                      )}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-semibold">
-                          {current.businessName}
-                        </span>
-                        <Badge variant="secondary" className="text-2xs">
-                          {current.format}
-                        </Badge>
-                        {current.pillar && (
-                          <Badge variant="outline" className="text-2xs">
-                            {current.pillar}
-                          </Badge>
+                {visibleItems.length > 1 && (
+                  <div
+                    aria-hidden="true"
+                    className={cn(
+                      HOLDER_ITEM_CLASS,
+                      "bg-secondary pointer-events-none absolute inset-x-3 top-1.5 bottom-2 rounded-xl",
+                    )}
+                  />
+                )}
+
+                {/* Active hero card */}
+                <article
+                  data-testid="cmo-review-card"
+                  className={cn(
+                    HOLDER_ITEM_CLASS,
+                    "bg-card relative z-10 overflow-hidden rounded-xl shadow-sm transition-[transform,opacity] duration-200 motion-reduce:transition-none motion-reduce:transform-none",
+                    slideDir === "right" && "translate-x-16 rotate-2 opacity-0",
+                    slideDir === "left" &&
+                      "-translate-x-16 -rotate-2 opacity-0",
+                  )}
+                >
+                  {/* Card Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="bg-muted border-border flex size-9 shrink-0 items-center justify-center rounded-lg border">
+                        {isKnownProvider(current.provider) ? (
+                          <SocialPostProviderIcon
+                            provider={current.provider}
+                            className="size-4"
+                            aria-hidden
+                          />
+                        ) : (
+                          <Calendar className="size-4" aria-hidden />
                         )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-semibold">
+                            {current.businessName}
+                          </span>
+                          <Badge variant="secondary" className="text-2xs">
+                            {current.format}
+                          </Badge>
+                          {current.pillar && (
+                            <Badge variant="outline" className="text-2xs">
+                              {current.pillar}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-2 text-xs">
+                          <span>
+                            {isKnownProvider(current.provider)
+                              ? t(`providers.${current.provider}`)
+                              : current.provider}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {current.scheduledAt
+                              ? formatter.dateTime(
+                                  new Date(current.scheduledAt),
+                                  "dateTime",
+                                )
+                              : t("unscheduled")}
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-2 text-xs">
-                        <span>
-                          {isKnownProvider(current.provider)
-                            ? t(`providers.${current.provider}`)
-                            : current.provider}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {current.scheduledAt
-                            ? formatter.dateTime(
-                                new Date(current.scheduledAt),
-                                "dateTime",
-                              )
-                            : t("unscheduled")}
-                        </span>
-                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {current.dueSoon && (
+                        <Badge variant="default" className="text-2xs">
+                          {t("dueSoonBadge")}
+                        </Badge>
+                      )}
+                      <Badge variant="outline" className="text-2xs">
+                        {current.status}
+                      </Badge>
                     </div>
                   </div>
 
-                  <Badge variant="outline" className="text-2xs">
-                    {current.status}
-                  </Badge>
-                </div>
+                  {/* Card Body */}
+                  <div className="space-y-4 p-5">
+                    {current.title && (
+                      <h2 className="text-base font-semibold tracking-tight">
+                        {current.title}
+                      </h2>
+                    )}
 
-                {/* Card Body */}
-                <div className="space-y-4 p-5">
-                  {current.title && (
-                    <h2 className="text-base font-semibold tracking-tight">
-                      {current.title}
-                    </h2>
-                  )}
+                    {current.reviewFindings && (
+                      <div className="border-border rounded-lg border p-3 text-sm">
+                        <p className="font-medium">{t("heldFindings")}</p>
+                        <ul className="text-muted-foreground mt-1 list-disc space-y-1 pl-5">
+                          {current.reviewFindings.map((finding) => (
+                            <li key={finding}>{finding}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
 
-                  {current.reviewFindings && (
-                    <div className="border-border rounded-lg border p-3 text-sm">
-                      <p className="font-medium">{t("heldFindings")}</p>
-                      <ul className="text-muted-foreground mt-1 list-disc space-y-1 pl-5">
-                        {current.reviewFindings.map((finding) => (
-                          <li key={finding}>{finding}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                    {/* Media preview */}
+                    {current.media.length > 0 && (
+                      <div
+                        className={cn(
+                          "grid gap-2",
+                          current.media.length > 1
+                            ? "grid-cols-2"
+                            : "grid-cols-1",
+                        )}
+                      >
+                        {current.media.map((item, idx) =>
+                          item.kind === "video" ? (
+                            <div
+                              key={`${item.url}-${idx}`}
+                              className="col-span-full"
+                            >
+                              <CmoReviewVideoFrames url={item.url} />
+                            </div>
+                          ) : (
+                            <div
+                              key={`${item.url}-${idx}`}
+                              className="bg-muted border-border overflow-hidden rounded-lg border"
+                            >
+                              {/* External user-generated media URLs come from Blob/CDN hosts */}
+                              <img
+                                src={item.url}
+                                alt={t("mediaAlt", { index: idx + 1 })}
+                                className="max-h-96 w-full object-contain"
+                              />
+                            </div>
+                          ),
+                        )}
+                      </div>
+                    )}
 
-                  {/* Media preview */}
-                  {current.media.length > 0 && (
-                    <div
-                      className={cn(
-                        "grid gap-2",
-                        current.media.length > 1
-                          ? "grid-cols-2"
-                          : "grid-cols-1",
-                      )}
-                    >
-                      {current.media.map((item, idx) =>
-                        item.kind === "video" ? (
-                          <div
-                            key={`${item.url}-${idx}`}
-                            className="bg-muted border-border overflow-hidden rounded-lg border"
-                          >
-                            <video
-                              src={item.url}
-                              controls
-                              playsInline
-                              className="max-h-96 w-full object-contain"
-                            />
+                    {/* Copy view or inline Rewrite textarea */}
+                    {mode === "rewrite" ? (
+                      <div className="space-y-3">
+                        <Textarea
+                          aria-label={t("rewriteLabel")}
+                          value={rewriteText}
+                          onChange={(event) =>
+                            setRewriteText(event.target.value)
+                          }
+                          rows={7}
+                          className="text-sm leading-relaxed"
+                          autoFocus
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-muted-foreground text-xs tabular-nums">
+                            {current.textLimit === null
+                              ? null
+                              : t("textLimit", {
+                                  limit: formatter.number(current.textLimit),
+                                })}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setMode("review")}
+                              disabled={isMutating}
+                            >
+                              <X className="size-4" aria-hidden />
+                              {t("cancel")}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              loading={isMutating}
+                              onClick={handleSubmitRewrite}
+                            >
+                              <Check className="size-4" aria-hidden />
+                              {t("saveAndApprove")}
+                              <kbd className="bg-secondary text-secondary-foreground ml-1 rounded px-1.5 py-0.5 text-2xs font-medium">
+                                ⌘↵
+                              </kbd>
+                            </Button>
                           </div>
-                        ) : (
-                          <div
-                            key={`${item.url}-${idx}`}
-                            className="bg-muted border-border overflow-hidden rounded-lg border"
-                          >
-                            {/* External user-generated media URLs come from Blob/CDN hosts */}
-                            <img
-                              src={item.url}
-                              alt={t("mediaAlt", { index: idx + 1 })}
-                              className="max-h-96 w-full object-contain"
-                            />
-                          </div>
-                        ),
-                      )}
-                    </div>
-                  )}
-
-                  {/* Copy view or inline Rewrite textarea */}
-                  {mode === "rewrite" ? (
-                    <div className="space-y-3">
-                      <Textarea
-                        aria-label={t("rewriteLabel")}
-                        value={rewriteText}
-                        onChange={(event) => setRewriteText(event.target.value)}
-                        rows={7}
-                        className="text-sm leading-relaxed"
-                        autoFocus
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-muted-foreground text-xs tabular-nums">
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <div className="bg-muted rounded-lg p-4 text-sm leading-relaxed whitespace-pre-wrap">
+                          {current.text}
+                        </div>
+                        <p className="text-muted-foreground text-xs tabular-nums">
                           {current.textLimit === null
-                            ? null
-                            : t("textLimit", {
+                            ? t("charCount", {
+                                count: formatter.number(current.textLength),
+                              })
+                            : t("textCount", {
+                                count: formatter.number(current.textLength),
                                 limit: formatter.number(current.textLimit),
                               })}
-                        </span>
-                        <div className="flex items-center gap-2">
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Inline Regenerate quick panel */}
+                    {mode === "regenerate" && (
+                      <div className="bg-muted border-border space-y-3 rounded-lg border p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-semibold">
+                            {t("regeneratePrompt")}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {(["copy", "visual", "both"] as const).map(
+                              (targetOption) => (
+                                <Button
+                                  key={targetOption}
+                                  type="button"
+                                  size="sm"
+                                  aria-pressed={regenTarget === targetOption}
+                                  variant={
+                                    regenTarget === targetOption
+                                      ? "secondary"
+                                      : "outline"
+                                  }
+                                  onClick={() => setRegenTarget(targetOption)}
+                                >
+                                  {t(`targets.${targetOption}`)}
+                                </Button>
+                              ),
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-muted-foreground mr-1 text-xs font-medium">
+                            {t("pieceKindLabel")}
+                          </span>
+                          {([null, ...PIECE_KINDS] as const).map((kind) => (
+                            <Button
+                              key={kind ?? "keep"}
+                              type="button"
+                              size="sm"
+                              aria-pressed={regenKind === kind}
+                              variant={
+                                regenKind === kind ? "secondary" : "outline"
+                              }
+                              onClick={() => setRegenKind(kind)}
+                            >
+                              {t(`pieceKinds.${kind ?? "keep"}`)}
+                            </Button>
+                          ))}
+                        </div>
+
+                        <Input
+                          value={regenNote}
+                          onChange={(event) => setRegenNote(event.target.value)}
+                          placeholder={t("regenerateNotePlaceholder")}
+                          aria-label={t("regenerateNotePlaceholder")}
+                          maxLength={400}
+                          autoFocus
+                        />
+
+                        <div className="flex items-center justify-end gap-2">
                           <Button
                             type="button"
                             variant="outline"
@@ -659,210 +923,193 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                             onClick={() => setMode("review")}
                             disabled={isMutating}
                           >
-                            <X className="size-4" aria-hidden />
                             {t("cancel")}
                           </Button>
                           <Button
                             type="button"
+                            variant="destructive"
                             size="sm"
                             loading={isMutating}
-                            onClick={handleSubmitRewrite}
+                            onClick={handleSubmitRegenerate}
                           >
-                            <Check className="size-4" aria-hidden />
-                            {t("saveAndApprove")}
-                            <kbd className="bg-secondary text-secondary-foreground ml-1 rounded px-1.5 py-0.5 text-2xs font-medium">
-                              ⌘↵
-                            </kbd>
+                            <RotateCcw className="size-4" aria-hidden />
+                            {t("confirmRegenerate")}
                           </Button>
                         </div>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <div className="bg-muted rounded-lg p-4 text-sm leading-relaxed whitespace-pre-wrap">
-                        {current.text}
-                      </div>
-                      <p className="text-muted-foreground text-xs tabular-nums">
-                        {current.textLimit === null
-                          ? t("charCount", {
-                              count: formatter.number(current.textLength),
-                            })
-                          : t("textCount", {
-                              count: formatter.number(current.textLength),
-                              limit: formatter.number(current.textLimit),
-                            })}
-                      </p>
-                    </div>
-                  )}
+                    )}
 
-                  {/* Inline Regenerate quick panel */}
-                  {mode === "regenerate" && (
-                    <div className="bg-muted border-border space-y-3 rounded-lg border p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm font-semibold">
-                          {t("regeneratePrompt")}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {(["copy", "visual", "both"] as const).map(
-                            (targetOption) => (
-                              <Button
-                                key={targetOption}
-                                type="button"
-                                size="sm"
-                                aria-pressed={regenTarget === targetOption}
-                                variant={
-                                  regenTarget === targetOption
-                                    ? "secondary"
-                                    : "outline"
-                                }
-                                onClick={() => setRegenTarget(targetOption)}
-                              >
-                                {t(`targets.${targetOption}`)}
-                              </Button>
-                            ),
-                          )}
-                        </div>
-                      </div>
+                    <CmoReviewHistory history={current.history} />
 
+                    <div className="flex flex-wrap items-center gap-2">
                       <Input
-                        value={regenNote}
-                        onChange={(event) => setRegenNote(event.target.value)}
-                        placeholder={t("regenerateNotePlaceholder")}
-                        aria-label={t("regenerateNotePlaceholder")}
+                        value={reason}
+                        onChange={(event) => setReason(event.target.value)}
+                        placeholder={t("reasonPlaceholder")}
+                        aria-label={t("reasonPlaceholder")}
                         maxLength={400}
-                        autoFocus
+                        className="h-8 min-w-0 flex-1 text-sm"
                       />
-
-                      <div className="flex items-center justify-end gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setMode("review")}
-                          disabled={isMutating}
-                        >
-                          {t("cancel")}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="sm"
-                          loading={isMutating}
-                          onClick={handleSubmitRegenerate}
-                        >
-                          <RotateCcw className="size-4" aria-hidden />
-                          {t("confirmRegenerate")}
-                        </Button>
-                      </div>
+                      <CmoReviewReplaceMedia
+                        key={current.id}
+                        postId={current.id}
+                        reason={reason}
+                        disabled={isMutating || slideDir !== null}
+                        onReplaced={(media) =>
+                          handleMediaReplaced(current.id, media)
+                        }
+                      />
                     </div>
-                  )}
-                </div>
+                  </div>
 
-                {/* 3 unmistakable actions */}
-                <div className="bg-muted flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="lg"
-                    disabled={isMutating || slideDir !== null}
-                    onClick={openRegenerate}
-                    className="flex-1"
-                  >
-                    <ArrowLeft className="size-4" aria-hidden />
-                    <span>{t("actions.regenerate")}</span>
-                    <kbd className="bg-card border-border text-muted-foreground ml-1 rounded border px-1.5 py-0.5 text-2xs font-medium">
-                      R
-                    </kbd>
-                  </Button>
+                  {/* 3 unmistakable actions */}
+                  <div className="bg-muted flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      disabled={isMutating || slideDir !== null}
+                      onClick={openRegenerate}
+                      className="flex-1"
+                    >
+                      <ArrowLeft className="size-4" aria-hidden />
+                      <span>{t("actions.regenerate")}</span>
+                      <kbd className="bg-card border-border text-muted-foreground ml-1 rounded border px-1.5 py-0.5 text-2xs font-medium">
+                        R
+                      </kbd>
+                    </Button>
 
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="lg"
-                    disabled={isMutating || slideDir !== null}
-                    onClick={openRewrite}
-                    className="flex-1"
-                  >
-                    <PenLine className="size-4" aria-hidden />
-                    <span>{t("actions.rewrite")}</span>
-                    <kbd className="bg-card border-border text-muted-foreground ml-1 rounded border px-1.5 py-0.5 text-2xs font-medium">
-                      E
-                    </kbd>
-                  </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      disabled={isMutating || slideDir !== null}
+                      onClick={openRewrite}
+                      className="flex-1"
+                    >
+                      <PenLine className="size-4" aria-hidden />
+                      <span>{t("actions.rewrite")}</span>
+                      <kbd className="bg-card border-border text-muted-foreground ml-1 rounded border px-1.5 py-0.5 text-2xs font-medium">
+                        E
+                      </kbd>
+                    </Button>
 
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="lg"
-                    loading={isMutating && mode === "review"}
-                    disabled={slideDir !== null || mode !== "review"}
-                    onClick={handleApprove}
-                    className="flex-1"
-                  >
-                    <Check className="size-4" aria-hidden />
-                    <span>{t("actions.approve")}</span>
-                    <ArrowRight className="size-4" aria-hidden />
-                    <kbd className="bg-card text-foreground ml-1 rounded px-1.5 py-0.5 text-2xs font-medium">
-                      A
-                    </kbd>
-                  </Button>
-                </div>
-              </article>
-            </div>
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="lg"
+                      loading={isMutating && mode === "review"}
+                      disabled={slideDir !== null || mode !== "review"}
+                      onClick={handleApprove}
+                      className="flex-1"
+                    >
+                      <Check className="size-4" aria-hidden />
+                      <span>{t("actions.approve")}</span>
+                      <ArrowRight className="size-4" aria-hidden />
+                      <kbd className="bg-card text-foreground ml-1 rounded px-1.5 py-0.5 text-2xs font-medium">
+                        A
+                      </kbd>
+                    </Button>
+                  </div>
+                </article>
+              </div>
 
-            <p className="text-muted-foreground text-center text-xs">
-              {t("shortcutsHint")}
-            </p>
-          </div>
-        ) : (
-          <div className="mx-auto flex max-w-md flex-col items-center space-y-4 py-12 text-center">
-            <div className="relative">
-              <Image
-                src="/images/alexa.jpg"
-                alt={t("alexaAlt")}
-                width={72}
-                height={72}
-                className="border-border size-18 rounded-full border-2 object-cover"
-              />
-              <span
-                aria-hidden="true"
-                className="bg-primary text-primary-foreground border-card absolute right-0 bottom-0 flex size-6 items-center justify-center rounded-full border-2"
-              >
-                <Check className="size-3.5" strokeWidth={3} />
-              </span>
-            </div>
-            <div className="space-y-1">
-              <h2 className="text-lg font-semibold tracking-tight">
-                {t("emptyTitle")}
-              </h2>
-              <p className="text-muted-foreground text-sm">
-                {t("emptyDescription")}
+              <p className="text-muted-foreground text-center text-xs">
+                {t("shortcutsHint")}
               </p>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {selectedProjectId || selectedProvider ? (
+          ) : (
+            <div className="mx-auto flex max-w-md flex-col items-center space-y-4 py-12 text-center">
+              <div className="relative">
+                <Image
+                  src="/images/alexa.jpg"
+                  alt={t("alexaAlt")}
+                  width={72}
+                  height={72}
+                  className="border-border size-18 rounded-full border-2 object-cover"
+                />
+                <span
+                  aria-hidden="true"
+                  className="bg-primary text-primary-foreground border-card absolute right-0 bottom-0 flex size-6 items-center justify-center rounded-full border-2"
+                >
+                  <Check className="size-3.5" strokeWidth={3} />
+                </span>
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-lg font-semibold tracking-tight">
+                  {!showLater && items.length > 0
+                    ? t("dueSoonEmptyTitle")
+                    : t("emptyTitle")}
+                </h2>
+                <p className="text-muted-foreground text-sm">
+                  {!showLater && items.length > 0
+                    ? t("dueSoonEmptyDescription", { count: laterCount })
+                    : t("emptyDescription")}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {selectedProjectId || selectedProvider ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isRefreshing}
+                    onClick={handleResetFilters}
+                  >
+                    {t("filters.resetFilters")}
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={isRefreshing}
-                  onClick={handleResetFilters}
+                  loading={isRefreshing}
+                  onClick={handleRefresh}
                 >
-                  {t("filters.resetFilters")}
+                  <RefreshCw className="size-4" aria-hidden />
+                  {t("checkAgain")}
                 </Button>
-              ) : null}
+              </div>
+            </div>
+          )}
+
+          {laterCount > 0 && (
+            <div className="mx-auto mt-6 max-w-2xl border-t border-border pt-4">
               <Button
                 type="button"
-                variant="outline"
-                loading={isRefreshing}
-                onClick={() => loadQueue(selectedProjectId, selectedProvider)}
+                variant="ghost"
+                size="sm"
+                aria-expanded={showLater}
+                data-testid="cmo-review-later-toggle"
+                onClick={() => {
+                  setShowLater((prev) => !prev);
+                  setMode("review");
+                }}
               >
-                <RefreshCw className="size-4" aria-hidden />
-                {t("checkAgain")}
+                {showLater ? (
+                  <ChevronDown className="size-4" aria-hidden />
+                ) : (
+                  <ChevronRight className="size-4" aria-hidden />
+                )}
+                {showLater
+                  ? t("hideLater")
+                  : t("showLater", { count: laterCount })}
               </Button>
             </div>
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+        {current && <CmoReviewBrandPanel projectId={current.projectId} />}
+      </div>
+
+      <CmoReviewRemaking remaking={remaking} />
+
+      {stuck && (
+        <CmoReviewStuck
+          stuck={stuck}
+          onChanged={() => {
+            refreshStuck();
+            loadQueue(selectedProjectId, selectedProvider, false);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -9285,8 +9285,6 @@
         "rewriteSuccess": "Gespeichert und als von Alexa geprüft markiert.",
         "regenerateFailed": "Neugenerierung konnte nicht gestartet werden. Bitte erneut versuchen.",
         "regenerateSuccess": "Zur Neugenerierung zurückgegeben.",
-        "remainingCount": "{count} offen",
-        "pendingCount": "{count} zur Prüfung offen",
         "allCaughtUpBadge": "Alles erledigt",
         "reviewedCount": "{count} in dieser Sitzung geprüft",
         "refresh": "Aktualisieren",
@@ -9329,6 +9327,106 @@
           "facebook": "Facebook",
           "tiktok": "TikTok",
           "youtube": "YouTube"
+        },
+        "dueSoonCount": "{count} in den nächsten 48 Std.",
+        "laterCount": "{count} später",
+        "dueSoonBadge": "In 48 Std. fällig",
+        "dueSoonEmptyTitle": "In den nächsten 48 Stunden ist nichts fällig.",
+        "dueSoonEmptyDescription": "{count, plural, one {# späterer Beitrag wartet} other {# spätere Beiträge warten}} unten.",
+        "showLater": "{count, plural, one {# späteren Beitrag zeigen} other {# spätere Beiträge zeigen}}",
+        "hideLater": "Spätere Beiträge ausblenden",
+        "reasonPlaceholder": "Grund (optional), wird im Verlauf gespeichert",
+        "pieceKindLabel": "Machen als:",
+        "pieceKinds": {
+          "keep": "Gleiche Art",
+          "image": "Bild",
+          "video": "Video",
+          "text": "Nur Text"
+        },
+        "frames": {
+          "play": "Ab {time} abspielen"
+        },
+        "replaceMedia": {
+          "button": "Medien ersetzen",
+          "uploading": "Wird hochgeladen {percent} %",
+          "success": "Medien ersetzt. Der Beitrag bleibt zur Freigabe in der Liste.",
+          "successApproved": "Medien ersetzt. Der Beitrag bleibt freigegeben, jetzt in deinem Namen.",
+          "failed": "Die Medien konnten nicht ersetzt werden."
+        },
+        "history": {
+          "title": "Bereits erledigt",
+          "agent": "Agent",
+          "person": "Person",
+          "actions": {
+            "approved": "{name} hat freigegeben",
+            "rewritten": "{name} hat den Text umgeschrieben",
+            "regenerated": "{name} hat ihn neu machen lassen",
+            "flagged": "{name} bittet um eine Entscheidung",
+            "media_replaced": "{name} hat die Medien ersetzt"
+          },
+          "madeInto": "als {kind, select, image {Bild} video {Video} other {reiner Text}}",
+          "reason": "Grund: {reason}",
+          "before": "Vorher",
+          "after": "Nachher",
+          "mediaBefore": "Alte Medien",
+          "mediaAfter": "Neue Medien"
+        },
+        "humanCalls": {
+          "title": "Braucht eine Entscheidung",
+          "description": "Der Review-Agent hat diese für einen Menschen hinterlassen. Jede Aktion schließt die Frage.",
+          "count": "{count, plural, one {# Entscheidung offen} other {# Entscheidungen offen}}",
+          "flaggedBy": "Gefragt von {name} · {time}",
+          "approve": "Freigeben",
+          "cancelPost": "Beitrag absagen",
+          "remake": "Neu machen",
+          "confirmRemake": "Neu machen lassen",
+          "remakeNotePlaceholder": "Optionaler Hinweis für die neue Version",
+          "cancelTitle": "Diesen Beitrag absagen?",
+          "cancelDescription": "Er wird nicht veröffentlicht. Das ist dieselbe Absage, die der Kunde in Social hat.",
+          "keep": "Behalten",
+          "failed": "Das hat nicht geklappt. Bitte versuche es erneut.",
+          "done": {
+            "approve": "Freigegeben.",
+            "cancel": "Beitrag abgesagt.",
+            "remake": "Zum Neumachen zurückgeschickt."
+          }
+        },
+        "remaking": {
+          "title": "Wird neu gemacht",
+          "description": "An Cuso zurückgeschickt. Jeder Beitrag kommt zurück in die Liste, sobald die neue Version fertig ist.",
+          "requestedBy": "angefragt von {name} · {time}",
+          "job": "Neu machen {step}: {status}",
+          "waiting": "Neu machen: wartet auf Cuso"
+        },
+        "stuck": {
+          "title": "Hängende Beiträge",
+          "description": "Überfällige, fehlgeschlagene oder vom Veröffentlicher zurückgehaltene Beiträge pro Workspace.",
+          "truncated": "Es werden die ersten 2.000 hängenden Beiträge gezeigt.",
+          "postCount": "{count, plural, one {# Beitrag} other {# Beiträge}}",
+          "overdueCount": "{count} überfällig",
+          "cancelOverdue": "Überfällige absagen",
+          "confirmTitle": "{count, plural, one {# überfälligen Beitrag} other {# überfällige Beiträge}} für {name} absagen?",
+          "confirmDescription": "Sie werden nicht veröffentlicht, auch nicht nach dem erneuten Verbinden des Kontos. Jeder wird so abgesagt, wie der Kunde ihn in Social absagen würde.",
+          "confirmAction": "{count, plural, one {# Beitrag absagen} other {# Beiträge absagen}}",
+          "keep": "Behalten",
+          "canceled": "{count, plural, one {# Beitrag abgesagt.} other {# Beiträge abgesagt.}}",
+          "partial": "{canceled} abgesagt, {failed} konnten nicht abgesagt werden.",
+          "failed": "Die überfälligen Beiträge konnten nicht abgesagt werden."
+        },
+        "brand": {
+          "title": "Markenfakten",
+          "loading": "Markenfakten werden geladen…",
+          "loadFailed": "Die Markenfakten konnten nicht geladen werden.",
+          "rules": "Regeln des Kunden",
+          "rulesEmpty": "Noch keine festen Regeln.",
+          "summary": "Marke",
+          "tone": "Ton",
+          "do": "Tun",
+          "dont": "Nicht tun",
+          "neverSay": "Nie sagen",
+          "month": "Plan für {month}",
+          "goals": "Ziele",
+          "brief": "Briefing"
         }
       },
       "CmoWaitlist": {

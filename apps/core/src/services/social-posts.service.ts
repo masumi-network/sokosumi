@@ -7,6 +7,8 @@ import type {
 } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
+  type CustomerSocialPostPlanning,
+  customerSocialPostPlanningSchema,
   LINKEDIN_HOOK_RULE,
   type SocialPostPlanning,
   socialPostPlanningSchema,
@@ -259,7 +261,7 @@ export interface SocialPostSummary {
   revision: number;
   /** The Marketing strategy version that planned it, and its planning record. */
   marketingStrategyId?: string | null;
-  planning?: SocialPostPlanning | null;
+  planning?: CustomerSocialPostPlanning | null;
   createdAt: Date;
   updatedAt: Date;
   canEdit: boolean;
@@ -582,7 +584,8 @@ export function mapSocialPost(record: SocialPostRecord): SocialPostSummary {
     lastAttempt: record.attempts[0] ?? null,
     revision: record.revision,
     marketingStrategyId: record.marketingStrategyId ?? null,
-    planning: socialPostPlanningSchema.safeParse(record.planning).data ?? null,
+    planning:
+      customerSocialPostPlanningSchema.safeParse(record.planning).data ?? null,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     canEdit:

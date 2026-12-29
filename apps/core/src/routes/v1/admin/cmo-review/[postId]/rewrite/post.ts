@@ -9,7 +9,10 @@ import {
   adminCmoReviewRewriteRequestSchema,
   adminCmoReviewRewriteResponseSchema,
 } from "@/schemas/admin-cmo-review.schema";
-import { rewriteAdminCmoReviewPost } from "@/services/cmo-admin-review.service";
+import {
+  resolveReviewActor,
+  rewriteAdminCmoReviewPost,
+} from "@/services/cmo-admin-review.service";
 
 const route = createRoute({
   method: "post",
@@ -48,12 +51,14 @@ const route = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    requireAdminAuthContext(c.var.authContext);
+    const admin = requireAdminAuthContext(c.var.authContext);
     const { postId } = c.req.valid("param");
-    const { text, firstComment } = c.req.valid("json");
+    const { text, firstComment, reason } = c.req.valid("json");
     const data = await rewriteAdminCmoReviewPost(postId, {
       text,
       firstComment,
+      reason,
+      actor: await resolveReviewActor(admin),
     });
     return ok(c, adminCmoReviewRewriteResponseSchema.parse(data));
   });

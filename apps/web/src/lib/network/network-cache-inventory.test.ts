@@ -1037,6 +1037,7 @@ src/app/share/(page)/files/[token]/password-form.tsx#SharedFilesPasswordForm/<ca
 src/app/share/rooms/[token]/room-sign-in.tsx#RoomSignIn/post|fetch|fetch|1
 src/app/share/rooms/[token]/room-viewer.tsx#RoomQuestions/<callback>|fetch|fetch|1
 src/app/share/rooms/[token]/room-viewer.tsx#RoomViewer/<callback>|fetch|fetch|1
+src/components/admin/cmo-review/cmo-review-brand-panel.tsx#CmoReviewBrandPanel|query|useQuery|1
 src/components/admin/evals/eval-run-cases.tsx#EvalRunCases|map|Map|1
 src/components/admin/matched-channels/matched-channels-hub.tsx#MatchedChannelsHub|query|useQuery|1
 src/components/admin/soko-bots/admin-soko-bot-chat-view.client.tsx#<module>|map|Map|1

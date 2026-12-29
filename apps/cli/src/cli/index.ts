@@ -26,6 +26,7 @@ import {
   CLI_COMMAND_CATALOG,
   type CliCommandCatalogEntry,
 } from "./commands/catalog.js";
+import { runCmoReviewReplaceMedia } from "./commands/cmo-review-replace-media.js";
 import { printCommandHelp } from "./commands/command-help.js";
 import type { CommandOutput } from "./commands/command-helpers.js";
 import { runCoworkersCommand } from "./commands/coworkers.js";
@@ -604,6 +605,16 @@ export async function runCli(
         client: clientFor(organizationSlug),
         stdout,
         json: options.json,
+        args: positionals.slice(2),
+        options,
+      });
+      return {};
+    }
+    if (genericRow?.command === "cmo-review replace-media") {
+      await requireAuthenticatedSession(session);
+      await runCmoReviewReplaceMedia({
+        client: clientFor(organizationSlug),
+        stdout,
         args: positionals.slice(2),
         options,
       });

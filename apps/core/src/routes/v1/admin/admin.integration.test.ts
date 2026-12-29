@@ -663,6 +663,13 @@ describe("admin routes by credential", () => {
       size: 1,
     },
     [`POST /soko-bots/${ID}/files/finalize`]: { pathname: "test.png" },
+    [`POST /cmo-review/${ID}/flag`]: { note: "test" },
+    [`POST /cmo-review/${ID}/media/upload`]: {
+      filename: "test.png",
+      contentType: "image/png",
+      size: 1,
+    },
+    [`POST /cmo-review/${ID}/media`]: { pathname: "test.png" },
   };
   const ask = async (method: string, path: string, headers = {}) => {
     const body = bodies[`${method} ${path}`];

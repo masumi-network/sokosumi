@@ -608,8 +608,21 @@ export type UpdateBadgeCampaignRequest = {
 export type AdminCmoReviewQueueResponse = {
     items: Array<AdminCmoReviewQueueItem>;
     totalPending: number;
+    /**
+     * Pending posts that go out within the next 48 hours.
+     */
+    dueSoonCount: number;
+    laterCount: number;
     projects: Array<AdminCmoReviewProjectFacet>;
     nextCursor: string | null;
+    /**
+     * Posts the review agent flagged for a person, whatever their review state. Not repeated in items.
+     */
+    humanCalls: Array<AdminCmoReviewQueueItem>;
+    /**
+     * Posts sent back to be remade. Each comes back into items once its new words and media are there.
+     */
+    remaking: Array<AdminCmoReviewRemake>;
 };
 
 export type AdminCmoReviewQueueItem = {
@@ -631,12 +644,25 @@ export type AdminCmoReviewQueueItem = {
     textLimit: number | null;
     firstComment: string | null;
     scheduledAt: Date | null;
+    /**
+     * Goes out within the next 48 hours.
+     */
+    dueSoon: boolean;
     status: SocialPostStatus;
+    revision: number;
     /**
      * What Studio's video reviewers still found when no cut passed. The post is held as a draft until it is approved or regenerated.
      */
     reviewFindings: Array<string> | null;
     media: Array<AdminCmoReviewMediaItem>;
+    /**
+     * The question the review agent left for a person; any review action closes it.
+     */
+    humanCall: AdminCmoReviewHumanCall | null;
+    /**
+     * Earlier review steps, oldest first: who acted, why, and the words or media before and after.
+     */
+    history: Array<AdminCmoReviewHistoryEntry>;
 };
 
 export const SocialPostStatus = {
@@ -658,10 +684,100 @@ export type AdminCmoReviewMediaItem = {
     kind: 'image' | 'gif' | 'video';
 };
 
+export type AdminCmoReviewHumanCall = {
+    status: 'open';
+    note: string;
+    flaggedAt: string;
+    by: {
+        kind: 'agent' | 'person';
+        name: string;
+    };
+};
+
+export type AdminCmoReviewHistoryEntry = {
+    action: 'approved' | 'rewritten' | 'regenerated' | 'flagged' | 'media_replaced';
+    at: string;
+    by: {
+        kind: 'agent' | 'person';
+        name: string;
+    };
+    reason?: string | null;
+    textBefore?: string;
+    textAfter?: string;
+    mediaBefore?: Array<{
+        url: string;
+        kind: 'image' | 'gif' | 'video';
+    }>;
+    mediaAfter?: Array<{
+        url: string;
+        kind: 'image' | 'gif' | 'video';
+    }>;
+    target?: 'copy' | 'visual' | 'both';
+    pieceKind?: 'image' | 'video' | 'text';
+};
+
 export type AdminCmoReviewProjectFacet = {
     projectId: string;
     businessName: string;
     pendingCount: number;
+    dueSoonCount: number;
+};
+
+export type AdminCmoReviewRemake = {
+    id: string;
+    projectId: string;
+    businessName: string;
+    provider: string;
+    title: string;
+    scheduledAt: Date | null;
+    target: 'copy' | 'visual' | 'both';
+    note: string | null;
+    requestedAt: string;
+    requestedBy: AdminCmoReviewActor | null;
+    /**
+     * The newest picture or video job the remake started; null until production starts one (or for a words-only remake).
+     */
+    job: {
+        status: string;
+        step: string;
+        active: boolean;
+        createdAt: Date;
+    } | null;
+};
+
+export type AdminCmoReviewActor = {
+    kind: 'agent' | 'person';
+    name: string;
+};
+
+export type AdminCmoReviewStuckResponse = {
+    projects: Array<{
+        projectId: string;
+        businessName: string;
+        total: number;
+        /**
+         * Posts past their time: what Cancel overdue cancels, and what a reconnected account would otherwise send at once.
+         */
+        overdueCount: number;
+        reasons: Array<{
+            reason: string;
+            count: number;
+        }>;
+        posts: Array<{
+            id: string;
+            provider: string;
+            status: SocialPostStatus;
+            scheduledAt: Date | null;
+            reason: string;
+            overdue: boolean;
+        }>;
+    }>;
+    total: number;
+    truncated: boolean;
+    /**
+     * Posts scheduled before this are counted overdue. Pass it to cancel-overdue as `scheduledBefore` to cancel only what this list showed.
+     */
+    overdueBefore: Date;
 };
 
 export type AdminCmoReviewApproveResponse = {
@@ -673,12 +789,24 @@ export type AdminCmoReviewHumanReview = {
     status: 'approved' | 'regenerating' | 'flagged';
     reviewerName: string;
     reviewedAt: string;
+    reviewedBy?: {
+        kind: 'agent' | 'person';
+        name: string;
+    };
+    reason?: string | null;
     note?: string | null;
     edited?: boolean;
     requestedRevision?: number;
     requestedTarget?: 'copy' | 'visual' | 'both';
     previousStatus?: 'DRAFT' | 'SCHEDULED' | 'NEEDS_APPROVAL';
     findings?: Array<string>;
+};
+
+export type AdminCmoReviewApproveRequest = {
+    /**
+     * Why, in a sentence: kept on the post's review history next to who acted.
+     */
+    reason?: string;
 };
 
 export type AdminCmoReviewRewriteResponse = {
@@ -696,6 +824,10 @@ export type AdminCmoReviewRewriteRequest = {
      * Posted after publishing succeeds. For X threads, replies to the last thread part.
      */
     firstComment?: string | null;
+    /**
+     * Why, in a sentence: kept on the post's review history next to who acted.
+     */
+    reason?: string;
 };
 
 export type AdminCmoReviewRegenerateResponse = {
@@ -704,8 +836,168 @@ export type AdminCmoReviewRegenerateResponse = {
 };
 
 export type AdminCmoReviewRegenerateRequest = {
+    /**
+     * Direction for the remake, e.g. 'text cards only, no people'.
+     */
     note?: string;
     target?: 'copy' | 'visual' | 'both';
+    /**
+     * Make the piece another kind on its network: one picture, one video, or words only. Words only remakes the copy; a picture or video remakes the visual.
+     */
+    pieceKind?: 'image' | 'video' | 'text';
+    /**
+     * Why, in a sentence: kept on the post's review history next to who acted.
+     */
+    reason?: string;
+};
+
+export type AdminCmoReviewFlagResponse = {
+    id: string;
+    humanCall: AdminCmoReviewHumanCall;
+};
+
+export type AdminCmoReviewFlagRequest = {
+    /**
+     * The decision a person has to make, e.g. 'commercial due today 20:30 UTC: approve, cancel or remake?'
+     */
+    note: string;
+};
+
+export type AdminCmoReviewCancelResponse = {
+    id: string;
+    status: SocialPostStatus;
+};
+
+export type AdminCmoReviewMediaUploadResponse = {
+    pathname: string;
+    /**
+     * Where to PUT the bytes; null when a file of that name is already in the folder.
+     */
+    upload: DriveFileUploadSession | null;
+};
+
+export type DriveFileUploadSession = {
+    /**
+     * Presigned Blob PUT URL (time-scoped, path-scoped)
+     */
+    uploadUrl: string;
+    /**
+     * Server-generated upload pathname (no random suffix for Drive)
+     */
+    pathname: string;
+    /**
+     * Blob access level for the upload: private inside a data room.
+     */
+    access: 'public' | 'private';
+    /**
+     * HTTP method for the client upload request
+     */
+    method: 'PUT';
+    /**
+     * Headers the client must send on the PUT
+     */
+    headers: {
+        'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
+    };
+    /**
+     * When the presigned upload URL expires (ISO-8601)
+     */
+    expiresAt: Date;
+    /**
+     * Maximum supported file size for this upload policy
+     */
+    maxSizeBytes: number;
+    /**
+     * Drive files use exact pathnames (no random suffix)
+     */
+    addRandomSuffix: boolean;
+};
+
+export type AdminCmoReviewMediaUploadRequest = {
+    filename: string;
+    contentType: string;
+    size: number;
+};
+
+export type AdminCmoReviewMediaReplaceResponse = {
+    id: string;
+    media: Array<AdminCmoReviewMediaItem>;
+    /**
+     * The post was approved and a person replaced its media, so it stays approved in their name. False: it waits in the queue for review.
+     */
+    approved: boolean;
+};
+
+export type AdminCmoReviewMediaReplaceRequest = {
+    pathname: string;
+    /**
+     * Replace only this media item; all of it when left out.
+     */
+    index?: number;
+    /**
+     * Why, in a sentence: kept on the post's review history next to who acted.
+     */
+    reason?: string;
+};
+
+export type AdminCmoReviewBrandResponse = {
+    projectId: string;
+    businessName: string;
+    websiteUrl: string | null;
+    briefing: string | null;
+    summary: string | null;
+    voice: {
+        tone: string | null;
+        do: Array<string>;
+        dont: Array<string>;
+        neverSay: Array<string>;
+    };
+    strategy: {
+        month: string;
+        summary: string;
+        goals: Array<string>;
+    } | null;
+    /**
+     * The customer's standing decisions and preferences from Cuso's memory.
+     */
+    rules: Array<string>;
+    rulesUpdatedAt: Date | null;
+};
+
+export type AdminCmoReviewCancelOverdueResponse = {
+    projectId: string;
+    canceled: number;
+    failed: Array<{
+        id: string;
+        message: string;
+    }>;
+    /**
+     * The cutoff used; pass it again on the next call.
+     */
+    scheduledBefore: Date;
+    /**
+     * This call reached its count, so more overdue posts may be left: call again with the same `scheduledBefore`, the remaining count and the failed ids in `skipIds`.
+     */
+    more: boolean;
+};
+
+export type AdminCmoReviewCancelOverdueRequest = {
+    /**
+     * Cancel only posts scheduled before this (the stuck list's `overdueBefore`). Default and latest: 15 minutes before the call.
+     */
+    scheduledBefore?: Date;
+    /**
+     * Cancel at most this many: the count the person confirmed. Default and most: 200.
+     */
+    count?: number;
+    /**
+     * Posts that failed to cancel in an earlier call; they are not tried again.
+     */
+    skipIds?: Array<string>;
 };
 
 export type AdminCmoReviewRespaceResponse = {
@@ -1594,47 +1886,6 @@ export type AdminSokoBotMessageRequest = {
     content: string;
     fileId?: string;
     reason: string;
-};
-
-export type DriveFileUploadSession = {
-    /**
-     * Presigned Blob PUT URL (time-scoped, path-scoped)
-     */
-    uploadUrl: string;
-    /**
-     * Server-generated upload pathname (no random suffix for Drive)
-     */
-    pathname: string;
-    /**
-     * Blob access level for the upload: private inside a data room.
-     */
-    access: 'public' | 'private';
-    /**
-     * HTTP method for the client upload request
-     */
-    method: 'PUT';
-    /**
-     * Headers the client must send on the PUT
-     */
-    headers: {
-        'Content-Type': string;
-        /**
-         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
-         */
-        'x-content-type': string;
-    };
-    /**
-     * When the presigned upload URL expires (ISO-8601)
-     */
-    expiresAt: Date;
-    /**
-     * Maximum supported file size for this upload policy
-     */
-    maxSizeBytes: number;
-    /**
-     * Drive files use exact pathnames (no random suffix)
-     */
-    addRandomSuffix: boolean;
 };
 
 export type AdminSokoBotUploadRequest = {
@@ -27471,8 +27722,66 @@ export type ListAdminCmoReviewQueueResponses = {
 
 export type ListAdminCmoReviewQueueResponse = ListAdminCmoReviewQueueResponses[keyof ListAdminCmoReviewQueueResponses];
 
-export type ApproveAdminCmoReviewPostData = {
+export type ListAdminCmoReviewStuckData = {
     body?: never;
+    path?: never;
+    query?: never;
+    url: '/admin/cmo-review/stuck';
+};
+
+export type ListAdminCmoReviewStuckErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminCmoReviewStuckError = ListAdminCmoReviewStuckErrors[keyof ListAdminCmoReviewStuckErrors];
+
+export type ListAdminCmoReviewStuckResponses = {
+    /**
+     * Stuck posts per Project
+     */
+    200: {
+        data: AdminCmoReviewStuckResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminCmoReviewStuckResponse = ListAdminCmoReviewStuckResponses[keyof ListAdminCmoReviewStuckResponses];
+
+export type ApproveAdminCmoReviewPostData = {
+    body?: AdminCmoReviewApproveRequest;
     path: {
         postId: string;
     };
@@ -27800,6 +28109,651 @@ export type RegenerateAdminCmoReviewPostResponses = {
 };
 
 export type RegenerateAdminCmoReviewPostResponse = RegenerateAdminCmoReviewPostResponses[keyof RegenerateAdminCmoReviewPostResponses];
+
+export type FlagAdminCmoReviewPostData = {
+    body: AdminCmoReviewFlagRequest;
+    path: {
+        postId: string;
+    };
+    query?: never;
+    url: '/admin/cmo-review/{postId}/flag';
+};
+
+export type FlagAdminCmoReviewPostErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - social post not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - post cannot be flagged or changed concurrently
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type FlagAdminCmoReviewPostError = FlagAdminCmoReviewPostErrors[keyof FlagAdminCmoReviewPostErrors];
+
+export type FlagAdminCmoReviewPostResponses = {
+    /**
+     * Post flagged for a human call
+     */
+    200: {
+        data: AdminCmoReviewFlagResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type FlagAdminCmoReviewPostResponse = FlagAdminCmoReviewPostResponses[keyof FlagAdminCmoReviewPostResponses];
+
+export type CancelAdminCmoReviewPostData = {
+    body?: never;
+    path: {
+        postId: string;
+    };
+    query?: never;
+    url: '/admin/cmo-review/{postId}/cancel';
+};
+
+export type CancelAdminCmoReviewPostErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - social post not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - post cannot be canceled or changed concurrently
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CancelAdminCmoReviewPostError = CancelAdminCmoReviewPostErrors[keyof CancelAdminCmoReviewPostErrors];
+
+export type CancelAdminCmoReviewPostResponses = {
+    /**
+     * Post canceled
+     */
+    200: {
+        data: AdminCmoReviewCancelResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CancelAdminCmoReviewPostResponse = CancelAdminCmoReviewPostResponses[keyof CancelAdminCmoReviewPostResponses];
+
+export type CreateAdminCmoReviewMediaUploadData = {
+    body: AdminCmoReviewMediaUploadRequest;
+    path: {
+        postId: string;
+    };
+    query?: never;
+    url: '/admin/cmo-review/{postId}/media/upload';
+};
+
+export type CreateAdminCmoReviewMediaUploadErrors = {
+    /**
+     * Bad Request - the network does not take this file
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - social post not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - the post takes no new media, or its format takes another kind
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CreateAdminCmoReviewMediaUploadError = CreateAdminCmoReviewMediaUploadErrors[keyof CreateAdminCmoReviewMediaUploadErrors];
+
+export type CreateAdminCmoReviewMediaUploadResponses = {
+    /**
+     * Upload session
+     */
+    200: {
+        data: AdminCmoReviewMediaUploadResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CreateAdminCmoReviewMediaUploadResponse = CreateAdminCmoReviewMediaUploadResponses[keyof CreateAdminCmoReviewMediaUploadResponses];
+
+export type ReplaceAdminCmoReviewMediaData = {
+    body: AdminCmoReviewMediaReplaceRequest;
+    path: {
+        postId: string;
+    };
+    query?: never;
+    url: '/admin/cmo-review/{postId}/media';
+};
+
+export type ReplaceAdminCmoReviewMediaErrors = {
+    /**
+     * Bad Request - the network does not take this file
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - post or uploaded file not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - the post takes no new media or changed concurrently
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ReplaceAdminCmoReviewMediaError = ReplaceAdminCmoReviewMediaErrors[keyof ReplaceAdminCmoReviewMediaErrors];
+
+export type ReplaceAdminCmoReviewMediaResponses = {
+    /**
+     * Media replaced
+     */
+    200: {
+        data: AdminCmoReviewMediaReplaceResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ReplaceAdminCmoReviewMediaResponse = ReplaceAdminCmoReviewMediaResponses[keyof ReplaceAdminCmoReviewMediaResponses];
+
+export type GetAdminCmoReviewBrandData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/admin/cmo-review/projects/{projectId}/brand';
+};
+
+export type GetAdminCmoReviewBrandErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - Project not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetAdminCmoReviewBrandError = GetAdminCmoReviewBrandErrors[keyof GetAdminCmoReviewBrandErrors];
+
+export type GetAdminCmoReviewBrandResponses = {
+    /**
+     * Brand facts for the Project
+     */
+    200: {
+        data: AdminCmoReviewBrandResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetAdminCmoReviewBrandResponse = GetAdminCmoReviewBrandResponses[keyof GetAdminCmoReviewBrandResponses];
+
+export type CancelAdminCmoReviewOverdueData = {
+    body?: AdminCmoReviewCancelOverdueRequest;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/admin/cmo-review/projects/{projectId}/cancel-overdue';
+};
+
+export type CancelAdminCmoReviewOverdueErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CancelAdminCmoReviewOverdueError = CancelAdminCmoReviewOverdueErrors[keyof CancelAdminCmoReviewOverdueErrors];
+
+export type CancelAdminCmoReviewOverdueResponses = {
+    /**
+     * How many posts were canceled
+     */
+    200: {
+        data: AdminCmoReviewCancelOverdueResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CancelAdminCmoReviewOverdueResponse = CancelAdminCmoReviewOverdueResponses[keyof CancelAdminCmoReviewOverdueResponses];
 
 export type RespaceAdminCmoReviewPostsData = {
     body?: AdminCmoReviewRespaceRequest;
