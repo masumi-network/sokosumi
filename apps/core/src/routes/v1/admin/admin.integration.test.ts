@@ -597,6 +597,12 @@ describe("admin router (real mount, real auth + admin guard)", () => {
 
 describe("admin routes by credential", () => {
   const bearer = { authorization: "Bearer soko_mainnet_fixture" };
+  const ID = "00000000-0000-4000-8000-000000000001";
+  const DENIED = {
+    status: 403,
+    text: "Interactive admin session required for this action",
+  };
+  const ALLOWED = { status: 200, text: "handler reached" };
   const guarded = [
     ["POST", "/credits"],
     ["GET", "/invoices"],
@@ -604,34 +610,69 @@ describe("admin routes by credential", () => {
     ["POST", "/invoices/in_1/pay"],
     ["DELETE", "/invoices/in_1"],
     ["GET", "/matched-channels"],
-    ["POST", "/matched-channels/room_1/participants"],
+    ["POST", `/matched-channels/${ID}/participants`],
     ["GET", "/task-payment-claims"],
-    ["POST", "/task-payment-claims/claim_1/refund"],
+    ["POST", `/task-payment-claims/${ID}/refund`],
     ["GET", "/task-x402-payments"],
     ["GET", "/task-x402-payments/aggregate"],
     ["GET", "/tasks"],
     ["GET", "/tasks/task_1"],
-    ["GET", "/soko-bots/bot_1/chats"],
-    ["GET", "/soko-bots/bot_1/chats/room_1/messages"],
-    ["GET", "/soko-bots/turns/turn_1"],
-    ["GET", "/soko-bots/turns/turn_1/conversation"],
+    ["GET", `/soko-bots/${ID}/chats`],
+    ["GET", `/soko-bots/${ID}/chats/${ID}/messages`],
+    ["GET", `/soko-bots/turns/${ID}`],
+    ["GET", `/soko-bots/turns/${ID}/conversation`],
     ["DELETE", "/organizations/acme/members/member_1"],
     ["DELETE", "/organizations/acme/members/member_1/seat"],
     ["PATCH", "/organizations/acme/members/member_1/role"],
   ] as const;
-  // Handlers past the guard reach services this file does not mock; only the
-  // guard's answer matters here.
+  // The real router with each operation's own handler, its last entry, swapped
+  // for a marker: auth, guards and validation still run.
   const app = new Hono();
-  app.onError((error) =>
-    error instanceof HTTPException
-      ? new Response(error.message, { status: error.status })
-      : new Response("handler reached", { status: 500 }),
-  );
-  app.route("/", adminRouter);
+  app.onError((error) => {
+    if (error instanceof HTTPException) {
+      return new Response(error.message, { status: error.status });
+    }
+    throw error;
+  });
+  adminRouter.routes.forEach((route, index, routes) => {
+    const isHandler =
+      route.method !== "ALL" &&
+      !route.path.endsWith("*") &&
+      !routes
+        .slice(index + 1)
+        .some(
+          (later) => later.method === route.method && later.path === route.path,
+        );
+    app.on(
+      route.method,
+      route.path,
+      isHandler ? (c) => c.text(ALLOWED.text) : route.handler,
+    );
+  });
+  // The operations here whose validation needs a body.
+  const bodies: Record<string, object> = {
+    [`POST /task-payment-claims/${ID}/refund`]: { reason: "test" },
+    [`POST /soko-bots/${ID}/chats/${ID}/messages`]: {
+      operationId: ID,
+      content: "test",
+      reason: "test",
+    },
+    [`POST /soko-bots/${ID}/files`]: {
+      filename: "test.png",
+      contentType: "image/png",
+      size: 1,
+    },
+    [`POST /soko-bots/${ID}/files/finalize`]: { pathname: "test.png" },
+  };
   const ask = async (method: string, path: string, headers = {}) => {
+    const body = bodies[`${method} ${path}`];
     const response = await app.request("http://localhost" + path, {
       method,
-      headers,
+      headers: {
+        ...headers,
+        ...(body && { "content-type": "application/json" }),
+      },
+      body: body && JSON.stringify(body),
     });
     return { status: response.status, text: await response.text() };
   };
@@ -648,28 +689,22 @@ describe("admin routes by credential", () => {
   it.each(guarded)(
     "needs a browser session for %s %s",
     async (method, path) => {
-      const withKey = await ask(method, path, bearer);
-      expect(withKey.status).toBe(403);
-      expect(withKey.text).toContain("Interactive admin session required");
+      expect(await ask(method, path, bearer)).toEqual(DENIED);
 
       mockSession("admin");
-      expect((await ask(method, path)).text).not.toContain(
-        "Interactive admin session required",
-      );
+      expect(await ask(method, path)).toEqual(ALLOWED);
     },
   );
 
   it("keeps an API key working on every operation the CLI runs", async () => {
     for (const operation of Object.keys(adminSurface)) {
       const [method = "", path = ""] = operation.split(" ");
-      const { text } = await ask(
+      const answer = await ask(
         method,
-        path.replace("/admin", "").replaceAll(/\{\w+\}/g, "x"),
+        path.replace("/admin", "").replaceAll(/\{\w+\}/g, ID),
         bearer,
       );
-      expect(text, operation).not.toContain(
-        "Interactive admin session required",
-      );
+      expect({ operation, ...answer }).toEqual({ operation, ...ALLOWED });
     }
   });
 });

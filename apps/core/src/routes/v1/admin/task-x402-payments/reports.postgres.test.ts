@@ -513,9 +513,22 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         state.on = true;
         try {
           for (const path of [list, aggregate]) {
-            // An API key is refused here whatever its Network.
-            for (const key of [mainKey, preprodKey]) {
-              expect((await request(path, "preprod", key)).status).toBe(403);
+            // An API key is refused before its Network matters, also when the
+            // header names the other one.
+            for (const [header, key] of [
+              ["mainnet", preprodKey],
+              ["preprod", mainKey],
+              ["mainnet", mainKey],
+              ["preprod", preprodKey],
+              [undefined, preprodKey],
+            ] as const) {
+              const denied = await request(path, header, key);
+              expect(denied.status).toBe(403);
+              const body = await denied.json();
+              expect(body.message).toBe(
+                "Interactive admin session required for this action",
+              );
+              expect(body.kind).toBeUndefined();
             }
             const empty = await request(
               path + "?caip2Network=eip155:8453",

@@ -2473,6 +2473,10 @@ describe.skipIf(!enabled)(
           ]);
           if (method === "HEAD") {
             expect(await mainnetRes.text()).toBe("");
+          } else if (needsSession) {
+            expect(await mainnetRes.json()).toMatchObject({
+              message: "Interactive admin session required for this action",
+            });
           }
 
           // Contradicted keys -> 403 api_key_network_mismatch, 0 statements after auth

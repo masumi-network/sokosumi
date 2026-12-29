@@ -541,6 +541,8 @@ afterEach(async () => {
   seeded.events.length = 0;
 });
 
+const SESSION_REQUIRED = "Interactive admin session required for this action";
+
 describe.runIf(enabled)("Preprod claims for the operator", () => {
   it(
     "refuses every route when the key and the header name different Networks, before any read of a claim",
@@ -574,11 +576,15 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
             token,
             network: header,
           });
-          expect([path, answer.status, answer.body.kind]).toEqual([
+          // An admin's API key is refused before its Network matters.
+          expect([path, answer.status, answer.body]).toEqual([
             path,
             403,
-            // An admin's API key is refused before its Network matters.
-            path.startsWith(LIST) ? undefined : "api_key_network_mismatch",
+            expect.objectContaining(
+              path.startsWith(LIST)
+                ? { message: SESSION_REQUIRED }
+                : { kind: "api_key_network_mismatch" },
+            ),
           ]);
         }
       }
@@ -586,11 +592,17 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
       expect(await claimOf("preprod", id)).toEqual(claim);
       expect(await actionsOf("preprod", id)).toEqual([]);
       expect(await ledgers()).toEqual(before);
-      // An API key is refused here whatever its Network.
-      expect(
-        (await request(`${LIST}/${id}/retry`, { token: operatorKeys.preprod }))
-          .status,
-      ).toBe(403);
+      // Without the header, and with the matching one, too.
+      for (const network of [null, "preprod"] as const) {
+        const refused = await request(`${LIST}/${id}/retry`, {
+          token: operatorKeys.preprod,
+          network,
+        });
+        expect([refused.status, refused.body.message]).toEqual([
+          403,
+          SESSION_REQUIRED,
+        ]);
+      }
       expect(await claimOf("preprod", id)).toEqual(claim);
       const listed = await request(`${LIST}?limit=100`, { method: "GET" });
       expect(listed.status).toBe(200);
