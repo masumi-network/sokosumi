@@ -14,7 +14,7 @@ container="check-pr-$$"
 # An affinity, not VITEST_MAX_WORKERS: Turbo drops that, and letting it through
 # changes every cache key.
 units_on=""
-if [ -n "${CI:-}" ] && command -v taskset >/dev/null; then
+if [ -n "${CI:-}" ] && command -v taskset >/dev/null && [ "$(nproc)" -gt 2 ]; then
   units_on="taskset -c 0-$(($(nproc) - 3))"
 fi
 # instabox sets these; the migration tools refuse a changed certificate store.
@@ -22,17 +22,25 @@ unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_
 trap 'docker rm -fv "$container" >/dev/null 2>&1' EXIT
 trap 'exit 130' INT TERM
 
-step() { # step NAME COMMAND...: log it, time it, record the result
+step() { # step NAME COMMAND...: log it, time it, record and return the result
   local name=$1 start=$SECONDS result=ok
   shift
   "$@" >"$logs/$name.log" 2>&1 </dev/null || result=FAILED
   printf '%-10s %-6s %4ss  %s\n' "$name" "$result" $((SECONDS - start)) \
     "$logs/$name.log" | tee -a "$logs/summary"
+  [ "$result" = ok ]
+}
+
+failed=0
+finish() { # finish NAME PID: a killed background step leaves no summary line
+  wait "$2" && return
+  failed=1
+  grep -q "^$1 " "$logs/summary" || echo "$1 FAILED: it ended without a result"
 }
 
 guards() {
   pnpm check && EFFECT_BASELINE_BASE_REF=$base \
-    CONVENTION_BASELINE_REQUIRE_BASE=1 pnpm ci:test
+    CONVENTION_BASELINE_REQUIRE_BASE=1 pnpm test:scripts
 }
 
 units() {
@@ -74,19 +82,25 @@ postgres() {
 }
 
 every_postgres_test=false
-if git diff --name-only "$base" |
+if { git diff --name-only "$base" && git ls-files --others --exclude-standard; } |
   grep -qE '^(pnpm-lock\.yaml|packages/database/prisma/)'; then
   every_postgres_test=true
 fi
 
 echo "Changes since $base. Logs: $logs"
 step build pnpm exec turbo run build prisma:generate \
-  --filter='@sokosumi/core^...' --filter='web^...' --output-logs=errors-only
+  --filter='@sokosumi/core^...' --filter='web^...' --output-logs=errors-only || failed=1
 $every_postgres_test || step postgres postgres &
+postgres_pid=$!
 step guards guards &
-step typecheck pnpm typecheck
-step units units
-wait
-! $every_postgres_test || step postgres postgres # needs the whole machine
+guards_pid=$!
+step typecheck pnpm typecheck || failed=1
+step units units || failed=1
+finish postgres "$postgres_pid"
+finish guards "$guards_pid"
+if $every_postgres_test; then # needs the whole machine
+  step postgres postgres || failed=1
+fi
 echo "Total ${SECONDS}s"
-! grep FAILED "$logs/summary"
+grep FAILED "$logs/summary"
+exit "$failed"
