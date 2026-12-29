@@ -1,6 +1,7 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import type { ShortVideoReference } from "@/lib/cmo-video-format/direct";
+import { extractGatewayCostUsd } from "@/lib/image-studio/claude-creative-review";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 
 export const SHORT_VIDEO_REVIEW_MODEL = "google/gemini-3.8-flash";
@@ -96,16 +97,6 @@ const REVIEW_CHECKS = [
   "9. product_absent (warn, never p0: the edit can only show the captures it was given): When the voiceover describes using the product, is the real product ever on screen, or only generic footage and a marketing page scrolling past?",
   "Be strict on real viewer-visible flaws (p0) and fair when the video is genuinely clean (pass: true, findings: []). Keep each detail and fix concrete and actionable so the editing harness can repair the exact beat.",
 ].join("\n");
-
-function extractGatewayCostUsd(providerMetadata: unknown): number {
-  const raw = (
-    providerMetadata as {
-      gateway?: { cost?: number | string; marketCost?: number | string };
-    } | null
-  )?.gateway;
-  const parsed = Number(raw?.cost ?? raw?.marketCost ?? 0);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-}
 
 /**
  * Feeds the actual encoded MP4 (video + audio together) to a native multimodal
