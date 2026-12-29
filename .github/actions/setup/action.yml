@@ -34,6 +34,18 @@ runs:
       run: pnpm install
       shell: bash
 
+    # `@prisma/engines` has no build script here, so the CLI downloads its
+    # schema engine at first use: inside a test, where one failed request
+    # turns the job red. `prisma -v` fetches it now and exits 1 if it cannot.
+    - name: Fetch the Prisma engine
+      run: |
+        for attempt in 1 2 3 4 5; do
+          pnpm --filter @sokosumi/database exec prisma -v && exit 0
+          sleep $((attempt * 5))
+        done
+        exit 1
+      shell: bash
+
     - name: Set up Turborepo Remote Cache
       if: ${{ inputs.turbo_team != '' }}
       continue-on-error: true
