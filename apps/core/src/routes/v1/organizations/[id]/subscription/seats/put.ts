@@ -1,4 +1,4 @@
-import { createRoute } from "@hono/zod-openapi";
+import { createRoute, type z } from "@hono/zod-openapi";
 import {
   ensurePurchasedSeatsSufficient,
   resolvePurchasedSeats,
@@ -7,7 +7,7 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import Stripe from "stripe";
 
 import { stripeClient } from "@/clients/stripe.client";
-import { badRequest, paymentRequired } from "@/helpers/error";
+import { badRequest, conflict, paymentRequired } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import {
   isCancellationScheduled,
@@ -15,22 +15,27 @@ import {
   resolveSubscriptionForSeatChange,
   retrieveStripeSeatSubscription,
   scheduleSeatReduction,
+  storePurchasedSeats,
 } from "@/helpers/organization-subscription-seats";
 import { ok } from "@/helpers/response";
+import { requireOrganizationPersonApproval } from "@/helpers/workspace-approval-web-path";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireOwnerUserContext } from "@/middleware/auth";
 import {
   organizationSubscriptionSeatsSchema,
   updateOrganizationSubscriptionSeatsSchema,
 } from "@/schemas/subscription.schema";
+import {
+  type AcquiredSyncLock,
+  syncLockService,
+} from "@/services/sync-lock.service";
 import { organizationParamsSchema } from "../../../params";
 
 const route = createRoute({
   method: "put",
   path: "/{id}/subscription/seats",
   description:
-    "Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count.",
+    "Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this, from a browser session. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count. One change runs at a time: another at the same moment, or a count that differs from Stripe's, answers 409.",
   tags: ["Organizations"],
   request: {
     params: organizationParamsSchema,
@@ -65,9 +70,12 @@ const route = createRoute({
       "Payment Required - Stripe could not collect the payment; the seat count is unchanged",
     ),
     403: jsonErrorResponse(
-      "Forbidden - You must be an organization owner or admin",
+      "Forbidden - You must be an organization owner or admin in a browser session",
     ),
     404: jsonErrorResponse("Not Found - Organization not found"),
+    409: jsonErrorResponse(
+      "Conflict - Another seat change is running, or the count has just changed",
+    ),
     500: jsonErrorResponse("Internal Server Error"),
   },
 });
@@ -105,15 +113,124 @@ async function addStripeSubscriptionSeats(
   }
 }
 
+/** Longer than the Stripe client's 80 s timeout, so a charge ends under it. */
+const SEAT_CHANGE_LOCK_STALE_MS = 90_000;
+
+function seatChangeConflict() {
+  return conflict(
+    "The seat count is changing or has just changed. Check it and try again.",
+    { kind: CORE_API_ERROR_KINDS.CONCURRENCY_CONFLICT },
+  );
+}
+
+/**
+ * Runs one seat change per organization at a time, so each compares with the
+ * count the one before it left (ADR 0063).
+ */
+async function withSeatChangeLock<T>(
+  organizationId: string,
+  run: (lock: AcquiredSyncLock) => Promise<T>,
+): Promise<T> {
+  const lock = await syncLockService
+    .acquireLock(`organization-seats:${organizationId}`, {
+      staleAfterMs: SEAT_CHANGE_LOCK_STALE_MS,
+    })
+    .catch((error: unknown) => {
+      if (error instanceof Error && error.message === "LOCK_IS_LOCKED") {
+        throw seatChangeConflict();
+      }
+      throw error;
+    });
+  try {
+    return await run(lock);
+  } finally {
+    await syncLockService.releaseLock(lock.key, lock.ownerToken);
+  }
+}
+
+async function changeSeats(
+  params: { organizationId: string; userId: string; seats: number },
+  lock: AcquiredSyncLock,
+): Promise<z.input<typeof organizationSubscriptionSeatsSchema>> {
+  const { seats } = params;
+  // Read again: another change may have finished before this one got the lock.
+  const { subscription } = await resolveSubscriptionForSeatChange(params);
+  if (!subscription.stripeSubscriptionId) {
+    throw seatChangeConflict();
+  }
+
+  const { seatItem, stripeSubscription } = await retrieveStripeSeatSubscription(
+    subscription.stripeSubscriptionId,
+  );
+  const currentSeats = resolvePurchasedSeats(seatItem.quantity);
+
+  // The row lags behind Stripe until a webhook arrives. The caller chose the
+  // new count from the row, so a different one could charge or remove seats
+  // they did not mean to.
+  if (currentSeats !== resolvePurchasedSeats(subscription.seats)) {
+    await storePurchasedSeats(subscription.id, currentSeats);
+    if (seats !== currentSeats) {
+      throw seatChangeConflict();
+    }
+  }
+
+  if (seats < currentSeats) {
+    if (isCancellationScheduled(stripeSubscription)) {
+      throw badRequest(
+        "This plan is ending, and its seats end with it. Seats can be removed after resuming the plan.",
+        { kind: CORE_API_ERROR_KINDS.SUBSCRIPTION_CHANGE_NOT_ALLOWED },
+      );
+    }
+
+    const { reduction, scheduleId } = await scheduleSeatReduction(
+      stripeSubscription,
+      seats,
+    );
+    await prisma.subscription.update({
+      where: { id: subscription.id },
+      data: { stripeScheduleId: scheduleId },
+    });
+
+    return { scheduledReduction: reduction, seats: currentSeats };
+  }
+
+  if (seats > currentSeats) {
+    if (!(await syncLockService.renewLock(lock.key, lock.ownerToken))) {
+      throw seatChangeConflict();
+    }
+    await addStripeSubscriptionSeats(
+      subscription.stripeSubscriptionId,
+      seatItem.id,
+      seats,
+    );
+    // Not retried: the webhook for this quantity change writes the same seat
+    // count, and repeating this request is safe once Stripe has it.
+    await storePurchasedSeats(subscription.id, seats);
+  }
+
+  // After the charge, so a declined card leaves the pending reduction alone.
+  if (await releaseSeatReduction(stripeSubscription)) {
+    await prisma.subscription.update({
+      where: { id: subscription.id },
+      data: { stripeScheduleId: null },
+    });
+  }
+
+  return { scheduledReduction: null, seats };
+}
+
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    const userContext = requireOwnerUserContext(c.var.authContext);
     const { id } = c.req.valid("param");
+    const { userId } = await requireOrganizationPersonApproval(
+      c.var.authContext,
+      id,
+    );
     const { seats } = c.req.valid("json");
 
     const { subscription } = await resolveSubscriptionForSeatChange({
       organizationId: id,
-      userId: userContext.userId,
+      userId,
     });
 
     try {
@@ -141,63 +258,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       );
     }
 
-    const { seatItem, stripeSubscription } =
-      await retrieveStripeSeatSubscription(subscription.stripeSubscriptionId);
-
-    if (seats < currentSeats) {
-      if (isCancellationScheduled(stripeSubscription)) {
-        throw badRequest(
-          "This plan is ending, and its seats end with it. Seats can be removed after resuming the plan.",
-          { kind: CORE_API_ERROR_KINDS.SUBSCRIPTION_CHANGE_NOT_ALLOWED },
-        );
-      }
-
-      const { reduction, scheduleId } = await scheduleSeatReduction(
-        stripeSubscription,
-        seats,
-      );
-      await prisma.subscription.update({
-        where: { id: subscription.id },
-        data: { stripeScheduleId: scheduleId },
-      });
-
-      return ok(
-        c,
-        organizationSubscriptionSeatsSchema.parse({
-          scheduledReduction: reduction,
-          seats: currentSeats,
-        }),
-      );
-    }
-
-    if (seats > currentSeats) {
-      await addStripeSubscriptionSeats(
-        subscription.stripeSubscriptionId,
-        seatItem.id,
-        seats,
-      );
-      // Not retried: the webhook for this quantity change writes the same seat
-      // count, and repeating this request is safe once Stripe has it.
-      await prisma.subscription.update({
-        where: { id: subscription.id },
-        data: { seats },
-      });
-    }
-
-    // After the charge, so a declined card leaves the pending reduction alone.
-    if (await releaseSeatReduction(stripeSubscription)) {
-      await prisma.subscription.update({
-        where: { id: subscription.id },
-        data: { stripeScheduleId: null },
-      });
-    }
-
-    return ok(
-      c,
-      organizationSubscriptionSeatsSchema.parse({
-        scheduledReduction: null,
-        seats,
-      }),
+    const changed = await withSeatChangeLock(id, (lock) =>
+      changeSeats({ organizationId: id, userId, seats }, lock),
     );
+    return ok(c, organizationSubscriptionSeatsSchema.parse(changed));
   });
 }

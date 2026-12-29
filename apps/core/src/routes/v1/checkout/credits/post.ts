@@ -1,4 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
+import { MemberRole } from "@sokosumi/database";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { resolveMemberOrganizationById } from "@/helpers/organization";
@@ -17,7 +18,7 @@ const route = createRoute({
   path: "/credits",
   operationId: "createCreditCheckoutSession",
   description:
-    "Create a Stripe Checkout session for a one-time credit top-up. Ensures the billing customer exists before redirecting to Stripe.",
+    "Create a Stripe Checkout session for a one-time credit top-up. Ensures the billing customer exists before redirecting to Stripe. For an organization, only its owners and admins may do this.",
   tags: ["Checkout"],
   request: {
     body: {
@@ -44,7 +45,9 @@ const route = createRoute({
     ),
     400: jsonErrorResponse("Bad Request"),
     401: jsonErrorResponse("Unauthorized"),
-    403: jsonErrorResponse("Forbidden"),
+    403: jsonErrorResponse(
+      "Forbidden - You must be an owner or admin of the organization",
+    ),
     404: jsonErrorResponse("Not Found"),
     500: jsonErrorResponse("Internal Server Error"),
   },
@@ -64,6 +67,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         id: organizationId,
         userId: userContext.userId,
         tx: prisma,
+        allowedRoles: [MemberRole.OWNER, MemberRole.ADMIN],
       });
     }
 

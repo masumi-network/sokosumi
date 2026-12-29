@@ -48839,7 +48839,7 @@ export type CreateCreditCheckoutSessionErrors = {
         };
     };
     /**
-     * Forbidden
+     * Forbidden - You must be an owner or admin of the organization
      */
     403: {
         error: string;
@@ -78562,7 +78562,7 @@ export type PutOrganizationsByIdSubscriptionSeatsErrors = {
         };
     };
     /**
-     * Forbidden - You must be an organization owner or admin
+     * Forbidden - You must be an organization owner or admin in a browser session
      */
     403: {
         error: string;
@@ -78580,6 +78580,21 @@ export type PutOrganizationsByIdSubscriptionSeatsErrors = {
      * Not Found - Organization not found
      */
     404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - Another seat change is running, or the count has just changed
+     */
+    409: {
         error: string;
         message: string;
         kind?: string;
@@ -117667,7 +117682,7 @@ export type ChangeCmoPlanForProjectErrors = {
         };
     };
     /**
-     * Only an organization owner or admin can
+     * Only an organization owner or admin can, from a browser session or a first-party app
      */
     403: {
         error: string;
@@ -117774,7 +117789,7 @@ export type OpenCmoCustomerPortalForProjectErrors = {
         };
     };
     /**
-     * Only an organization owner or admin can
+     * Only an organization owner or admin can, from a browser session or a first-party app
      */
     403: {
         error: string;

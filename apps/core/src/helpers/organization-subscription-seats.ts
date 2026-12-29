@@ -76,6 +76,17 @@ export async function retrieveStripeSeatSubscription(
   return { seatItem, stripeSubscription };
 }
 
+/** Sets the local seat count to the one Stripe bills. */
+export async function storePurchasedSeats(
+  subscriptionId: string,
+  seats: number,
+): Promise<void> {
+  await prisma.subscription.update({
+    where: { id: subscriptionId },
+    data: { seats },
+  });
+}
+
 /** A pending seat reduction, read from its Stripe subscription schedule. */
 export interface ScheduledSeatReduction {
   effectiveAt: Date;
