@@ -26,6 +26,16 @@ const state = vi.hoisted(() => ({
   pools: [] as Pool[],
   work: [] as Promise<unknown>[],
 }));
+// The recording writes rates with an API key, which these routes now refuse
+// (credit-costs/write-auth.test.ts). This file compares what they read and write.
+vi.mock("@/middleware/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/middleware/auth")>();
+  return {
+    ...actual,
+    requireInteractiveAdminAuthContext: actual.requireAdminAuthContext,
+  };
+});
+
 vi.mock("@/config/env", async (load) => {
   const actual = await load<typeof import("@/config/env")>();
   return {
