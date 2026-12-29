@@ -16,6 +16,10 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 
 const {
   organizationFindUniqueMock,
+  organizationFindFirstMock,
+  acquireLockMock,
+  renewLockMock,
+  releaseLockMock,
   memberFindUniqueMock,
   assertOrganizationSubscriptionChangeAllowedMock,
   resolveActiveSubscriptionByReferenceIdMock,
@@ -28,6 +32,10 @@ const {
   releaseSubscriptionScheduleMock,
 } = vi.hoisted(() => ({
   organizationFindUniqueMock: vi.fn(),
+  organizationFindFirstMock: vi.fn(),
+  acquireLockMock: vi.fn(),
+  renewLockMock: vi.fn(),
+  releaseLockMock: vi.fn(),
   memberFindUniqueMock: vi.fn(),
   assertOrganizationSubscriptionChangeAllowedMock: vi.fn(),
   resolveActiveSubscriptionByReferenceIdMock: vi.fn(),
@@ -44,6 +52,7 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: vi.fn(),
     organization: {
+      findFirst: organizationFindFirstMock,
       findUnique: (...args: unknown[]) => organizationFindUniqueMock(...args),
     },
     member: {
@@ -72,6 +81,14 @@ vi.mock("@/clients/stripe.client", () => ({
   },
 }));
 
+vi.mock("@/services/sync-lock.service", () => ({
+  syncLockService: {
+    acquireLock: acquireLockMock,
+    renewLock: renewLockMock,
+    releaseLock: releaseLockMock,
+  },
+}));
+
 vi.mock("@sokosumi/database/helpers", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@sokosumi/database/helpers")>();
@@ -91,6 +108,7 @@ vi.mock("@sokosumi/database/repositories", () => ({
 
 const USER_AUTH_CONTEXT: AuthenticationContext = {
   actor: "user",
+  authenticationMethod: "session",
   userId: "user_123",
   organizationId: null,
   role: "user",
@@ -181,12 +199,17 @@ function setSubscriptionSeats(seats: number, stripeScheduleId?: string) {
   });
 }
 
+/** What Stripe bills now. The row says the same unless a test differs. */
+function seatItems(quantity: number) {
+  return { data: [{ id: "si_1", quantity }] };
+}
+
 function setStripeSubscription(overrides: Record<string, unknown>) {
   retrieveSubscriptionWithItemsMock.mockResolvedValue({
     id: "sub_stripe_1",
     cancel_at: null,
     cancel_at_period_end: false,
-    items: { data: [{ id: "si_1" }] },
+    items: seatItems(6),
     schedule: null,
     ...overrides,
   });
@@ -213,9 +236,13 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
       id: "sub_stripe_1",
       cancel_at: null,
       cancel_at_period_end: false,
-      items: { data: [{ id: "si_1" }] },
+      items: seatItems(2),
       schedule: null,
     });
+    acquireLockMock.mockResolvedValue({ key: "lock", ownerToken: "owner" });
+    renewLockMock.mockResolvedValue(true);
+    releaseLockMock.mockResolvedValue(true);
+    organizationFindFirstMock.mockResolvedValue({ slug: "acme" });
     updateSubscriptionItemQuantityMock.mockResolvedValue({});
     subscriptionUpdateMock.mockResolvedValue({});
     createSubscriptionScheduleFromSubscriptionMock.mockResolvedValue(
@@ -280,6 +307,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
   it("schedules a reduction for renewal and changes nothing today", async () => {
     setMembership("owner");
     setSubscriptionSeats(6);
+    setStripeSubscription({});
 
     const response = await updateSeats("org_123", 2);
     const body = await response.json();
@@ -531,6 +559,146 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     expect(response.status).toBe(500);
     expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
     expect(subscriptionUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a change while another one holds the lock", async () => {
+    setMembership("owner");
+    acquireLockMock.mockRejectedValue(new Error("LOCK_IS_LOCKED"));
+
+    const response = await updateSeats("org_123", 6);
+
+    expect(response.status).toBe(409);
+    expect(retrieveSubscriptionWithItemsMock).not.toHaveBeenCalled();
+    expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
+    expect(releaseLockMock).not.toHaveBeenCalled();
+  });
+
+  it("charges nothing once another change took the lock over", async () => {
+    setMembership("owner");
+    renewLockMock.mockResolvedValue(false);
+
+    const response = await updateSeats("org_123", 6);
+
+    expect(response.status).toBe(409);
+    expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { write: "a corrected count", billed: 3, requested: 8, renewals: 0 },
+    { write: "an added count", billed: 6, requested: 8, renewals: 1 },
+    { write: "a new schedule", billed: 6, requested: 2, renewals: 2 },
+    {
+      write: "a cancelled schedule",
+      billed: 6,
+      requested: 6,
+      renewals: 1,
+      schedule: "sub_sched_1",
+    },
+  ])(
+    "does not store $write once another change took the lock over",
+    async ({ billed, requested, renewals, schedule }) => {
+      setMembership("owner");
+      setSubscriptionSeats(6, schedule);
+      setStripeSubscription({
+        items: seatItems(billed),
+        schedule: schedule ?? null,
+      });
+      retrieveSubscriptionScheduleMock.mockResolvedValue(pendingSchedule());
+      renewLockMock.mockResolvedValue(false);
+      for (let i = 0; i < renewals; i++) {
+        renewLockMock.mockResolvedValueOnce(true);
+      }
+
+      const response = await updateSeats("org_123", requested);
+
+      expect(response.status).toBe(409);
+      expect(renewLockMock).toHaveBeenCalledTimes(renewals + 1);
+      expect(subscriptionUpdateMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { id: "sub-row-2" },
+    { stripeSubscriptionId: "sub_stripe_2" },
+    { seats: 3 },
+  ])(
+    "refuses when the subscription changed to %o before the lock",
+    async (changed) => {
+      setMembership("owner");
+      const before = {
+        id: "sub-row-1",
+        plan: "starter",
+        seats: 2,
+        stripeSubscriptionId: "sub_stripe_1",
+      };
+      resolveActiveSubscriptionByReferenceIdMock
+        .mockResolvedValueOnce(before)
+        .mockResolvedValue({ ...before, ...changed });
+
+      const response = await updateSeats("org_123", 6);
+
+      expect(response.status).toBe(409);
+      expect(retrieveSubscriptionWithItemsMock).not.toHaveBeenCalled();
+      expect(subscriptionUpdateMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { stored: 2, billed: 10, requested: 5 },
+    { stored: 10, billed: 3, requested: 8 },
+  ])(
+    "refuses $requested seats when the row says $stored and Stripe bills $billed, and corrects the row",
+    async ({ stored, billed, requested }) => {
+      setMembership("owner");
+      setSubscriptionSeats(stored);
+      setStripeSubscription({ items: seatItems(billed) });
+
+      const response = await updateSeats("org_123", requested);
+
+      expect(response.status).toBe(409);
+      expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
+      expect(
+        createSubscriptionScheduleFromSubscriptionMock,
+      ).not.toHaveBeenCalled();
+      expect(subscriptionUpdateMock).toHaveBeenCalledExactlyOnceWith({
+        where: { id: "sub-row-1" },
+        data: { seats: billed },
+      });
+      expect(releaseLockMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("finishes a change Stripe already has without charging again", async () => {
+    setMembership("owner");
+    setStripeSubscription({ items: seatItems(6) });
+
+    const response = await updateSeats("org_123", 6);
+
+    expect(response.status).toBe(200);
+    expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
+    expect(subscriptionUpdateMock).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "sub-row-1" },
+      data: { seats: 6 },
+    });
+  });
+
+  it.each([
+    ["an API key", { authenticationMethod: "api_key" }],
+    [
+      "a first-party app token",
+      { authenticationMethod: "oauth", firstPartyClient: true },
+    ],
+  ])("refuses an owner's %s", async (_name, used) => {
+    setMembership("owner");
+
+    const response = await updateSeats("org_123", 6, {
+      ...USER_AUTH_CONTEXT,
+      ...used,
+    } as AuthenticationContext);
+
+    expect(response.status).toBe(403);
+    expect(organizationFindUniqueMock).not.toHaveBeenCalled();
+    expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
   });
 
   it("no-ops seat quantity updates for local free subscriptions", async () => {

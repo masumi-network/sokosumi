@@ -2181,7 +2181,7 @@ export const transcribeVoice = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
- * Create a Stripe Checkout session for a one-time credit top-up. Ensures the billing customer exists before redirecting to Stripe.
+ * Create a Stripe Checkout session for a one-time credit top-up. Ensures the billing customer exists before redirecting to Stripe. For an organization, only its owners and admins may do this.
  */
 export const createCreditCheckoutSession = <ThrowOnError extends boolean = false>(options?: Options<CreateCreditCheckoutSessionData, ThrowOnError>): RequestResult<CreateCreditCheckoutSessionResponses, CreateCreditCheckoutSessionErrors, ThrowOnError> => (options?.client ?? client).post<CreateCreditCheckoutSessionResponses, CreateCreditCheckoutSessionErrors, ThrowOnError>({
     responseTransformer: createCreditCheckoutSessionResponseTransformer,
@@ -4997,7 +4997,7 @@ export const getOrganizationsByIdSubscriptionSeats = <ThrowOnError extends boole
 });
 
 /**
- * Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count.
+ * Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this, from a browser session. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count. One change runs at a time: another at the same moment, or a count that differs from Stripe's, answers 409.
  */
 export const putOrganizationsByIdSubscriptionSeats = <ThrowOnError extends boolean = false>(options: Options<PutOrganizationsByIdSubscriptionSeatsData, ThrowOnError>): RequestResult<PutOrganizationsByIdSubscriptionSeatsResponses, PutOrganizationsByIdSubscriptionSeatsErrors, ThrowOnError> => (options.client ?? client).put<PutOrganizationsByIdSubscriptionSeatsResponses, PutOrganizationsByIdSubscriptionSeatsErrors, ThrowOnError>({
     responseTransformer: putOrganizationsByIdSubscriptionSeatsResponseTransformer,
@@ -8496,7 +8496,7 @@ export const retryCmoOnboardingForProject = <ThrowOnError extends boolean = fals
 });
 
 /**
- * Moves this Cuso's CMO subscription to another tier of the same interval. An upgrade applies at once: Polar charges the prorated difference and the extra credits for the rest of the month follow its payment. A downgrade applies at the next renewal and shows as the pending tier until then. The current tier while a downgrade is pending keeps the plan: the pending downgrade is cleared (`kept`). The organization's owners and admins only.
+ * Moves this Cuso's CMO subscription to another tier of the same interval. An upgrade applies at once: Polar charges the prorated difference and the extra credits for the rest of the month follow its payment. A downgrade applies at the next renewal and shows as the pending tier until then. The current tier while a downgrade is pending keeps the plan: the pending downgrade is cleared (`kept`). The organization's owners and admins only, from a browser session or a first-party app.
  */
 export const changeCmoPlanForProject = <ThrowOnError extends boolean = false>(options: Options<ChangeCmoPlanForProjectData, ThrowOnError>): RequestResult<ChangeCmoPlanForProjectResponses, ChangeCmoPlanForProjectErrors, ThrowOnError> => (options.client ?? client).post<ChangeCmoPlanForProjectResponses, ChangeCmoPlanForProjectErrors, ThrowOnError>({
     responseTransformer: changeCmoPlanForProjectResponseTransformer,
@@ -8509,7 +8509,7 @@ export const changeCmoPlanForProject = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * Answers a Polar customer portal link for this Cuso's organization, Polar's customer: cancel, change the payment method and read invoices of every Cuso it pays for. The portal links back to returnUrl on CMO.xyz. The organization's owners and admins only.
+ * Answers a Polar customer portal link for this Cuso's organization, Polar's customer: cancel, change the payment method and read invoices of every Cuso it pays for. The portal links back to returnUrl on CMO.xyz. The organization's owners and admins only, from a browser session or a first-party app.
  */
 export const openCmoCustomerPortalForProject = <ThrowOnError extends boolean = false>(options: Options<OpenCmoCustomerPortalForProjectData, ThrowOnError>): RequestResult<OpenCmoCustomerPortalForProjectResponses, OpenCmoCustomerPortalForProjectErrors, ThrowOnError> => (options.client ?? client).post<OpenCmoCustomerPortalForProjectResponses, OpenCmoCustomerPortalForProjectErrors, ThrowOnError>({
     responseTransformer: openCmoCustomerPortalForProjectResponseTransformer,

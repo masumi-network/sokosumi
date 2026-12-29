@@ -441,7 +441,7 @@
     "apps/core/src/routes/v1/organizations/[id]/invite-links/get.ts": 1,
     "apps/core/src/routes/v1/organizations/[id]/invite-links/post.ts": 1,
     "apps/core/src/routes/v1/organizations/[id]/seat-summary/get.ts": 2,
-    "apps/core/src/routes/v1/organizations/[id]/subscription/seats/put.ts": 3,
+    "apps/core/src/routes/v1/organizations/[id]/subscription/seats/put.ts": 2,
     "apps/core/src/routes/v1/organizations/[id]/vendor-grants/[grantId]/approve/post.ts": 1,
     "apps/core/src/routes/v1/organizations/[id]/vendor-grants/[grantId]/deny/post.ts": 1,
     "apps/core/src/routes/v1/organizations/[id]/vendor-grants/[grantId]/revoke/post.ts": 1,

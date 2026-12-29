@@ -185,6 +185,15 @@ function calculateProratedSubscriptionCredits(params: {
   );
 }
 
+/** Part of a month, charged or returned when the plan or its seats changed. */
+function isProrationLine(lineItem: Stripe.InvoiceLineItem): boolean {
+  const { parent } = lineItem;
+  return (
+    parent?.invoice_item_details?.proration === true ||
+    parent?.subscription_item_details?.proration === true
+  );
+}
+
 function shouldGrantSubscriptionCreditsForLine(params: {
   billingReason: Stripe.Invoice.BillingReason | null;
   invoiceTotal: number;
@@ -251,7 +260,7 @@ async function calculateSubscriptionCreditTotals(params: {
 
     const lineAmount = lineItem.amount ?? 0;
 
-    if (params.isSubscriptionUpdate) {
+    if (params.isSubscriptionUpdate || isProrationLine(lineItem)) {
       paidOrCycleSubscriptionCredits += calculateProratedSubscriptionCredits({
         invoiceId: params.invoiceId,
         lineAmount,
@@ -289,16 +298,12 @@ async function calculateSubscriptionCreditTotals(params: {
 
 async function finalizeAppliedSubscriptionCredits(params: {
   invoiceId: string;
-  isSubscriptionUpdate: boolean;
   totals: SubscriptionCreditTotals;
 }): Promise<AppliedSubscriptionCredits> {
-  let paidOrCycleSubscriptionCredits =
-    params.totals.paidOrCycleSubscriptionCredits;
-  if (params.isSubscriptionUpdate && paidOrCycleSubscriptionCredits < 0) {
-    paidOrCycleSubscriptionCredits = 0;
-  }
-
-  const subscriptionCredits = paidOrCycleSubscriptionCredits;
+  const subscriptionCredits = Math.max(
+    0,
+    params.totals.paidOrCycleSubscriptionCredits,
+  );
 
   const subscriptionCreditsExpiry =
     subscriptionCredits > 0
@@ -669,7 +674,6 @@ export async function handleInvoicePaidEvent(
   const { subscriptionCredits, subscriptionCreditsExpiry } =
     await finalizeAppliedSubscriptionCredits({
       invoiceId,
-      isSubscriptionUpdate,
       totals: subscriptionCreditTotals,
     });
 

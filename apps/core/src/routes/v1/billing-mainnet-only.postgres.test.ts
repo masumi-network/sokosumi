@@ -1258,7 +1258,7 @@ describe.skipIf(!enabled)(
           "org_subscription_seats_put",
           "PUT",
           `/v1/organizations/${ORG_ID}/subscription/seats`,
-          oauthHeaders,
+          sessionHeaders,
           { seats: 3 },
         );
         await run(
