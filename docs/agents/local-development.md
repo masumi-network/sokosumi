@@ -35,6 +35,7 @@ Full list is in root `package.json`. Agents typically need:
 | `pnpm typecheck`                         | Turbo typecheck                                                                                |
 | `pnpm test`                              | Turbo tests                                                                                    |
 | `pnpm test:quick`                        | Vitest tests affected since their last run, via Turbo                                          |
+| `pnpm check:pr`                          | The check before a PR is ready ([what it runs](./testing.md#check-a-pr-before-it-is-ready))    |
 | `pnpm test --force`                      | Full Turbo test run without replaying cached results                                           |
 | `pnpm prisma:generate`                   | Generate Prisma clients                                                                        |
 | `pnpm chatgpt-plan:login`                | Run local OpenAI calls on your own ChatGPT plan ([evals](./evals.md#on-your-own-chatgpt-plan)) |

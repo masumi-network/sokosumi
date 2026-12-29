@@ -57,6 +57,8 @@
     "local-env:test": "vitest run scripts/local-env/",
     "ci:timing": "node scripts/ci/ci-timing-report.ts",
     "ci:test": "vitest run scripts/ci/",
+    "check:pr": "bash scripts/ci/quick-check.sh",
+    "check:pr:instabox": "bash scripts/ci/quick-check-instabox.sh",
     "prepare": "husky"
   },
   "devDependencies": {
