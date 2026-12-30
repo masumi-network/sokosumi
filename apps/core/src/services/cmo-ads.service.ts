@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/node";
-import { metaFractionDigits } from "@sokosumi/utils";
+import { floorToDecimals, metaFractionDigits } from "@sokosumi/utils";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
 import { requireWrittenRow } from "@/helpers/prisma";
 import { type AdCampaign, type AdRange } from "@/lib/ads/campaigns";
@@ -499,7 +499,6 @@ async function buildPreview(
     ) ??
     fallback.languageCode;
   const targeting = await metaAudience(provider, language);
-  const scale = 10 ** metaFractionDigits(budget.currency);
   const preview = {
     ...copy,
     ...targeting,
@@ -509,7 +508,10 @@ async function buildPreview(
     account: provider.adAccountId,
     entryId: entry.id,
     name: entry.title.slice(0, 190) + " (CMO)",
-    maxDaily: Math.floor(budget.perDay * scale) / scale,
+    maxDaily: floorToDecimals(
+      budget.perDay,
+      metaFractionDigits(budget.currency),
+    ),
     currency: budget.currency,
   };
   return {

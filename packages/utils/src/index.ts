@@ -271,10 +271,13 @@ export {
   convertCentsToCredits,
   convertCreditsToCents,
   floorCentsToCreditHundredths,
+  floorToDecimals,
+  usdToCreditsRoundedUp,
 } from "./credit.js";
 export {
   BASE_CREDIT_TOPUP_LOOKUP_KEY,
   type CreditTopUpLookupKey,
+  exactStripeAmount,
   getCreditTopUpLookupKeyByCredits,
   getCreditTopUpTotalMinorUnits,
   isPositiveIntegerCredits,
@@ -647,6 +650,7 @@ export {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
   creditsPerShortVideoCents,
   creditsPerTalkingVideoCents,
+  creditsPerVoiceoverCents,
   SHORT_VIDEO_FORMAT_GUIDE,
   SHORT_VIDEO_FORMATS,
   SHORT_VIDEO_LAUNCH_DATE_MAX_LENGTH,

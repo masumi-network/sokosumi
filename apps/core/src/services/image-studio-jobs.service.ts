@@ -26,6 +26,7 @@ import {
   studioImageIntentSchema,
   TALKING_VIDEO_PRICE,
   talkingVideoQuotedSeconds,
+  usdToCreditsRoundedUp,
   VIDEO_SHAPE_FRAMES,
   type VideoShape,
   videoRecipeFor,
@@ -407,7 +408,7 @@ export interface CreativeHarnessChainBudget {
 export function creativeHarnessQuoteCredits(maxUsd?: number): number {
   const env = getEnv();
   const usd = maxUsd ?? env.CMO_CREATIVE_HARNESS_MAX_USD;
-  return Math.max(1, Math.ceil(usd * env.SOKO_BOT_CREDITS_PER_USD));
+  return Math.max(1, usdToCreditsRoundedUp(usd, env.SOKO_BOT_CREDITS_PER_USD));
 }
 
 const OUTAGE_ERROR_NAMES = new Set([
@@ -2421,8 +2422,9 @@ export async function createCreativeHarnessJob(
           "image/png",
           token,
         );
-        const meteredCredits = Math.ceil(
-          result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
+        const meteredCredits = usdToCreditsRoundedUp(
+          result.totalUsd,
+          getEnv().SOKO_BOT_CREDITS_PER_USD,
         );
         const settledCredits = input.platformPaid
           ? 0
@@ -3112,8 +3114,9 @@ export async function createShortVideoHarnessJob(
           "video/mp4",
           token,
         );
-        const meteredCredits = Math.ceil(
-          result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
+        const meteredCredits = usdToCreditsRoundedUp(
+          result.totalUsd,
+          getEnv().SOKO_BOT_CREDITS_PER_USD,
         );
         // A held cut is free, as a failed run was: the owner never pays for
         // a video no review passed, even once Alexa lets it out.

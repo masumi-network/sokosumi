@@ -939,6 +939,34 @@ describe("createCmoMetaCampaign", () => {
     ).rejects.toThrow(/exceeds/);
     expect(fileUpdate).not.toHaveBeenCalled();
   });
+  it("launches a budget equal to the limit", async () => {
+    // 60.30 a month is 2.01 a day, which a float ceiling reads as more.
+    adAccountFind.mockResolvedValue({ currency: "EUR", monthlyBudget: 60.3 });
+    const { preview } = await previewCmoMetaAd(target, "m1");
+    expect(preview.maxDaily).toBe(2.01);
+    const dailyBudget = 2.01;
+    campaigns.mockResolvedValue({
+      campaigns: [{ id: "22", status: "PAUSED", dailyBudget }],
+    });
+    findPackage.mockResolvedValue({
+      metaPackage: {
+        preview,
+        campaignId: "22",
+        adSetId: "33",
+        creativeId: "44",
+        adId: "55",
+        pageId: "42",
+        dailyBudget,
+      },
+    });
+    await setCmoAdCampaignStatus({
+      ...target,
+      accountId: account.id,
+      campaignId: "22",
+      status: "ACTIVE",
+    });
+    expect(launchPackage).toHaveBeenCalled();
+  });
   it("launches only a linked package with room under the shared cap", async () => {
     const { preview } = await previewCmoMetaAd(target, "m1");
     const campaign = { id: "22", status: "PAUSED", dailyBudget: 5 };

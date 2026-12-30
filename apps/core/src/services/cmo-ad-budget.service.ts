@@ -1,5 +1,6 @@
 import type { Prisma } from "@sokosumi/database";
 import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import { floorToDecimals } from "@sokosumi/utils";
 import prisma from "@/lib/db/prisma";
 import { CmoConflictError, type Cuso } from "./cmo-cuso.service";
 import { listManagedCampaigns } from "./cmo-managed-campaign.service";
@@ -201,8 +202,9 @@ export async function requireAdBudgetRoom(input: {
   );
   if (
     !(input.dailyBudget > 0) ||
-    Math.round(running * 1e6) + Math.ceil(input.dailyBudget * 1e6) >
-      Math.floor(budget.perDay * 1e6)
+    // Rounded as the micros sent to Google: a float ceiling adds one to 2.01.
+    Math.round(running * 1e6) + Math.round(input.dailyBudget * 1e6) >
+      Math.round(floorToDecimals(budget.perDay, 6) * 1e6)
   ) {
     throw new CmoConflictError(
       `That would spend ${money(running + input.dailyBudget, budget.currency)} a day, and your ${metaAccountId ? "Meta budget" : "strategy"} allows ${money(budget.perDay, budget.currency)} (${money(budget.monthly, budget.currency)} a month). Pause another ad or raise the budget.`,
@@ -211,7 +213,7 @@ export async function requireAdBudgetRoom(input: {
 }
 /** Cents are what Google charges: a budget with more decimals is refused. */
 export function roundBudget(amount: number): number {
-  return Math.floor(amount * 100) / 100;
+  return floorToDecimals(amount, 2);
 }
 
 export async function cmoAdProviders(projectId: string) {

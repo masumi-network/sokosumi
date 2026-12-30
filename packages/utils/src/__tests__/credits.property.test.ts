@@ -5,6 +5,7 @@ import {
   convertCentsToCredits,
   convertCreditsToCents,
   floorCentsToCreditHundredths,
+  floorToDecimals,
 } from "../credit";
 import {
   getCreditTopUpLookupKeyByCredits,
@@ -12,10 +13,12 @@ import {
   STANDARD_CREDIT_TOPUP_TIERS,
   selectCreditTopUpTier,
 } from "../credit-topup-pricing";
-import { creditsPerImageCents } from "../image-credits";
+import { creditsPerImageCents, imageOutputDimensions } from "../image-credits";
 import { seoCreditsForCents } from "../seo-credits";
 import {
+  creditsPerShortVideoCents,
   creditsPerTalkingVideoCents,
+  TALKING_VIDEO_PRICE,
   talkingVideoQuotedSeconds,
 } from "../talking-video-credits";
 import { creditsPerVideoCents } from "../video-credits";
@@ -47,8 +50,7 @@ describe("credit conversion", () => {
     await fc.assert(keepsHundredths(-90_000_000n, 10n ** 11n));
   });
 
-  // Not enabled in this slice.
-  it.skip("keeps larger negative amounts too", async () => {
+  it("keeps larger negative amounts too", async () => {
     await fc.assert(keepsHundredths(-(10n ** 11n), -90_000_001n));
   });
 
@@ -78,6 +80,18 @@ describe("credit conversion", () => {
           expect(held - shown < CENTS_PER_HUNDREDTH).toBe(true);
         },
       ),
+    );
+  });
+});
+
+describe("an amount cut to cents", () => {
+  it("keeps whole cents and never goes up", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 0, max: 10_000_000 }), (tenths) => {
+        expect(floorToDecimals(tenths / 1000, 2)).toBe(
+          Math.floor(tenths / 10) / 100,
+        );
+      }),
     );
   });
 });
@@ -206,6 +220,75 @@ describe("media price", () => {
         );
         expect(imageCredits(tenths)).toBe(ceilTenths(tenths));
       }),
+    );
+  });
+
+  it("is the exact price of an image's area rounded up", async () => {
+    // Millionths of a dollar. Multiples of 5^10 make whole credits at these
+    // frames, where a rounding error shows.
+    const price = fc.oneof(
+      fc.integer({ min: 1, max: 5_000_000 }),
+      fc.integer({ min: 1, max: 100 }).map((n) => n * 5 ** 10),
+      fc.integer({ min: 1, max: 100 }).map((n) => n * 5 ** 10 + 1),
+    );
+    await fc.assert(
+      fc.property(
+        price,
+        fc.constantFrom("megapixels", "processed megapixels"),
+        fc.constantFrom("1:1", "16:9", "4:3", "4:5"),
+        fc.constantFrom("0.5K", "1K", "2K"),
+        (millionths, unit, aspectRatio, resolution) => {
+          const { width, height } = imageOutputDimensions(
+            aspectRatio,
+            resolution,
+          );
+          const scaled = BigInt(millionths) * BigInt(width * height);
+          const scale = 10n ** 10n;
+          expect(
+            creditsPerImageCents(
+              { unit, unitPriceUsd: millionths / 1_000_000 },
+              { aspectRatio, resolution },
+            ),
+          ).toBe(Number((scaled + scale - 1n) / scale));
+        },
+      ),
+    );
+  });
+
+  it("is the sum of a spoken short's parts rounded up, tags included", async () => {
+    // The listed lengths and whole-cent music give whole credits, where a
+    // rounding error shows.
+    const length = fc.oneof(
+      fc.integer({ min: 1, max: 600 }),
+      fc.constantFrom(20, 36, 110, 146, 155, 191, 265, 301, 420, 546),
+    );
+    const music = fc.oneof(
+      fc.integer({ min: 1, max: 500 }),
+      fc.integer({ min: 1, max: 50 }).map((cents) => cents * 10),
+    );
+    await fc.assert(
+      fc.property(
+        length,
+        fc.constantFrom("", "[excited]", "[warm] "),
+        music,
+        (characters, tag, musicTenths) => {
+          const script = tag + "x".repeat(characters);
+          const seconds = talkingVideoQuotedSeconds(script);
+          // In 1/3000 of a tenth of a cent, so every part is a whole number.
+          const parts =
+            3000 * musicTenths + 3 * script.length * 80 + 50 * seconds * 8;
+          const price = {
+            ...TALKING_VIDEO_PRICE,
+            musicUsd: musicTenths / 1000,
+          };
+          expect(creditsPerShortVideoCents(price, script, "voiceover")).toBe(
+            Math.floor((parts + 29_999) / 30_000),
+          );
+          expect(creditsPerShortVideoCents(price, script, "slideshow")).toBe(
+            ceilTenths(musicTenths),
+          );
+        },
+      ),
     );
   });
 

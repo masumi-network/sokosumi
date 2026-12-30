@@ -1,4 +1,4 @@
-import { usdToCreditsRoundedUp } from "./credit.js";
+import { ExactDecimal, usdToCreditsRoundedUp } from "./credit.js";
 
 /**
  * What one generated image costs, derived from fal's own published list price.
@@ -124,7 +124,7 @@ export function creditsPerImageCents(
   price: ImagePriceFigures,
   frame: ImageFrame,
 ): number | null {
-  const usd = imageListPriceUsd(price, frame);
+  const usd = exactImagePriceUsd(price, frame);
   return usd === null ? null : usdToCreditsRoundedUp(usd);
 }
 
@@ -133,15 +133,22 @@ export function imageListPriceUsd(
   price: ImagePriceFigures,
   frame: ImageFrame,
 ): number | null {
+  return exactImagePriceUsd(price, frame)?.toNumber() ?? null;
+}
+
+function exactImagePriceUsd(
+  price: ImagePriceFigures,
+  frame: ImageFrame,
+): InstanceType<typeof ExactDecimal> | null {
   const verified = price.perImageUsd?.[frame.resolution];
   if (typeof verified === "number" && Number.isFinite(verified)) {
-    return verified;
+    return new ExactDecimal(verified);
   }
   if (!Number.isFinite(price.unitPriceUsd) || price.unitPriceUsd < 0) {
     return null;
   }
   if (PER_IMAGE_UNITS.includes(price.unit)) {
-    return price.unitPriceUsd;
+    return new ExactDecimal(price.unitPriceUsd);
   }
   if (PER_MEGAPIXEL_UNITS.includes(price.unit)) {
     // Priced on an area nobody here chose. Guessing it undercharges or
@@ -153,7 +160,7 @@ export function imageListPriceUsd(
       frame.resolution,
     );
     if (!Number.isFinite(megapixels) || megapixels <= 0) return null;
-    return price.unitPriceUsd * megapixels;
+    return new ExactDecimal(price.unitPriceUsd).mul(megapixels);
   }
   // compute seconds, units, credits: how long a run takes or how many internal
   // units it consumes is not knowable before it runs.
