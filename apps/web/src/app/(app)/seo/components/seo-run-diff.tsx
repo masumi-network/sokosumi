@@ -61,6 +61,11 @@ export function SeoRunDiff({
               {t("runDiff.rulebookChange", view.rulebookChange)}
             </p>
           ) : null}
+          {view.pages ? (
+            <p className="text-muted-foreground">
+              {t("runDiff.partialPages", view.pages)}
+            </p>
+          ) : null}
           {tiles ? <SeoRunDiffCounts lists={view.lists} /> : null}
           {view.issues ? (
             <p className="text-muted-foreground">

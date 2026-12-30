@@ -475,7 +475,16 @@ function readsEveryUrl(
   payload: PublicSeoPayload,
   selectedUrls: ReadonlySet<string>,
 ) {
-  if (!PAGE_RULE_KINDS.has(payload.kind)) return true;
+  return readUrls(payload, selectedUrls).size === selectedUrls.size;
+}
+
+/** The selected pages a check read, by the rule of `readsEveryUrl`. */
+function readUrls(
+  payload: PublicSeoPayload,
+  selectedUrls: ReadonlySet<string>,
+): Set<string> {
+  const urls = [...selectedUrls].map(normalizeSeoUrl);
+  if (!PAGE_RULE_KINDS.has(payload.kind)) return new Set(urls);
   if (!payload.checks.length) {
     // Such a check read a page only where it holds a usable rank or an issue finding for that page.
     const ranked = new Set(
@@ -488,7 +497,7 @@ function readsEveryUrl(
         ),
       ].map((row) => normalizeSeoUrl(row.pageUrl)),
     );
-    return [...selectedUrls].every((url) => ranked.has(normalizeSeoUrl(url)));
+    return new Set(urls.filter((url) => ranked.has(url)));
   }
   const read = new Set(
     [
@@ -498,7 +507,7 @@ function readsEveryUrl(
       ...payload.findings,
     ].map((row) => normalizeSeoUrl(row.pageUrl)),
   );
-  return [...selectedUrls].every((url) => read.has(normalizeSeoUrl(url)));
+  return new Set(urls.filter((url) => read.has(url)));
 }
 
 /**
@@ -510,6 +519,7 @@ function seoRunDiffOf(
   sources: SeoRunDiffSource[],
   readsAll: (source: SeoRunDiffSource) => boolean,
   selected: Selected,
+  selectedUrls: ReadonlySet<string>,
 ) {
   const earlier = sources
     .filter(
@@ -521,7 +531,26 @@ function seoRunDiffOf(
     .sort((a, b) => b.observedAt.getTime() - a.observedAt.getTime());
   if (!earlier.length) return null;
   const full = earlier.filter(readsAll);
-  if (!readsAll(run) || !full.length)
+  if (!readsAll(run) || !full.length) {
+    // Not every selected page was read by both checks: compare the pages both read, with the latest earlier check
+    // that shares one. The diff says how many pages it covers, so no page reads as fixed for being left out.
+    const read = readUrls(run.payload, selectedUrls);
+    for (const previous of earlier) {
+      const theirs = readUrls(previous.payload, selectedUrls);
+      const both = new Set([...read].filter((url) => theirs.has(url)));
+      if (!both.size) continue;
+      const diff = compareSeoRuns(previous, run, (url) =>
+        both.has(normalizeSeoUrl(url)),
+      );
+      if (!diff.comparable) continue;
+      return {
+        previous,
+        diff: {
+          ...diff,
+          pages: { compared: both.size, selected: selectedUrls.size },
+        },
+      };
+    }
     return {
       previous: earlier[0],
       diff: {
@@ -534,6 +563,7 @@ function seoRunDiffOf(
         actions: undefined,
       },
     };
+  }
   const mismatch = (source: SeoRunDiffSource) =>
     seoRunMismatch(source.payload, run.payload);
   const previous =
@@ -624,7 +654,8 @@ export function withSeoRunDiffs<T extends { observationId: string }>(
   const readsAll = (source: SeoRunDiffSource) => reads.get(source.id) ?? false;
   return runs.map((run) => {
     const source = sources.find((item) => item.id === run.observationId);
-    const pair = source && seoRunDiffOf(source, sources, readsAll, selected);
+    const pair =
+      source && seoRunDiffOf(source, sources, readsAll, selected, selectedUrls);
     if (!source || !pair) return run;
     const links =
       pair.diff.comparable &&

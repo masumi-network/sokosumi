@@ -29,8 +29,10 @@ export const seoRunDiffSchema = z
     to: dateTimeSchema,
     /** False where the two checks cannot be compared: every list is empty and `reason` says why. */
     comparable: z.boolean(),
-    /** Another Market, another rulebook, or a check that read only some of the selected pages. */
+    /** Another Market, another rulebook, or two checks that share no selected page they both read. */
     reason: z.enum(["market", "rulebook", "pages"]).optional(),
+    /** Set where the two checks did not both read every selected page: the comparison covers only the `compared` pages both read. */
+    pages: z.object({ compared: count, selected: count }).optional(),
     /** Set where the rulebook changed: only the rules both checks tested are compared, `other` rules only one tested. */
     rulebookChange: z.object({ compared: count, other: count }).optional(),
     /** What the later report measured for the first step of the earlier plan. */

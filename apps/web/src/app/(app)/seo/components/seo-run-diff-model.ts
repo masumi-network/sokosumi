@@ -44,6 +44,8 @@ export type SeoRunDiffView =
       moreMoves: number;
       /** Set where the rulebook changed: only the rules both checks tested are compared. */
       rulebookChange: NonNullable<ProjectSeoRunDiff["rulebookChange"]> | null;
+      /** Set where the two checks did not both read every selected page: only these pages are compared. */
+      pages: NonNullable<ProjectSeoRunDiff["pages"]> | null;
       /** The selected own pages both checks read: empty where the earlier check read none of them. */
       pageLinks: SeoPageLinkChange[];
     };
@@ -159,6 +161,7 @@ export function seoRunDiffView(diff: ProjectSeoRunDiff): SeoRunDiffView {
     moveCount,
     moreMoves: Math.max(0, moveCount - moves.length),
     rulebookChange: diff.rulebookChange ?? null,
+    pages: diff.pages ?? null,
     pageLinks: pageLinks ?? [],
   };
 }

@@ -17869,7 +17869,8 @@
         "actionsNewLabel": "{count, plural, one {# neue Aktion} other {# neue Aktionen}}",
         "actionsSolved": "{count, number} erledigt",
         "actionsSolvedLabel": "{count, plural, one {# Aktion erledigt} other {# Aktionen erledigt}}",
-        "notComparable": "{reason, select, market {Nicht verglichen: anderer Markt} rulebook {Nicht verglichen: Tests geändert} pages {Nicht verglichen: andere Seiten geprüft} other {Nicht mit der vorherigen Prüfung verglichen}}",
+        "notComparable": "{reason, select, market {Nicht verglichen: anderer Markt} rulebook {Nicht verglichen: Tests geändert} pages {Nicht verglichen: keine Seite in beiden Prüfungen} other {Nicht mit der vorherigen Prüfung verglichen}}",
+        "partialPages": "Auf {compared, number} von {selected, number} Seiten verglichen",
         "stopKind": "{kind, select, audit_full {Vollständiges Audit} audit_lite {Leichte oder eigene Prüfung} page_check {Seitenprüfung} serp {Keyword-Positionen} metrics {Google-Daten} links {Backlink-Prüfung} other {Aktualisierung}}",
         "deltaSince": "{change, number, ::sign-always} seit {day}",
         "ruleIssues": "{count, plural, one {# Regelproblem} other {# Regelprobleme}}",
@@ -17936,7 +17937,7 @@
           "title": "Nicht mit der Prüfung davor verglichen",
           "market": "Die zwei Prüfungen nutzten verschiedene Märkte. Ihre Probleme werden nicht verglichen.",
           "rulebook": "Die Tests haben sich zwischen den zwei Prüfungen geändert. Ihre Probleme werden nicht verglichen.",
-          "pages": "Wir können die Probleme nicht vergleichen, weil mindestens eine Prüfung nicht alle ausgewählten Seiten erfasst hat."
+          "pages": "Wir können die Probleme nicht vergleichen, weil die beiden Prüfungen keine ausgewählte Seite gemeinsam erfasst haben."
         },
         "all": "Details zum Vergleich",
         "count": {
@@ -17945,6 +17946,7 @@
           "stillOpen": "Weiter fehlgeschlagen"
         },
         "rulebookChange": "Die Tests haben sich zwischen den beiden Prüfungen geändert. {compared, plural, one {# Test, den beide Prüfungen ausgeführt haben, wird} other {# Tests, die beide Prüfungen ausgeführt haben, werden}} verglichen, {other, number} nicht.",
+        "partialPages": "Auf {compared, number} von {selected, number} ausgewählten Seiten verglichen: den Seiten, die beide Prüfungen erfasst haben. Probleme auf den anderen Seiten bleiben außen vor.",
         "pageLinks": {
           "title": "Backlinks und verlinkende Websites",
           "change": "{metric}: {from, number} → {to, number}",

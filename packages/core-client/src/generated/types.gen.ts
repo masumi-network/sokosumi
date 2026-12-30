@@ -17371,6 +17371,10 @@ export type ProjectSeoRunDiff = {
     to: Date;
     comparable: boolean;
     reason?: 'market' | 'rulebook' | 'pages';
+    pages?: {
+        compared: number;
+        selected: number;
+    };
     rulebookChange?: {
         compared: number;
         other: number;
