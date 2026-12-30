@@ -23,7 +23,6 @@ const m = vi.hoisted(() => ({
   reset: vi.fn(),
   clearPolarPendingPlanChange: vi.fn(),
   createPolarCustomerPortalUrl: vi.fn(),
-  listPaidPolarSubscriptionOrders: vi.fn(),
   listPolarProducts: vi.fn(),
   prisma: {
     $queryRaw: vi.fn(),
@@ -34,7 +33,7 @@ const m = vi.hoisted(() => ({
       updateMany: vi.fn(),
     },
     polarOrder: { findMany: vi.fn() },
-    creditBucket: { findMany: vi.fn() },
+    creditBucket: { findUnique: vi.fn() },
     member: { findFirst: vi.fn() },
     project: { findUnique: vi.fn() },
     sokoBot: { findFirst: vi.fn(), updateMany: vi.fn() },
@@ -50,7 +49,6 @@ vi.mock("@/clients/polar.client", () => ({
   changePolarAdUnits: m.reset,
   clearPolarPendingPlanChange: m.clearPolarPendingPlanChange,
   createPolarCustomerPortalUrl: m.createPolarCustomerPortalUrl,
-  listPaidPolarSubscriptionOrders: m.listPaidPolarSubscriptionOrders,
   listPolarProducts: m.listPolarProducts,
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: m.prisma }));
@@ -480,27 +478,18 @@ describe("POST /v1/cmo/projects/{projectId}/plan", () => {
   });
 
   it.each([
-    { returned: [], credits: 25_000n },
-    { returned: [{ polarOrderId: "order_up1" }], credits: 10_000n },
+    { refundedAt: null, credits: 25_000n },
+    { refundedAt: new Date(), credits: 10_000n },
   ])(
     "grants a yearly plan's started month at the $credits credits paid for before it upgrades",
-    async ({ returned, credits }) => {
-      m.listPaidPolarSubscriptionOrders.mockResolvedValue([
-        {
-          id: "order_y1",
-          billing_reason: "subscription_create",
-          status: "paid",
-          product: plan("starter", "year", 10_000),
-        },
-        {
-          id: "order_up1",
-          billing_reason: "subscription_update",
-          status: "paid",
-          product: plan("growth", "year", 25_000),
-        },
+    async ({ refundedAt, credits }) => {
+      // Starter's year, upgraded to Growth before.
+      m.prisma.polarOrder.findMany.mockResolvedValue([
+        { refundedAt, addedMonthlyCredits: 15_000 },
       ]);
-      m.prisma.polarOrder.findMany.mockResolvedValue(returned);
-      m.prisma.creditBucket.findMany.mockResolvedValue([]);
+      m.prisma.creditBucket.findUnique.mockResolvedValue({
+        amount: 10_000n * 10_000_000_000n,
+      });
       const DAY = 86_400_000;
       // Month 1 of the paid year began ten days ago; the grant job has not run.
       const periodStart = new Date(Date.now() - 40 * DAY);

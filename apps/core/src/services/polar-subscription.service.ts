@@ -12,7 +12,6 @@ import { waitUntil } from "@vercel/functions";
 import { err, ok, type Result } from "neverthrow";
 import { z } from "zod";
 import {
-  getPolarOrder,
   type PolarWebhookEvent,
   revokePolarSubscription,
 } from "@/clients/polar.client";
@@ -93,12 +92,14 @@ const ROW_SELECT = {
   projectId: true,
   organizationId: true,
   endedAt: true,
+  lastPaidOrderId: true,
 } as const;
 type PolarSubscriptionRow = {
   id: string;
   projectId: string;
   organizationId: string;
   endedAt: Date | null;
+  lastPaidOrderId: string | null;
 };
 
 /**
@@ -115,6 +116,7 @@ function cmoRow(row: {
   projectId: string | null;
   organizationId: string;
   endedAt: Date | null;
+  lastPaidOrderId: string | null;
 }): Result<PolarSubscriptionRow, UnusableEvent> {
   const { projectId } = row;
   if (!projectId) return err({ issue: "the subscription names no Project" });
@@ -580,7 +582,9 @@ const upgradeFromCreditsSchema = z.object({
  * `order.paid` for a `subscription_update`: an upgrade Polar invoiced at once
  * grants the new monthly amount minus the old, times the share of the grant
  * month left when Polar made the order, expiring with that month's grant. It never moves the
- * last paid order: the yearly grant job counts a year's months from it.
+ * last paid order: the yearly grant job counts a year's months from it. A
+ * yearly upgrade is recorded with that order, so its return lowers the year's
+ * later months.
  */
 export async function handlePolarPlanChangePaid(
   event: OrderPaidEvent,
@@ -622,6 +626,10 @@ export async function handlePolarPlanChangePaid(
     return;
   }
   const row = upserted.value;
+  const added = plan.credits - from.data.upgradeFromCredits;
+  if (plan.interval === "year") {
+    await recordYearlyUpgrade(order.id, row, Math.max(0, added));
+  }
   // Polar prorates from when it made the order; a delivery comes later.
   const orderedAt = new Date(order.created_at);
   const periodStart = new Date(subscription.current_period_start);
@@ -635,10 +643,7 @@ export async function handlePolarPlanChangePaid(
   const left =
     (month.expiresAt.getTime() - orderedAt.getTime()) /
     (month.expiresAt.getTime() - month.startsAt.getTime());
-  const credits = Math.round(
-    (plan.credits - from.data.upgradeFromCredits) *
-      Math.min(Math.max(left, 0), 1),
-  );
+  const credits = Math.round(added * Math.min(Math.max(left, 0), 1));
   if (credits <= 0) return;
   const granted = await grantPolarCredits({
     scope: createNetworkScope("mainnet"),
@@ -652,6 +657,29 @@ export async function handlePolarPlanChangePaid(
     subscription: { subscriptionRowId: row.id },
   });
   if (granted === "not_live") reportNotLive(event, extra);
+}
+
+/**
+ * Writes on the upgrade's order which paid year it belongs to and what it adds
+ * to each full month. Only empty fields are filled: a redelivery after the
+ * renewal must not move it to the new year.
+ */
+async function recordYearlyUpgrade(
+  orderId: string,
+  row: PolarSubscriptionRow,
+  addedMonthlyCredits: number,
+): Promise<void> {
+  if (!row.lastPaidOrderId) {
+    if (row.endedAt) return;
+    // Its year's payment is still to come: Polar delivers this again.
+    throw new Error("A yearly upgrade was paid before its year's order");
+  }
+  await prisma.$executeRaw`
+    INSERT INTO ${sharedTable("polar_order")} ("polarOrderId", "upgradesOrderId", "addedMonthlyCredits")
+    VALUES (${orderId}, ${row.lastPaidOrderId}, ${addedMonthlyCredits})
+    ON CONFLICT ("polarOrderId") DO UPDATE
+    SET "upgradesOrderId" = COALESCE("polar_order"."upgradesOrderId", EXCLUDED."upgradesOrderId"),
+        "addedMonthlyCredits" = COALESCE("polar_order"."addedMonthlyCredits", EXCLUDED."addedMonthlyCredits")`;
 }
 
 /** The buckets an order granted: one per month, or a top-up's. */
@@ -699,35 +727,30 @@ export async function getTakenForPolarOrder(
   since: Date,
 ): Promise<DisputeTaken> {
   const scope = createNetworkScope("mainnet");
-  const [creditsAtMost, stoppedYears, reversedAds, returned] =
-    await Promise.all([
-      findPolarOrderBucketIds(scope, orderId, prisma).then((bucketIds) =>
-        sumWrittenOffCredits({ scope, bucketIds, since }),
-      ),
-      prisma.polarSubscription.count({
-        where: {
-          lastPaidOrderId: orderId,
-          lastPaidOrderRefundedAt: { not: null },
-          interval: "year",
-        },
-      }),
-      prisma.cmoAdPayment.count({
-        where: { polarOrderId: orderId, reversedAt: { not: null } },
-      }),
-      prisma.polarOrder.findUnique({
-        where: { polarOrderId: orderId },
-        select: { refundedAt: true },
-      }),
-    ]);
-  const order = returned?.refundedAt ? await getPolarOrder(orderId) : null;
-  const yearlyUpgrade =
-    order?.billing_reason === "subscription_update" &&
-    order.subscription?.recurring_interval === "year";
+  const [creditsAtMost, stoppedYears, reversedAds, order] = await Promise.all([
+    findPolarOrderBucketIds(scope, orderId, prisma).then((bucketIds) =>
+      sumWrittenOffCredits({ scope, bucketIds, since }),
+    ),
+    prisma.polarSubscription.count({
+      where: {
+        lastPaidOrderId: orderId,
+        lastPaidOrderRefundedAt: { not: null },
+        interval: "year",
+      },
+    }),
+    prisma.cmoAdPayment.count({
+      where: { polarOrderId: orderId, reversedAt: { not: null } },
+    }),
+    prisma.polarOrder.findUnique({
+      where: { polarOrderId: orderId },
+      select: { refundedAt: true, upgradesOrderId: true },
+    }),
+  ]);
   return {
     creditsAtMost,
     stopped: [
       ...(stoppedYears > 0 ? ["the plan's later monthly credits"] : []),
-      ...(yearlyUpgrade
+      ...(order?.refundedAt && order.upgradesOrderId
         ? ["the upgrade's part of the plan's later monthly credits"]
         : []),
       ...(reversedAds > 0 ? ["the order's ad money"] : []),
@@ -741,10 +764,9 @@ export async function getTakenForPolarOrder(
  * returned money and the balance agree. Credits already spent stay spent.
  * Polar sends a refund event for a partial refund too; the rest goes all the
  * same. A returned last paid order is marked refunded on its subscription, so
- * a yearly plan grants no more months of it; a returned upgrade's later
- * months fall back to what is still paid for (`paidMonthlyCredits`). The
- * return is recorded by order first, so a payment Polar delivers after it
- * grants nothing.
+ * a yearly plan grants no more months of it. The return is recorded by order
+ * first, so a payment Polar delivers after it grants nothing, and a returned
+ * upgrade no longer counts in its year's later months (`monthlyAmount`).
  */
 export async function takeBackPolarOrderCredits(
   orderId: string,

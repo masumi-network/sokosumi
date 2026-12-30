@@ -40,7 +40,6 @@ const m = vi.hoisted(() => ({
   captureMessage: vi.fn(),
   getPolarDispute: vi.fn(),
   getPolarOrder: vi.fn(),
-  listPaidPolarSubscriptionOrders: vi.fn(),
   listPolarProducts: vi.fn(),
   verifyPolarWebhook: vi.fn(),
 }));
@@ -48,7 +47,6 @@ const m = vi.hoisted(() => ({
 vi.mock("@/clients/polar.client", () => ({
   getPolarDispute: m.getPolarDispute,
   getPolarOrder: m.getPolarOrder,
-  listPaidPolarSubscriptionOrders: m.listPaidPolarSubscriptionOrders,
   listPolarProducts: m.listPolarProducts,
   verifyPolarWebhook: m.verifyPolarWebhook,
 }));
@@ -99,15 +97,15 @@ function database() {
 async function grantMonth(
   orderId: string,
   monthIndex: number,
-  { expiresAt = NEXT_YEAR, spent = 0n } = {},
+  { credits = 25_000n, expiresAt = NEXT_YEAR, spent = 0n } = {},
 ): Promise<string> {
   const granted = await networkDatabase().transaction.create({
     data: {
-      amount: 25_000n * CREDIT,
+      amount: credits * CREDIT,
       organizationId: ORGANIZATION,
       sourceCreditBucket: {
         create: {
-          amount: 25_000n * CREDIT,
+          amount: credits * CREDIT,
           expiresAt,
           organizationId: ORGANIZATION,
           projectId: PROJECT,
@@ -384,14 +382,6 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
     }
 
     beforeEach(() => {
-      m.listPaidPolarSubscriptionOrders.mockResolvedValue([
-        {
-          id: ORDER,
-          billing_reason: "subscription_create",
-          status: "paid",
-          product: PRODUCT,
-        },
-      ]);
       m.listPolarProducts.mockResolvedValue([PRODUCT]);
     });
 
@@ -539,12 +529,18 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
     const STARTER = yearly("starter", "10000");
     const GROWTH = yearly("growth", "25000");
 
-    /** Month 1 of a Starter year upgraded to Growth, in whole credits. */
+    interface Orders {
+      paidOrder: string;
+      upgradeOrder: string;
+      payUpgrade: () => Promise<number>;
+    }
+
+    /**
+     * Month 1 of a Starter year upgraded to Growth, in whole credits, and what
+     * is recorded of the upgrade's order.
+     */
     async function monthOneAfter(
-      deliveries: ((
-        upgradeOrder: string,
-        payUpgrade: () => Promise<number>,
-      ) => Promise<number>)[],
+      deliveries: ((orders: Orders) => Promise<number>)[],
     ) {
       const paidOrder = `order-${randomUUID()}`;
       const upgradeOrder = `order-${randomUUID()}`;
@@ -569,27 +565,8 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
           polarEventAt: PERIOD_START,
         },
       });
+      await grantMonth(paidOrder, 0, { credits: 10_000n });
       m.listPolarProducts.mockResolvedValue([STARTER, GROWTH]);
-      // Other files' subscriptions may share the database.
-      m.listPaidPolarSubscriptionOrders.mockImplementation(
-        async (id: string) =>
-          id === subscriptionId
-            ? [
-                {
-                  id: paidOrder,
-                  billing_reason: "subscription_create",
-                  status: "paid",
-                  product: STARTER,
-                },
-                {
-                  id: upgradeOrder,
-                  billing_reason: "subscription_update",
-                  status: "paid",
-                  product: GROWTH,
-                },
-              ]
-            : [],
-      );
       const payUpgrade = () =>
         deliver({
           type: "order.paid",
@@ -616,32 +593,101 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
           },
         });
       for (const delivery of deliveries) {
-        expect(await delivery(upgradeOrder, payUpgrade)).toBe(200);
+        expect(await delivery({ paidOrder, upgradeOrder, payUpgrade })).toBe(
+          200,
+        );
       }
 
       await syncPolarYearlyGrants(() => true);
 
-      const month = await networkDatabase().creditBucket.findFirstOrThrow({
+      const month = await networkDatabase().creditBucket.findFirst({
         where: { referenceId: `${paidOrder}:1` },
         select: { amount: true },
       });
-      return Number(month.amount / CREDIT);
+      const order = await database().polarOrder.findUnique({
+        where: { polarOrderId: upgradeOrder },
+      });
+      return {
+        credits: month && Number(month.amount / CREDIT),
+        linked: order?.upgradesOrderId === paidOrder,
+        added: order?.addedMonthlyCredits,
+        returned: Boolean(order?.refundedAt),
+      };
     }
 
-    const pay = (_order: string, payUpgrade: () => Promise<number>) =>
-      payUpgrade();
+    const pay = ({ payUpgrade }: Orders) => payUpgrade();
+    const refundUpgrade = ({ upgradeOrder }: Orders) => refund(upgradeOrder);
+    const disputeUpgrade = ({ upgradeOrder }: Orders) => dispute(upgradeOrder);
+    const winUpgrade = ({ upgradeOrder }: Orders) =>
+      dispute(upgradeOrder, "won");
 
     it.each([
-      ["a paid upgrade", [pay], 25_000],
-      ["a refunded upgrade", [pay, refund], 10_000],
-      ["a disputed upgrade", [pay, (id: string) => dispute(id)], 10_000],
-      ["a refund before the upgrade's payment", [refund, pay], 10_000],
-      ["a won dispute", [pay, (id: string) => dispute(id, "won")], 25_000],
+      ["a paid upgrade", [pay], false, 25_000],
+      ["a refunded upgrade", [pay, refundUpgrade], true, 10_000],
+      ["a disputed upgrade", [pay, disputeUpgrade], true, 10_000],
+      ["a refund before the payment", [refundUpgrade, pay], true, 10_000],
+      ["a dispute before the payment", [disputeUpgrade, pay], true, 10_000],
+      ["a won dispute", [pay, winUpgrade], false, 25_000],
     ])(
       "grants the next month as paid for after %s",
-      async (_name, deliveries, credits) => {
-        expect(await monthOneAfter(deliveries)).toBe(credits);
+      async (_name, deliveries, returned, credits) => {
+        expect(await monthOneAfter(deliveries)).toEqual({
+          credits,
+          linked: true,
+          added: 15_000,
+          returned,
+        });
       },
     );
+
+    it("grants no later month when the year's own order is returned, though the upgrade was paid", async () => {
+      const month = await monthOneAfter([
+        pay,
+        ({ paidOrder }) => refund(paidOrder),
+      ]);
+
+      expect(month).toMatchObject({ credits: null, returned: false });
+    });
+
+    it("names the upgrade's later credits when its dispute is won after they were stopped", async () => {
+      await monthOneAfter([pay, disputeUpgrade, winUpgrade]);
+
+      expect(m.captureMessage).toHaveBeenLastCalledWith(
+        expect.stringContaining(
+          "the upgrade's part of the plan's later monthly credits",
+        ),
+        expect.anything(),
+      );
+    });
+
+    it("fills an upgrade's record on redelivery, grants nothing more, and keeps its year after a renewal", async () => {
+      const renewal = `order-${randomUUID()}`;
+      const forget = async ({ upgradeOrder }: Orders) => {
+        await database().polarOrder.update({
+          where: { polarOrderId: upgradeOrder },
+          data: { upgradesOrderId: null, addedMonthlyCredits: null },
+        });
+        return 200;
+      };
+      const renew = async () => {
+        await database().polarSubscription.updateMany({
+          where: { projectId: PROJECT },
+          data: { lastPaidOrderId: renewal },
+        });
+        return 200;
+      };
+      const upgradeBuckets = async ({ upgradeOrder }: Orders) => {
+        expect(
+          await networkDatabase().creditBucket.count({
+            where: { referenceId: { startsWith: `${upgradeOrder}:` } },
+          }),
+        ).toBe(1);
+        return 200;
+      };
+
+      expect(
+        await monthOneAfter([pay, forget, pay, renew, pay, upgradeBuckets]),
+      ).toMatchObject({ linked: true, added: 15_000 });
+    });
   });
 });

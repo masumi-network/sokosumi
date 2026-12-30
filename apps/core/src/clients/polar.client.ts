@@ -241,22 +241,6 @@ export async function getPolarOrder(id: string) {
   return requirePolar().orders.get(id);
 }
 
-/** A subscription's orders whose payment arrived, returned ones too, oldest first. */
-export async function listPaidPolarSubscriptionOrders(
-  polarSubscriptionId: string,
-): Promise<models.Order[]> {
-  const orders: models.Order[] = [];
-  for await (const order of requirePolar().orders.iterList({
-    subscription_id: polarSubscriptionId,
-    status: ["paid", "refunded", "partially_refunded"],
-    sorting: ["created_at"],
-    limit: 100,
-  })) {
-    orders.push(order);
-  }
-  return orders;
-}
-
 /**
  * A dispute as it is now, or null when this deployment's token may not read
  * disputes: the caller then goes by its event and says so, so a missing scope

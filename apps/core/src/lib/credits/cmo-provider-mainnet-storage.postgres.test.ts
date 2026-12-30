@@ -55,8 +55,6 @@ const hoisted = vi.hoisted(() => ({
   background: [] as Promise<unknown>[],
   statements: [] as { text: string; values: unknown[] }[],
   providerCalls: [] as string[],
-  /** The order that paid each yearly subscription's year, at Polar. */
-  yearOrders: new Map<string, string>(),
   failAfterWake: false,
   holdCommitSql: null as null | {
     match: RegExp;
@@ -208,16 +206,6 @@ vi.mock("@/clients/polar.client", async (importOriginal) => {
         },
       ];
     },
-    listPaidPolarSubscriptionOrders: async (id: string) => [
-      {
-        id: hoisted.yearOrders.get(id),
-        billing_reason: "subscription_create",
-        status: "paid",
-        product: {
-          metadata: { kind: "plan", tier: "growth", credits: "25000" },
-        },
-      },
-    ],
     revokePolarSubscription: async (id: string) => {
       hoisted.providerCalls.push(`polar.revoke:${id}`);
     },
@@ -1186,7 +1174,6 @@ describe.runIf(enabled)(
         const fYear = await makeOrgFixture("polar-yearly");
         const yearOrder = `ord_yr_${randomUUID().slice(0, 8)}`;
         const yearSub = `sub_yr_${randomUUID().slice(0, 8)}`;
-        hoisted.yearOrders.set(yearSub, yearOrder);
         const start = new Date(Date.now() - 40 * DAY);
         await core.prisma.polarSubscription.create({
           data: {
@@ -2785,14 +2772,12 @@ describe.runIf(enabled)(
             },
           });
           const yearOrder = `ord_cache_${randomUUID().slice(0, 8)}`;
-          const yearSub = `sub_cache_${randomUUID().slice(0, 8)}`;
-          hoisted.yearOrders.set(yearSub, yearOrder);
           await core.prisma.polarSubscription.create({
             data: {
               kind: "CMO",
               projectId: f.projectId,
               organizationId: f.organizationId,
-              polarSubscriptionId: yearSub,
+              polarSubscriptionId: `sub_cache_${randomUUID().slice(0, 8)}`,
               polarProductId: "prod_growth_year_28_3",
               tier: "growth",
               interval: "year",

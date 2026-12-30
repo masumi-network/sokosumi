@@ -31,13 +31,9 @@ import { testSchemaNames } from "@/test/split-layout";
 
 import { syncPolarYearlyGrants } from "./polar-yearly-grant-sync.service";
 
-const m = vi.hoisted(() => ({
-  listPaidPolarSubscriptionOrders: vi.fn(),
-  listPolarProducts: vi.fn(),
-}));
+const m = vi.hoisted(() => ({ listPolarProducts: vi.fn() }));
 
 vi.mock("@/clients/polar.client", () => ({
-  listPaidPolarSubscriptionOrders: m.listPaidPolarSubscriptionOrders,
   listPolarProducts: m.listPolarProducts,
 }));
 
@@ -90,14 +86,6 @@ function networkDatabase() {
 describe.skipIf(!db)("the yearly grant job against PostgreSQL", () => {
   beforeEach(() => {
     m.listPolarProducts.mockResolvedValue([PRODUCT]);
-    m.listPaidPolarSubscriptionOrders.mockResolvedValue([
-      {
-        id: ORDER,
-        billing_reason: "subscription_create",
-        status: "paid",
-        product: PRODUCT,
-      },
-    ]);
   });
 
   beforeAll(async () => {

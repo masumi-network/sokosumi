@@ -26,16 +26,11 @@ export interface PolarCreditGrant {
   referenceType: CreditBucketReferenceType;
   /**
    * The subscription the credits are for: a plan payment names its row (and
-   * the yearly job the paid order a month belongs to and the upgrades' orders
-   * its amount counts); a top-up takes the Project's subscription that has not
-   * ended.
+   * the yearly job the paid order a month belongs to); a top-up takes the
+   * Project's subscription that has not ended.
    */
   subscription:
-    | {
-        subscriptionRowId: string;
-        paidOrderId?: string;
-        upgradeOrderIds?: string[];
-      }
+    | { subscriptionRowId: string; paidOrderId?: string }
     | { projectId: string };
 }
 
@@ -51,8 +46,7 @@ export type PolarGrantOutcome =
  * unique key: a redelivered or raced payment ends there and grants nothing
  * more (`already_granted`). A subscription that has ended, a refunded paid
  * order or a Cuso no longer live gets nothing (`not_live`), nor does an order
- * Polar refunded before its payment arrived, or a month whose amount counts an
- * upgrade returned since (`refunded`).
+ * Polar refunded before its payment arrived (`refunded`).
  */
 export async function grantPolarCredits(
   grant: PolarCreditGrant,
@@ -61,14 +55,7 @@ export async function grantPolarCredits(
   const { amount, organizationId, projectId } = grant;
   try {
     return await prisma.$transaction(async (tx) => {
-      const { referenceId, subscription } = grant;
-      const orderIds = [referenceId.slice(0, referenceId.lastIndexOf(":"))];
-      if ("upgradeOrderIds" in subscription) {
-        orderIds.push(...(subscription.upgradeOrderIds ?? []));
-      }
-      for (const orderId of orderIds) {
-        if (await isOrderRefunded(tx, orderId)) return "refunded";
-      }
+      if (await isOrderRefunded(tx, grant.referenceId)) return "refunded";
       if (!(await lockLiveSubscription(tx, grant))) return "not_live";
       // A grant given before fails on the bucket's key and rolls this back,
       // answered below. The wake comes after the caller's own write.
@@ -108,8 +95,9 @@ export async function grantPolarCredits(
  */
 async function isOrderRefunded(
   tx: Prisma.TransactionClient,
-  polarOrderId: string,
+  referenceId: string,
 ): Promise<boolean> {
+  const polarOrderId = referenceId.slice(0, referenceId.lastIndexOf(":"));
   const rows = await tx.$queryRaw<{ refundedAt: Date | null }[]>`
     INSERT INTO ${sharedTable("polar_order")} ("polarOrderId") VALUES (${polarOrderId})
     ON CONFLICT ("polarOrderId") DO UPDATE SET "polarOrderId" = EXCLUDED."polarOrderId"

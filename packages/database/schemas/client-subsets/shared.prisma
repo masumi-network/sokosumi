@@ -4384,10 +4384,14 @@ model PolarSubscription {
 /// other: a refund delivered before its payment keeps that payment from
 /// granting.
 model PolarOrder {
-  polarOrderId String    @id
-  createdAt    DateTime  @default(now())
+  polarOrderId        String    @id
+  createdAt           DateTime  @default(now())
   /// Set once Polar refunded the order; nothing grants from it after.
-  refundedAt   DateTime?
+  refundedAt          DateTime?
+  /// A yearly plan's paid upgrade: the order that paid the year it upgrades.
+  upgradesOrderId     String?
+  /// What that upgrade adds to each full month: the new tier minus the old.
+  addedMonthlyCredits Int?
 
   @@map("polar_order")
 }

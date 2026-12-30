@@ -1,4 +1,5 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { ok } from "neverthrow";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,6 +21,7 @@ const m = vi.hoisted(() => ({
   verifyPolarWebhook: vi.fn(),
   captureMessage: vi.fn(),
   prisma: {
+    $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
     polarSubscription: {
@@ -52,6 +54,8 @@ const ROW = {
   id: "0190a000-0000-7000-8000-0000000000aa",
   projectId: PROJECT_ID,
   organizationId: ORGANIZATION_ID,
+  endedAt: null,
+  lastPaidOrderId: "order_1",
 };
 const GROWTH = {
   id: "prod_growth_month",
@@ -127,6 +131,21 @@ function grants() {
     ([args]) => args.data.sourceCreditBucket.create,
   );
 }
+
+/** What an upgrade's order row was written with. */
+function recordedUpgrades() {
+  return m.prisma.$executeRaw.mock.calls.map(([strings, ...values]) => {
+    const query = PrismaRaw.sql(strings, ...values);
+    expect(query.sql).toContain('INSERT INTO "public"."polar_order"');
+    return query.values;
+  });
+}
+
+const YEAR = {
+  recurring_interval: "year",
+  current_period_start: "2026-11-13T10:00:00.000Z",
+  current_period_end: "2027-11-13T10:00:00.000Z",
+};
 
 /** Every write to the stored subscription row. */
 function rowWrites() {
@@ -227,11 +246,7 @@ describe("POST /v1/webhooks/polar: a paid upgrade", () => {
   it("grants a yearly plan's extra for the running month only, and leaves the paid order alone", async () => {
     m.verifyPolarWebhook.mockResolvedValue(
       // February 13th to March 13th: 28 days, 14 of them left.
-      upgradePaid("2027-02-27T10:00:00.000Z", {
-        recurring_interval: "year",
-        current_period_start: "2026-11-13T10:00:00.000Z",
-        current_period_end: "2027-11-13T10:00:00.000Z",
-      }),
+      upgradePaid("2027-02-27T10:00:00.000Z", YEAR),
     );
 
     await post();
@@ -247,6 +262,45 @@ describe("POST /v1/webhooks/polar: a paid upgrade", () => {
     expect(rowWrites()).not.toContainEqual(
       expect.objectContaining({ lastPaidOrderId: expect.anything() }),
     );
+  });
+
+  it.each([
+    ["mid-month", "2027-02-27T10:00:00.000Z", 1],
+    // Nothing of the running month is left to grant.
+    ["at a month's very end", "2027-03-13T09:59:59.999Z", 0],
+  ])(
+    "records a yearly upgrade paid %s with its year's order and what it adds a month",
+    async (_name, paidAt, granted) => {
+      m.verifyPolarWebhook.mockResolvedValue(upgradePaid(paidAt, YEAR));
+
+      expect((await post()).status).toBe(200);
+
+      expect(recordedUpgrades()).toEqual([["order_3", "order_1", 25_000]]);
+      expect(grants()).toHaveLength(granted);
+    },
+  );
+
+  it("records nothing for a monthly upgrade", async () => {
+    m.verifyPolarWebhook.mockResolvedValue(upgradePaid());
+
+    await post();
+
+    expect(recordedUpgrades()).toEqual([]);
+  });
+
+  it("fails a yearly upgrade delivered before its year's payment, so Polar delivers it again", async () => {
+    m.prisma.polarSubscription.findUnique.mockResolvedValue({
+      ...ROW,
+      lastPaidOrderId: null,
+    });
+    m.verifyPolarWebhook.mockResolvedValue(
+      upgradePaid("2027-02-27T10:00:00.000Z", YEAR),
+    );
+
+    expect((await post()).status).toBe(500);
+
+    expect(recordedUpgrades()).toEqual([]);
+    expect(grants()).toEqual([]);
   });
 
   it("does not move the last paid order of a monthly plan either", async () => {

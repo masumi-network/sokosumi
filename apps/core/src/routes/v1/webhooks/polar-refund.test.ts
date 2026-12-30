@@ -249,18 +249,18 @@ describe("POST /v1/webhooks/polar on order.refunded", () => {
   });
 
   it.each([
-    ["year", new Date(), true],
+    ["order_0", new Date(), true],
     // Nothing was taken: the win came first.
-    ["year", null, false],
-    ["month", new Date(), false],
+    ["order_0", null, false],
+    // A monthly plan's upgrade names no year.
+    [null, new Date(), false],
   ])(
-    "says a won dispute of an upgrade (%s, returned %s) stopped its later credits: %s",
-    async (interval, refundedAt, named) => {
+    "says a won dispute of an upgrade (of the year %s paid, returned %s) stopped its later credits: %s",
+    async (upgradesOrderId, refundedAt, named) => {
       m.prisma.$queryRaw.mockResolvedValue([{ cents: 0n }]);
-      m.prisma.polarOrder.findUnique.mockResolvedValue({ refundedAt });
-      m.getPolarOrder.mockResolvedValue({
-        billing_reason: "subscription_update",
-        subscription: { recurring_interval: interval },
+      m.prisma.polarOrder.findUnique.mockResolvedValue({
+        refundedAt,
+        upgradesOrderId,
       });
 
       expect((await deliverDispute("won")).status).toBe(200);
