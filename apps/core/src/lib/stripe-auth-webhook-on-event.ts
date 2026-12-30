@@ -21,6 +21,9 @@ import { stripeWebhookService } from "@/services/stripe-webhook.service";
 const BILLING_STRIPE_EVENT_TYPES: ReadonlySet<Stripe.Event.Type> = new Set([
   "invoice.paid",
   "customer.created",
+  "charge.refunded",
+  "charge.dispute.created",
+  "charge.dispute.closed",
 ]);
 
 export async function handleStripeAuthWebhookOnEvent(

@@ -234,6 +234,7 @@ vi.mock("@/clients/stripe.client", async (importOriginal) => {
     },
     stripeClient: {
       ...actual.stripeClient,
+      isInvoicePaymentReturned: async () => false,
       retrieveCustomerBillingDetails: async () => {
         hoisted.providerCalls.push("stripe.retrieveCustomerBillingDetails");
         return { address: { country: "DE" } };

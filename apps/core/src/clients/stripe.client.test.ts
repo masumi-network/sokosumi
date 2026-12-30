@@ -10,6 +10,7 @@ const {
   stripeCustomersDelMock,
   stripeCustomersRetrieveMock,
   stripeInvoiceItemsCreateMock,
+  stripeInvoicePaymentsListMock,
   stripeInvoicesCreateMock,
   stripeInvoicesCreatePreviewMock,
   stripeInvoicesFinalizeMock,
@@ -24,6 +25,7 @@ const {
   stripeCustomersDelMock: vi.fn(),
   stripeCustomersRetrieveMock: vi.fn(),
   stripeInvoiceItemsCreateMock: vi.fn(),
+  stripeInvoicePaymentsListMock: vi.fn(),
   stripeInvoicesCreateMock: vi.fn(),
   stripeInvoicesCreatePreviewMock: vi.fn(),
   stripeInvoicesFinalizeMock: vi.fn(),
@@ -58,6 +60,10 @@ vi.mock("stripe", () => ({
 
     invoiceItems = {
       create: (...args: unknown[]) => stripeInvoiceItemsCreateMock(...args),
+    };
+
+    invoicePayments = {
+      list: (...args: unknown[]) => stripeInvoicePaymentsListMock(...args),
     };
 
     invoices = {
@@ -98,6 +104,46 @@ describe("stripeClient", () => {
 
     expect(stripeConstructorMock).toHaveBeenCalledWith("sk_test_core", {
       maxNetworkRetries: 0,
+    });
+  });
+
+  it("finds the invoices a payment intent paid", async () => {
+    stripeInvoicePaymentsListMock.mockResolvedValue({
+      data: [{ invoice: { id: "in_1", customer: "cus_1" } }],
+    });
+    const { stripeClient } = await import("./stripe.client");
+
+    expect(await stripeClient.getInvoicesOfPaymentIntent("pi_1")).toEqual([
+      { id: "in_1", customer: "cus_1" },
+    ]);
+    expect(stripeInvoicePaymentsListMock).toHaveBeenCalledWith({
+      payment: { type: "payment_intent", payment_intent: "pi_1" },
+      expand: ["data.invoice"],
+    });
+  });
+
+  it.each([
+    ["untouched", { amount_refunded: 0, disputed: false }, false],
+    ["partly refunded", { amount_refunded: 1, disputed: false }, true],
+    ["disputed", { amount_refunded: 0, disputed: true }, true],
+  ])("reads a payment that is %s", async (_name, charge, returned) => {
+    stripeInvoicePaymentsListMock.mockResolvedValue({
+      data: [
+        { payment: { type: "payment_record", payment_record: "pr_1" } },
+        {
+          payment: {
+            type: "payment_intent",
+            payment_intent: { latest_charge: charge },
+          },
+        },
+      ],
+    });
+    const { stripeClient } = await import("./stripe.client");
+
+    expect(await stripeClient.isInvoicePaymentReturned("in_1")).toBe(returned);
+    expect(stripeInvoicePaymentsListMock).toHaveBeenCalledWith({
+      invoice: "in_1",
+      expand: ["data.payment.payment_intent.latest_charge"],
     });
   });
 

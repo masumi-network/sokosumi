@@ -1,9 +1,13 @@
 import * as Sentry from "@sentry/node";
 import type Stripe from "stripe";
 
+import { alertDisputeWon } from "@/helpers/dispute-won-alert";
 import { tryUseLiveLogger } from "@/lib/evlog";
 import { handleCustomerCreatedEvent } from "@/services/stripe-customer-created.service";
-import { handleInvoicePaidEvent } from "@/services/stripe-invoice-credit.service";
+import {
+  handleInvoicePaidEvent,
+  handlePaymentReturned,
+} from "@/services/stripe-invoice-credit.service";
 
 export const stripeWebhookService = {
   /**
@@ -51,6 +55,33 @@ export const stripeWebhookService = {
             },
           });
           throw error;
+        }
+        break;
+      }
+      case "charge.refunded":
+      case "charge.dispute.created": {
+        const { id: objectId, payment_intent: intent } = event.data.object;
+        if (!intent) break;
+        try {
+          await handlePaymentReturned(
+            typeof intent === "string" ? intent : intent.id,
+          );
+        } catch (error) {
+          Sentry.captureException(error, {
+            tags: { stripeEventType: event.type },
+            extra: { eventId: event.id, objectId },
+          });
+          throw error;
+        }
+        break;
+      }
+      case "charge.dispute.closed": {
+        const { id, charge, status } = event.data.object;
+        // `warning_closed`: an inquiry that never became a chargeback.
+        if (status === "won" || status === "warning_closed") {
+          alertDisputeWon("stripe", id, {
+            stripeChargeId: typeof charge === "string" ? charge : charge.id,
+          });
         }
         break;
       }

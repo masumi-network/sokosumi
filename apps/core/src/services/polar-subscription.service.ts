@@ -37,10 +37,6 @@ import {
 /** What Polar's events do to a Cuso's CMO subscription and its credits (ADR 0068). */
 
 type OrderPaidEvent = Extract<PolarWebhookEvent, { type: "order.paid" }>;
-type OrderRefundedEvent = Extract<
-  PolarWebhookEvent,
-  { type: "order.refunded" }
->;
 /** The subscription events that write a Cuso's CMO subscription. */
 const SUBSCRIPTION_EVENT_TYPES = [
   "subscription.created",
@@ -656,25 +652,25 @@ export async function handlePolarPlanChangePaid(
 }
 
 /**
- * `order.refunded`: writes off what is left of every bucket the order granted
- * (a yearly order grants one per month), so the refund and the balance agree.
- * Credits already spent stay spent. Polar sends it for a partial refund too;
- * the rest goes all the same. A refunded last paid order is marked on its
- * subscription, so a yearly plan grants no more months of it. The refund is
- * recorded by order first, so a payment Polar delivers after it grants
- * nothing.
+ * `order.refunded`, or a dispute that is not won: writes off what is left of
+ * every bucket the order granted (a yearly order grants one per month), so the
+ * returned money and the balance agree. Credits already spent stay spent.
+ * Polar sends a refund event for a partial refund too; the rest goes all the
+ * same. A returned last paid order is marked refunded on its subscription, so
+ * a yearly plan grants no more months of it. The return is recorded by order
+ * first, so a payment Polar delivers after it grants nothing.
  */
-export async function handlePolarOrderRefunded(
-  event: OrderRefundedEvent,
+export async function takeBackPolarOrderCredits(
+  orderId: string,
+  at: Date,
 ): Promise<void> {
-  const order = event.data;
   // Serializable: of two deliveries at the same time one fails, then runs
   // again and finds nothing left.
   await serializableTransaction(async (tx) => {
     // The row every grant of this order writes first (`grantPolarCredits`).
     await tx.$executeRaw`
       INSERT INTO ${sharedTable("polar_order")} ("polarOrderId", "refundedAt")
-      VALUES (${order.id}, ${new Date(event.timestamp)})
+      VALUES (${orderId}, ${at})
       ON CONFLICT ("polarOrderId") DO UPDATE
       SET "refundedAt" = COALESCE("polar_order"."refundedAt", EXCLUDED."refundedAt")`;
     const mainnetScope = createNetworkScope("mainnet");
@@ -683,7 +679,7 @@ export async function handlePolarOrderRefunded(
       ? await txNetworkDb.creditBucket.findMany({
           where: {
             // Escaped: an underscore in an order id must not match any character.
-            referenceId: { startsWith: `${escapeLikeText(order.id)}:` },
+            referenceId: { startsWith: `${escapeLikeText(orderId)}:` },
             referenceType: {
               in: [
                 CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
@@ -695,7 +691,7 @@ export async function handlePolarOrderRefunded(
           select: { id: true },
         })
       : await (async () => {
-          const referencePrefix = `${order.id}:`;
+          const referencePrefix = `${orderId}:`;
           const refundableTypes: CreditBucketReferenceType[] = [
             CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
             CreditBucketReferenceType.PROJECT_TOP_UP,
@@ -716,8 +712,8 @@ export async function handlePolarOrderRefunded(
     // A refund does not cancel at Polar (an operator who refunds cancels
     // there if wanted), so the yearly grant job must stop granting the order.
     await tx.polarSubscription.updateMany({
-      where: { lastPaidOrderId: order.id, lastPaidOrderRefundedAt: null },
-      data: { lastPaidOrderRefundedAt: new Date(event.timestamp) },
+      where: { lastPaidOrderId: orderId, lastPaidOrderRefundedAt: null },
+      data: { lastPaidOrderRefundedAt: at },
     });
   }, "The refund raced another write to the same credits");
 }

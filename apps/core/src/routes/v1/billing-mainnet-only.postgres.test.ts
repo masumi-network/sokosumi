@@ -402,6 +402,7 @@ vi.mock("@/clients/stripe.client", async (importOriginal) => {
       metadata: { credits: "100", grant_source: "admin_one_time_credit" },
       lines: { data: [] },
     })),
+    isInvoicePaymentReturned: async () => false,
     createAdminInvoice: wrap("stripeClient.createAdminInvoice", () => ({
       id: "in_created_28_2",
       status: "open",

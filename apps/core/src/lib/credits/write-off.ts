@@ -14,8 +14,8 @@ import { requireChargingNetwork } from "./policy";
 
 /**
  * Writes off what is left of credits that end before they are used: a
- * Project's when its live Cuso ends (ADR 0067), or the buckets a refunded
- * Polar order granted (ADR 0068). One spend per bucket for its remaining
+ * Project's when its live Cuso ends (ADR 0067), or the buckets a refunded or
+ * disputed Polar order or Stripe invoice granted (ADR 0068, ADR 0019). One spend per bucket for its remaining
  * amount, the way a leftover member period is drained, so the bucket's
  * history stays intact. A bucket that is spent or expired has nothing left
  * and gets no row, so a second call writes nothing. Other buckets, the pool's

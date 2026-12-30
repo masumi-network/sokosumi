@@ -18,6 +18,7 @@ const updateTaskMock = vi.fn();
 const updateNotificationsMock = vi.fn();
 const resolveOrganizationBillingPlanMock = vi.fn();
 const retrieveCustomerMock = vi.fn();
+const isInvoicePaymentReturnedMock = vi.fn();
 const captureExceptionMock = vi.fn();
 const userUpdateMock = vi.fn();
 const organizationUpdateMock = vi.fn();
@@ -50,6 +51,8 @@ vi.mock("@sentry/node", () => ({
 
 vi.mock("@/clients/stripe.client", () => ({
   stripeClient: {
+    isInvoicePaymentReturned: (...args: unknown[]) =>
+      isInvoicePaymentReturnedMock(...args),
     retrieveCustomer: (...args: unknown[]) => retrieveCustomerMock(...args),
   },
 }));
@@ -321,6 +324,7 @@ describe("handleInvoicePaidEvent", () => {
       null,
     );
     createTransactionMock.mockResolvedValue({});
+    isInvoicePaymentReturnedMock.mockResolvedValue(false);
     findOutOfCreditsTasksMock.mockResolvedValue([]);
     updateTaskMock.mockResolvedValue({});
     retrieveCustomerMock.mockResolvedValue({
@@ -1777,6 +1781,26 @@ describe("handleInvoicePaidEvent", () => {
    * with nothing to grant. The credits landed all the same, so the warnings
    * they answer are still settled.
    */
+  it("fails when it cannot read whether the payment was returned, so Stripe delivers again", async () => {
+    isInvoicePaymentReturnedMock.mockRejectedValue(new Error("Stripe is down"));
+    const { handleInvoicePaidEvent } = await import(
+      "./stripe-invoice-credit.service"
+    );
+
+    await expect(
+      handleInvoicePaidEvent(
+        createInvoice({
+          billingReason: "manual",
+          id: "in_unread",
+          lines: [{ productId: "prod_credit", quantity: 5 }],
+        }) as never,
+      ),
+    ).rejects.toThrow("Stripe is down");
+
+    expect(createTransactionMock).toHaveBeenCalledOnce();
+    expect(notifyInvoicePaidMock).not.toHaveBeenCalled();
+  });
+
   it("settles the warnings on a retry whose top-up already landed", async () => {
     const { handleInvoicePaidEvent } = await import(
       "./stripe-invoice-credit.service"

@@ -25,8 +25,10 @@ import {
   grant,
   type StripeInvoiceGrant,
 } from "@/lib/credits/grant";
+import { writeOff } from "@/lib/credits/write-off";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import { getSubscriptionCatalog } from "@/services/subscription-catalog.service";
 import { markOutOfCreditsTasksAsToppedUp } from "@/services/task-topup.service";
 
@@ -560,6 +562,69 @@ function capturePermanentUnknownInvoiceCustomer(params: {
   );
 }
 
+/** Writes off what is left of the credits an invoice granted, once. */
+async function takeBackInvoiceCredits(
+  owner: StripeInvoiceGrant["owner"],
+  invoiceId: string,
+): Promise<void> {
+  const scope = createNetworkScope("mainnet");
+  const buckets = await Promise.all(
+    (["topup", "subscription"] as const).map((entry) =>
+      findStripeInvoiceGrant(scope, { owner, invoiceId, entry }),
+    ),
+  );
+  const bucketIds = buckets.flatMap((bucket) => (bucket ? [bucket.id] : []));
+  if (bucketIds.length === 0) return;
+  // Serializable: of two deliveries at the same time one fails, then runs
+  // again and finds nothing left.
+  await serializableTransaction(
+    (tx) => writeOff({ scope, tx, of: { bucketIds } }),
+    "The returned payment raced another write to the same credits",
+  );
+}
+
+/**
+ * A payment was refunded, in part too, or its dispute opened: what is left of
+ * the credits its invoice granted is written off, spent credits stay spent.
+ * One that arrives before `invoice.paid` finds no credits; that event then
+ * reads the payment's state itself (`takeBackIfReturned`).
+ */
+export async function handlePaymentReturned(
+  paymentIntentId: string,
+): Promise<void> {
+  const invoices =
+    await stripeClient.getInvoicesOfPaymentIntent(paymentIntentId);
+  for (const { customer, id } of invoices) {
+    if (!customer) continue;
+    const resolved = await resolveInvoiceCreditOwner(
+      typeof customer === "string" ? customer : customer.id,
+    );
+    // `invoice.paid` granted nothing to an unknown customer, and reported it.
+    if (resolved.kind === "permanent_miss") continue;
+    const { organizationId, userId } = resolved.owner;
+    await takeBackInvoiceCredits(
+      invoiceCreditOwner(organizationId, userId, id),
+      id,
+    );
+  }
+}
+
+/**
+ * Takes the credits back when Stripe already returned the payment. Runs after
+ * the grant commits, never before: a return event either finds the committed
+ * credits, or came before the commit and so shows in Stripe's state here. A
+ * failure throws, and the redelivered event checks again.
+ */
+async function takeBackIfReturned(
+  owner: StripeInvoiceGrant["owner"],
+  invoice: { id: string; amount_paid: number },
+): Promise<boolean> {
+  if (invoice.amount_paid === 0) return false;
+  if (!(await stripeClient.isInvoicePaymentReturned(invoice.id))) return false;
+  await takeBackInvoiceCredits(owner, invoice.id);
+  return true;
+}
+
 export async function handleInvoicePaidEvent(
   invoice: Stripe.Invoice,
 ): Promise<void> {
@@ -723,7 +788,18 @@ export async function handleInvoicePaidEvent(
 
   const wallet = { userId, organizationId };
 
+  const paid = { id: invoiceId, amount_paid: invoice.amount_paid };
+
   if (creditGrants.length === 0) {
+    if (
+      creditsLanded &&
+      (await takeBackIfReturned(
+        invoiceCreditOwner(organizationId, userId, invoiceId),
+        paid,
+      ))
+    ) {
+      creditsLanded = false;
+    }
     // Nothing to grant now, but a paid invoice still answers a failed payment.
     await notifyInvoicePaid(wallet, {
       invoiceId,
@@ -770,11 +846,13 @@ export async function handleInvoicePaidEvent(
     }
   });
 
+  const returned = await takeBackIfReturned(owner, paid);
+
   // After the commit, because the receipt publishes over realtime and a
   // grant that rolled back must not be announced.
   await notifyInvoicePaid(wallet, {
     invoiceId,
-    topUpCredits: oneTimeTopUpCredits,
-    creditsGranted: creditsLanded,
+    topUpCredits: returned ? 0 : oneTimeTopUpCredits,
+    creditsGranted: creditsLanded && !returned,
   });
 }

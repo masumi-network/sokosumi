@@ -187,6 +187,31 @@ describe("POST /v1/webhooks/polar on order.refunded", () => {
     expect(m.captureMessage).not.toHaveBeenCalled();
   });
 
+  it("alerts on a won dispute and takes no credits", async () => {
+    m.verifyPolarWebhook.mockResolvedValue(
+      ok({
+        type: "dispute.updated",
+        timestamp: "2026-11-20T09:00:00.000Z",
+        data: { id: "dispute_1", order_id: "order_1", status: "won" },
+      }),
+    );
+
+    const response = await post();
+
+    expect(response.status).toBe(200);
+    expect(m.captureMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("grant the credits again"),
+      {
+        level: "error",
+        fingerprint: ["payment-dispute-won", "dispute_1"],
+        tags: { error_type: "payment_dispute_won", provider: "polar" },
+        extra: { disputeId: "dispute_1", polarOrderId: "order_1" },
+      },
+    );
+    expect(m.prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(writeOffs()).toEqual([]);
+  });
+
   it("answers 500 when the write-off cannot be written, so Polar delivers again", async () => {
     m.prisma.$queryRaw.mockResolvedValue([left("bucket_0", 18_000n)]);
     m.prisma.transaction.create.mockRejectedValue(new Error("db down"));

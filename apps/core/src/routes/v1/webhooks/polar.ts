@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 
 import { verifyPolarWebhook } from "@/clients/polar.client";
+import { alertDisputeWon } from "@/helpers/dispute-won-alert";
 import { forbidden, serviceUnavailable } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { accepted, ok } from "@/helpers/response";
@@ -15,10 +16,10 @@ import { handlePolarTopUpPaid } from "@/services/cmo-top-up.service";
 import { reportPolarEventToGa4 } from "@/services/ga4-measurement.service";
 import {
   handlePolarOrderPaid,
-  handlePolarOrderRefunded,
   handlePolarPlanChangePaid,
   handlePolarSubscriptionEvent,
   isPolarSubscriptionEvent,
+  takeBackPolarOrderCredits,
 } from "@/services/polar-subscription.service";
 
 const receivedSchema = z.object({ received: z.boolean() });
@@ -80,15 +81,21 @@ app.openapi(route, async (c) => {
       await reverseAdOrder(event.data, new Date(event.timestamp));
       return ok(c, { received: true });
     }
-    await handlePolarOrderRefunded(event);
+    await takeBackPolarOrderCredits(event.data.id, new Date(event.timestamp));
     // A refund can outlive the product and its metadata. Match by the stored order ID.
     await reverseAdOrder(event.data, new Date(event.timestamp));
   } else if (
     event.type === "dispute.created" ||
     event.type === "dispute.updated"
   ) {
-    if (event.data.status !== "won")
-      await disputeAdOrder(event.data.order_id, new Date(event.timestamp));
+    const { id, order_id: orderId, status } = event.data;
+    if (status === "won") {
+      alertDisputeWon("polar", id, { polarOrderId: orderId });
+    } else {
+      const at = new Date(event.timestamp);
+      await takeBackPolarOrderCredits(orderId, at);
+      await disputeAdOrder(orderId, at);
+    }
     return ok(c, { received: true });
   } else if (isPolarSubscriptionEvent(event)) {
     await handlePolarSubscriptionEvent(event);

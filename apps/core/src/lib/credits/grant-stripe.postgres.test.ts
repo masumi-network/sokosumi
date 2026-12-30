@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   invoice: null as Stripe.Invoice | null,
   receipts: [] as unknown[],
   failAfterWake: false,
+  returned: false,
 }));
 vi.unmock("@/lib/db/prisma");
 vi.mock("@vercel/functions", async (original) => {
@@ -50,6 +51,8 @@ vi.mock("@/clients/stripe.client", () => ({
       address: { country: "DE" },
     }),
     getInvoice: async () => state.invoice,
+    getInvoicesOfPaymentIntent: async () => [state.invoice],
+    isInvoicePaymentReturned: async () => state.returned,
     getAccountId: async () => "acct_fixture",
     payInvoiceOutOfBand: async () => ({ ...state.invoice, status: "paid" }),
     getBaseCreditTopUpPrice: async () => ({
@@ -111,9 +114,8 @@ const base = baseFile(
 async function loadCore() {
   const { default: db } = await import("@/lib/db/prisma");
   const { createNetworkScope } = await import("@/lib/db/network-scope");
-  const { handleInvoicePaidEvent: deliver } = await import(
-    "@/services/stripe-invoice-credit.service"
-  );
+  const { handleInvoicePaidEvent: deliver, handlePaymentReturned: takeBack } =
+    await import("@/services/stripe-invoice-credit.service");
   const { invoiceAdminService: admin } = await import(
     "@/services/invoice-admin.service"
   );
@@ -121,6 +123,7 @@ async function loadCore() {
     db,
     ledger: createNetworkScope("mainnet").networkDb,
     deliver,
+    takeBack,
     admin,
   };
 }
@@ -579,6 +582,100 @@ describe.runIf(enabled)(
           grantedByUserId: "admin_1",
         }),
       );
+    });
+
+    describe("a returned Stripe payment", () => {
+      /** Each bucket's amounts taken, oldest first, by its reference. */
+      async function taken(f: Fixture) {
+        const buckets = await core.ledger.creditBucket.findMany({
+          where: { referenceId: { contains: `:in_${f.name}` } },
+          orderBy: { referenceId: "asc" },
+          select: {
+            amount: true,
+            consumedCents: true,
+            consumptions: {
+              orderBy: { createdAt: "asc" },
+              select: { amount: true },
+            },
+          },
+        });
+        return buckets.map(({ amount, consumedCents, consumptions }) => ({
+          left: amount - consumedCents,
+          taken: consumptions.map((row) => row.amount),
+        }));
+      }
+
+      for (const org of [false, true]) {
+        it(`writes off what is left once, org=${org}`, async () => {
+          const f = await fixture(`returned-${org}`, org);
+          // Created now: the fixture's top-up would have expired already.
+          const data = {
+            ...invoice(f, "mixed"),
+            created: Math.floor(Date.now() / 1000),
+          } as Stripe.Invoice;
+          const other = { ...invoice(f, "one-time"), id: `in_other-${f.name}` };
+          await core.deliver(data);
+          await core.deliver(other as Stripe.Invoice);
+          const [spent] = await core.ledger.creditBucket.findMany({
+            where: { referenceId: { endsWith: `:in_${f.name}:topup` } },
+          });
+          await core.ledger.transaction.create({
+            data: {
+              amount: -5n,
+              userId: spent.userId,
+              organizationId: spent.organizationId,
+              creditConsumptions: {
+                create: { amount: 5n, bucketId: spent.id },
+              },
+            },
+          });
+          const [period, topUp] = await taken(f);
+
+          state.invoice = data;
+          await Promise.all([core.takeBack("pi_1"), core.takeBack("pi_1")]);
+          await core.takeBack("pi_1");
+
+          expect(await taken(f)).toEqual([
+            { left: 0n, taken: [period.left] },
+            { left: 0n, taken: [5n, topUp.left] },
+          ]);
+          const [untouched] = await core.ledger.creditBucket.findMany({
+            where: { referenceId: { contains: `:in_other-${f.name}:` } },
+          });
+          expect(untouched.consumedCents).toBe(0n);
+        });
+      }
+
+      it("leaves nothing to spend when the return arrives before the payment", async () => {
+        const f = await fixture("returned-first", true);
+        const data = invoice(f, "recurring");
+        state.invoice = data;
+        state.receipts = [];
+        state.returned = true;
+        try {
+          await core.takeBack("pi_1");
+          expect(await taken(f)).toEqual([]);
+
+          await core.deliver(data);
+          // Stripe delivers the payment again.
+          await core.deliver(data);
+        } finally {
+          state.returned = false;
+        }
+
+        const buckets = await taken(f);
+        expect(buckets).toEqual([{ left: 0n, taken: [expect.any(BigInt)] }]);
+        expect(state.receipts).toEqual([
+          [
+            expect.anything(),
+            expect.objectContaining({ creditsGranted: false }),
+          ],
+          [
+            expect.anything(),
+            expect.objectContaining({ creditsGranted: false }),
+          ],
+        ]);
+      });
     });
   },
 );

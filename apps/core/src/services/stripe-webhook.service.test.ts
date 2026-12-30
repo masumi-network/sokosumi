@@ -5,20 +5,26 @@ import { inRequest } from "@/test/in-request";
 
 const {
   captureExceptionMock,
+  captureMessageMock,
+  handlePaymentReturnedMock,
   handleCustomerCreatedEventMock,
   handleInvoicePaidEventMock,
 } = vi.hoisted(() => ({
   captureExceptionMock: vi.fn(),
+  captureMessageMock: vi.fn(),
+  handlePaymentReturnedMock: vi.fn(),
   handleCustomerCreatedEventMock: vi.fn(),
   handleInvoicePaidEventMock: vi.fn(),
 }));
 
 vi.mock("@sentry/node", () => ({
   captureException: captureExceptionMock,
+  captureMessage: captureMessageMock,
 }));
 
 vi.mock("@/services/stripe-invoice-credit.service", () => ({
   handleInvoicePaidEvent: handleInvoicePaidEventMock,
+  handlePaymentReturned: handlePaymentReturnedMock,
 }));
 
 vi.mock("@/services/stripe-customer-created.service", () => ({
@@ -55,6 +61,24 @@ function createInvoicePaidEvent(): Stripe.Event {
       object: {
         id: "in_123",
         customer: "cus_123",
+      },
+    },
+  } as Stripe.Event;
+}
+
+function createReturnedEvent(
+  type: "charge.refunded" | "charge.dispute.created" | "charge.dispute.closed",
+  status?: string,
+): Stripe.Event {
+  return {
+    id: "evt_returned_123",
+    type,
+    data: {
+      object: {
+        id: "obj_123",
+        charge: "ch_123",
+        payment_intent: "pi_123",
+        status,
       },
     },
   } as Stripe.Event;
@@ -135,6 +159,68 @@ describe("stripeWebhookService.handleEvent", () => {
         }),
       }),
     );
+  });
+
+  it.each(["charge.refunded", "charge.dispute.created"] as const)(
+    "takes credits back on %s",
+    async (type) => {
+      const service = await getStripeWebhookService();
+
+      await service.handleEvent(createReturnedEvent(type));
+
+      expect(handlePaymentReturnedMock).toHaveBeenCalledExactlyOnceWith(
+        "pi_123",
+      );
+      expect(captureMessageMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reports to Sentry and rethrows when credits cannot be taken back", async () => {
+    const failure = new Error("db down");
+    handlePaymentReturnedMock.mockRejectedValueOnce(failure);
+    const service = await getStripeWebhookService();
+
+    await expect(
+      service.handleEvent(createReturnedEvent("charge.refunded")),
+    ).rejects.toThrow("db down");
+
+    expect(captureExceptionMock).toHaveBeenCalledWith(failure, {
+      tags: { stripeEventType: "charge.refunded" },
+      extra: { eventId: "evt_returned_123", objectId: "obj_123" },
+    });
+  });
+
+  it.each(["won", "warning_closed"])(
+    "alerts when a dispute closes as %s",
+    async (status) => {
+      const service = await getStripeWebhookService();
+
+      await service.handleEvent(
+        createReturnedEvent("charge.dispute.closed", status),
+      );
+
+      expect(captureMessageMock).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("grant the credits again"),
+        {
+          level: "error",
+          fingerprint: ["payment-dispute-won", "obj_123"],
+          tags: { error_type: "payment_dispute_won", provider: "stripe" },
+          extra: { disputeId: "obj_123", stripeChargeId: "ch_123" },
+        },
+      );
+      expect(handlePaymentReturnedMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("stays quiet when a dispute is lost", async () => {
+    const service = await getStripeWebhookService();
+
+    await service.handleEvent(
+      createReturnedEvent("charge.dispute.closed", "lost"),
+    );
+
+    expect(captureMessageMock).not.toHaveBeenCalled();
+    expect(handlePaymentReturnedMock).not.toHaveBeenCalled();
   });
 
   it("ignores unhandled event types", async () => {

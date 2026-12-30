@@ -752,6 +752,36 @@ export const stripeClient = {
     });
   },
 
+  /** The invoices a payment intent paid: none for a payment without one. */
+  async getInvoicesOfPaymentIntent(
+    paymentIntentId: string,
+  ): Promise<Stripe.Invoice[]> {
+    const { data } = await stripe.invoicePayments.list({
+      payment: { type: "payment_intent", payment_intent: paymentIntentId },
+      expand: ["data.invoice"],
+    });
+    return data.flatMap(({ invoice }) =>
+      typeof invoice === "string" || invoice.deleted ? [] : [invoice],
+    );
+  },
+
+  /** Whether any of an invoice's payments was refunded, in part too, or disputed. */
+  async isInvoicePaymentReturned(invoiceId: string): Promise<boolean> {
+    const { data } = await stripe.invoicePayments.list({
+      invoice: invoiceId,
+      expand: ["data.payment.payment_intent.latest_charge"],
+    });
+    return data.some(({ payment }) => {
+      const intent = payment.payment_intent;
+      const charge = typeof intent === "object" ? intent.latest_charge : null;
+      return (
+        charge !== null &&
+        typeof charge === "object" &&
+        (charge.amount_refunded > 0 || charge.disputed)
+      );
+    });
+  },
+
   /**
    * Searches invoices with the customer expanded, using Stripe's invoice
    * search query language. Paginates through all matches up to `maxResults`
