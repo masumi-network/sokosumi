@@ -77,6 +77,7 @@
     "src/routes/v1/tasks/[id]/integrations/search-console/reads/post.boundaries.postgres.test.ts",
     "src/routes/v1/tasks/[id]/integrations/search-console/reads/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/integrations/google-analytics/reads/post.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/integrations/web-analytics/reads/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-corrections/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-drafts/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-indexing/post.postgres.test.ts",

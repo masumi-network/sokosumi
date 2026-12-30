@@ -312,10 +312,10 @@ describe("SEO audit first run", () => {
 
     const warning = await start();
     await user.click(
-      within(warning).getByRole("button", { name: "Google connections" }),
+      within(warning).getByRole("button", { name: "Analytics connections" }),
     );
     const settings = await screen.findByRole("dialog", {
-      name: "Google connections",
+      name: "Analytics connections",
     });
     const section = within(settings).getByRole("region", {
       name: "Search Console",
@@ -954,7 +954,7 @@ describe("SEO audit first run", () => {
       }),
     ).toBeVisible();
     expect(
-      within(setup).queryByRole("button", { name: "Google connections" }),
+      within(setup).queryByRole("button", { name: "Analytics connections" }),
     ).toBeNull();
     expect(within(setup).getByText(copy.setup.checkRunning)).toBeVisible();
     expect(primaryButtons(setup)).toEqual([]);
@@ -1038,7 +1038,7 @@ describe("SEO audit first run", () => {
     // Nothing is measured yet: one card asks for the sync, and no second empty card asks again.
     expect(screen.queryByText(copy.queries.notSynced)).toBeNull();
     expect(
-      screen.getAllByRole("button", { name: "Google connections" }),
+      screen.getAllByRole("button", { name: "Analytics connections" }),
     ).toHaveLength(1);
   });
 

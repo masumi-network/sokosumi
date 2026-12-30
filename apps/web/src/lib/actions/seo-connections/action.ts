@@ -16,13 +16,13 @@ import {
   CoreApiRequestError,
   toCoreApiActionError,
 } from "@/lib/clients/core.client";
+import { seoConnectionProviderSchema } from "@/lib/seo/connection-provider";
 import { seoConnectionService } from "@/lib/services/seo-connection.service";
 import {
   type AuthenticatedRequest,
   withSession,
 } from "@/middleware/auth-middleware";
 
-const providerSchema = z.enum(["ga4", "search_console"]);
 interface ProviderRequest extends AuthenticatedRequest {
   provider: unknown;
   viewerId: unknown;
@@ -56,7 +56,7 @@ export const connectSeoStatisticsAction = withSession<
 >(async (params) => {
   if (viewerChanged(params)) return toActionResult(err(changedViewer));
   const { provider, callbackUrl } = params;
-  const parsed = providerSchema.safeParse(provider);
+  const parsed = seoConnectionProviderSchema.safeParse(provider);
   const callback = z.url().safeParse(callbackUrl);
   if (!parsed.success || !callback.success)
     return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
@@ -74,7 +74,7 @@ export const finalizeSeoStatisticsAction = withSession<
 >(async (params) => {
   if (viewerChanged(params)) return toActionResult(err(changedViewer));
   const { provider, connectionId, sessionUri } = params;
-  const parsed = providerSchema.safeParse(provider);
+  const parsed = seoConnectionProviderSchema.safeParse(provider);
   const input = z
     .object({
       connectionId: z.string().min(1).max(200).optional(),
@@ -104,7 +104,7 @@ export const disconnectSeoStatisticsAction = withSession<
 >(async (params) => {
   if (viewerChanged(params)) return toActionResult(err(changedViewer));
   const { provider } = params;
-  const parsed = providerSchema.safeParse(provider);
+  const parsed = seoConnectionProviderSchema.safeParse(provider);
   if (!parsed.success)
     return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
   try {

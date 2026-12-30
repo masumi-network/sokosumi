@@ -1546,7 +1546,7 @@ describe("Search Console property of a focus page", () => {
   }
   async function reviewConnections(user: ReturnType<typeof userEvent.setup>) {
     await user.click(
-      await screen.findByRole("button", { name: "Google connections" }),
+      await screen.findByRole("button", { name: "Analytics connections" }),
     );
     await user.keyboard("{Escape}");
   }

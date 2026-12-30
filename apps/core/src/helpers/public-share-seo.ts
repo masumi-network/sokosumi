@@ -33,9 +33,10 @@ export async function taskHoldsSearchConsoleData(task: {
   const request = analysis.request;
   if (typeof request !== "object" || request === null || Array.isArray(request))
     return true;
-  // A GA4 grant is private owner data too.
+  // A GA4 or web analytics grant is private owner data too.
   return (
     (request.searchConsoleAccess ?? null) !== null ||
-    (request.analyticsAccess ?? null) !== null
+    (request.analyticsAccess ?? null) !== null ||
+    (request.trafficAccess ?? null) !== null
   );
 }

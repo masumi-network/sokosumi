@@ -23,6 +23,7 @@ import {
   storedSeoAuditAnalyticsSchema,
   storedSeoAuditSearchConsoleSchema,
 } from "@/schemas/seo-task-indexing.schema";
+import { storedSeoAuditTrafficSchema } from "@/schemas/seo-web-analytics.schema";
 import { seoLinkedTaskWhere, seoOwnerWhere } from "./project-seo-store";
 
 const KIND = "task_search_plan";
@@ -83,8 +84,12 @@ export function readSeoTaskReport(
     analytics &&
     (site?.kind !== "site" ||
       site.taskAnalyticsPlan !== taskId ||
-      !storedSeoAuditAnalyticsSchema.safeParse(auditRequest).data
-        ?.analyticsAccess ||
+      !(
+        storedSeoAuditAnalyticsSchema.safeParse(auditRequest).data
+          ?.analyticsAccess ||
+        storedSeoAuditTrafficSchema.safeParse(auditRequest).data?.trafficAccess
+          ?.length
+      ) ||
       search !== undefined)
   )
     throw badRequest(

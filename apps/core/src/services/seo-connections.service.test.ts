@@ -404,6 +404,74 @@ describe("native SEO connection ownership", () => {
   });
 });
 
+describe("API key analytics connections", () => {
+  const keyIntent = () => ({
+    ...intent(),
+    provider: "plausible",
+    toolkit: "plausible_analytics",
+    authConfigId: "ac-plausible",
+  });
+  const keyAccount = {
+    id: "ca-google",
+    toolkitSlug: "plausible_analytics",
+    authConfigId: "ac-plausible",
+    connectorUserId: identity,
+    status: "ACTIVE",
+  };
+
+  it("finalizes without an OAuth callback and never asks Google who the account is", async () => {
+    m.intent.mockImplementation(async () => keyIntent());
+    m.account.mockResolvedValue(keyAccount);
+    m.rowUpdate.mockResolvedValue({ count: 1 });
+    await finalizeSeoConnection(owner, "plausible", "ca-google");
+    expect(m.redeemed).toHaveBeenCalledWith({
+      where: expect.not.objectContaining({
+        callbackRedeemedAt: expect.anything(),
+      }),
+      data: { finalizedAt: expect.any(Date) },
+    });
+    expect(m.identity).not.toHaveBeenCalled();
+  });
+
+  it("still requires the OAuth callback for a Google source", async () => {
+    await expect(
+      finalizeSeoConnection(owner, "ga4", "ca-google"),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(m.account).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ connectorUserId: "bob" }, 404],
+    [{ authConfigId: "ac-other" }, 404],
+    [{ toolkitSlug: "vercel" }, 404],
+    [{ status: "INITIATED" }, 409],
+  ])(
+    "refuses an account that is not this active attempt: %o",
+    async (change, status) => {
+      m.intent.mockImplementation(async () => keyIntent());
+      m.account.mockResolvedValue({ ...keyAccount, ...change });
+      await expect(
+        finalizeSeoConnection(owner, "plausible", "ca-google"),
+      ).rejects.toMatchObject({ status });
+      expect(m.redeemed).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not reuse a key that was given to a personal assistant", async () => {
+    m.selection.mockResolvedValue(null);
+    m.legacy.mockResolvedValue([
+      {
+        composioAccountId: "ca-assistant",
+        sokoBotId: "existing-bot",
+        updatedAt: new Date("2026-01-01T00:00:00Z"),
+      },
+    ]);
+    expect(
+      await resolveSeoStatisticsIntegration(owner, "vercel_analytics"),
+    ).toBeNull();
+  });
+});
+
 describe("Google account identity on a native connection", () => {
   type Row = Record<string, unknown>;
   const google = {

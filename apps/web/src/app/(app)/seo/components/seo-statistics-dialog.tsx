@@ -10,12 +10,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { SEO_GOOGLE_SOURCES, SeoGoogleAccounts } from "./seo-google-accounts";
+import { SEO_GOOGLE_PROVIDERS } from "@/lib/seo/connection-provider";
+import { SeoGoogleAccounts } from "./seo-google-accounts";
 import type { SeoStatisticsProvider } from "./seo-statistics-model";
 import {
   SeoStatisticsSource,
   seoSourceWithoutProperty,
 } from "./seo-statistics-source";
+import { SeoWebAnalyticsSources } from "./seo-web-analytics-sources";
 import { useSeoStatistics } from "./use-seo-statistics";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -83,11 +85,11 @@ export function SeoStatisticsDialog({
         </DialogHeader>
         <div className="space-y-3">
           <SeoGoogleAccounts
-            withoutData={SEO_GOOGLE_SOURCES.filter((provider) =>
+            withoutData={SEO_GOOGLE_PROVIDERS.filter((provider) =>
               seoSourceWithoutProperty(forms[provider]),
             )}
           />
-          {SEO_GOOGLE_SOURCES.map((provider) => (
+          {SEO_GOOGLE_PROVIDERS.map((provider) => (
             <SeoStatisticsSource
               key={provider}
               form={forms[provider]}
@@ -97,6 +99,7 @@ export function SeoStatisticsDialog({
               }
             />
           ))}
+          <SeoWebAnalyticsSources data={model.data} />
         </div>
         <div className="text-muted-foreground space-y-1 text-sm">
           <p>{t("statistics.ownerOnly")}</p>

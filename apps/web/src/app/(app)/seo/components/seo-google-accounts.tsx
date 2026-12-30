@@ -30,28 +30,25 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSession } from "@/lib/auth/auth.client";
+import {
+  SEO_GOOGLE_PROVIDERS,
+  type SeoGoogleProvider,
+} from "@/lib/seo/connection-provider";
 import { cn } from "@/lib/utils";
 import { SeoConnectionButton } from "./seo-connection-button";
 import { SeoGoogleAvatar } from "./seo-google-avatar";
 import {
   type SeoConnection,
-  type SeoConnectionProvider,
   type SeoGoogleAccount,
   seoConnectionAccount,
   useSeoConnection,
 } from "./use-seo-connection";
 
-/** Search Console first: it is the first Google approval and the one most views need. */
-export const SEO_GOOGLE_SOURCES: SeoConnectionProvider[] = [
-  "search_console",
-  "ga4",
-];
-
 type GoogleAccountsProps = {
   /** Opens the statistics settings. Left out where the card is inside them. */
   onSettings?: () => void;
   /** Connected sources whose account has no property for these pages: no data can load from them. */
-  withoutData?: readonly SeoConnectionProvider[];
+  withoutData?: readonly SeoGoogleProvider[];
 };
 
 /**
@@ -82,11 +79,11 @@ function SeoGoogleAccountsCard({
   const models = {
     search_console: useSeoConnection("search_console"),
     ga4: useSeoConnection("ga4"),
-  } satisfies Record<SeoConnectionProvider, SeoConnection>;
+  } satisfies Record<SeoGoogleProvider, SeoConnection>;
   const [menu, setMenu] = useState(false);
-  const [asking, setAsking] = useState<SeoConnectionProvider | null>(null);
+  const [asking, setAsking] = useState<SeoGoogleProvider | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const connected = SEO_GOOGLE_SOURCES.filter(
+  const connected = SEO_GOOGLE_PROVIDERS.filter(
     (provider) => models[provider].status.data?.status === "connected",
   );
   const accounts = connected.map((provider) =>
@@ -97,11 +94,11 @@ function SeoGoogleAccountsCard({
   const account = accounts.every((item) => item !== null)
     ? (accounts[0] ?? null)
     : null;
-  const busy = SEO_GOOGLE_SOURCES.some(
+  const busy = SEO_GOOGLE_PROVIDERS.some(
     (provider) => models[provider].busy !== null,
   );
-  const errors = SEO_GOOGLE_SOURCES.map((provider) => models[provider].error);
-  const name = (provider: SeoConnectionProvider) => t(`statistics.${provider}`);
+  const errors = SEO_GOOGLE_PROVIDERS.map((provider) => models[provider].error);
+  const name = (provider: SeoGoogleProvider) => t(`statistics.${provider}`);
   return (
     <div
       className="content-rise bg-background @container w-full min-w-0 max-w-full overflow-hidden rounded-lg border"
@@ -193,7 +190,7 @@ function SeoGoogleAccountsCard({
             </DropdownMenu>
           ) : null}
         </div>
-        {SEO_GOOGLE_SOURCES.map((provider) => (
+        {SEO_GOOGLE_PROVIDERS.map((provider) => (
           <SourceRow
             key={provider}
             provider={provider}
@@ -209,7 +206,7 @@ function SeoGoogleAccountsCard({
           {errors.map((error, index) =>
             error ? (
               <p
-                key={SEO_GOOGLE_SOURCES[index]}
+                key={SEO_GOOGLE_PROVIDERS[index]}
                 role="alert"
                 className="text-destructive text-sm"
               >
@@ -270,7 +267,7 @@ function SourceRow({
   shown,
   withoutData,
 }: {
-  provider: SeoConnectionProvider;
+  provider: SeoGoogleProvider;
   name: string;
   model: SeoConnection;
   /** The account the card's top row names. */
