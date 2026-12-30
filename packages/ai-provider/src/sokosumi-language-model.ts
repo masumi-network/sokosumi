@@ -115,7 +115,13 @@ export function createSokosumiLanguageModel(
     );
     const promptWarnings = buildResponsesApiWarnings(options.prompt);
 
-    return streamCoworkerWithRetry(promptWarnings, sokosumiOpts, options);
+    const openStream = () =>
+      streamCoworker(promptWarnings, sokosumiOpts, options);
+
+    // Only conversation mode retries a bad reply.
+    return sokosumiOpts.providerConversationId
+      ? withConversationCommitPolicy(openStream)
+      : openStream();
   }
 
   return {
@@ -126,24 +132,6 @@ export function createSokosumiLanguageModel(
     doGenerate,
     doStream,
   };
-}
-
-async function streamCoworkerWithRetry(
-  promptWarnings: SharedV4Warning[],
-  sokosumiOpts: ReturnType<typeof parseSokosumiProviderOptions>,
-  options: LanguageModelV4CallOptions,
-): Promise<LanguageModelV4StreamResult> {
-  const inConversationMode = Boolean(
-    sokosumiOpts.providerConversationId?.trim(),
-  );
-  const openStream = () =>
-    streamCoworker(promptWarnings, sokosumiOpts, options);
-
-  if (!inConversationMode) {
-    return openStream();
-  }
-
-  return withConversationCommitPolicy(openStream);
 }
 
 async function streamCoworker(
