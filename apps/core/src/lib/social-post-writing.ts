@@ -848,6 +848,18 @@ export function tagOwnLinks(
   });
 }
 
+/** The text without the UTM tags scheduling adds to its links. */
+export function withoutLinkTags(text: string): string {
+  return text.replace(LINK, (raw) => {
+    const link = raw.slice(0, raw.length - trailingLength(raw));
+    const url = globalThis.URL.parse(link);
+    if (!url) return raw;
+    for (const name of [...url.searchParams.keys()])
+      if (name.startsWith("utm_")) url.searchParams.delete(name);
+    return url.toString() + raw.slice(link.length);
+  });
+}
+
 export interface TrackedLink {
   url: string;
   utmContent: string;

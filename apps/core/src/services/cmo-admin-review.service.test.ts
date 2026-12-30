@@ -32,6 +32,7 @@ vi.mock("@/services/cmo-cuso.service", () => ({
 }));
 
 vi.mock("@/services/cmo-media-maker.service", () => ({
+  cmoReviewedVisualKey: () => undefined,
   scheduleApprovedCmoPost: m.schedule,
 }));
 

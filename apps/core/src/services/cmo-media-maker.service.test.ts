@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import sharp from "sharp";
@@ -292,6 +294,7 @@ import {
   cmoPieceIsTalking,
   cmoPieceSlides,
   cmoRetryFeedback,
+  cmoReviewedVisualKey,
   cmoSceneVisualProblem,
   cmoShortPictures,
   cmoShotForPiece,
@@ -457,11 +460,13 @@ function mockCarousel(
   piece: CmoMediaPiece,
   version = "version-1",
   text?: string,
+  planning = {},
 ) {
   const row = carouselRow(piece, version);
   const prior = updateSocialPost.mock.calls.length;
   postFindUnique.mockImplementation(async () => ({
     ...row,
+    planning: { ...row.planning, ...planning },
     text: text ?? row.text,
     media:
       updateSocialPost.mock.calls.length > prior
@@ -5820,6 +5825,129 @@ describe("a cmo-v11 picture", () => {
       });
     });
 
+    describe("a post a reviewer rewrote and approved", () => {
+      const made = piece({
+        id: "post-reviewed",
+        socialPostId: "post-reviewed",
+        channel: "linkedin",
+        format: "image",
+        styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
+        headline: "Who can change the price?",
+        visual: "A printed order sheet",
+        draft: "Last month's figures. https://northwind.example/portal",
+        status: "scheduled",
+      });
+      const cardOf = (key: string) =>
+        `drive/cmo-card-${createHash("sha256").update("post-reviewed").digest("hex").slice(0, 20)}-0-${key}.jpg`;
+      const words = "November's figures. https://northwind.example/portal";
+      const kinds = [
+        ["a styled card", "card", "drive/cmo-h1.jpg"],
+        ["a lettered card", "card", cardOf("aaaaaaaaaa")],
+        ["a photo's fallback card", "photo", cardOf("bbbbbbbbbb")],
+      ] as const;
+
+      /** One production pass over the approved post after `later` changed it. */
+      async function produce(
+        treatment: "card" | "photo",
+        media: string,
+        later: Partial<CmoMediaPiece> = {},
+        channel: "linkedin" | "facebook" = "linkedin",
+      ) {
+        const before = {
+          ...made,
+          channel,
+          imageTreatment: treatment,
+          media: [media],
+        };
+        const planningOf = (current: CmoMediaPiece) => {
+          const { media: _media, draft: _draft, ...planning } = current;
+          return {
+            ...planning,
+            textAuthored: true,
+            humanReview: {
+              status: "approved",
+              reviewerName: "Alexa",
+              reviewedAt: "2026-12-30T08:32:00.000Z",
+              edited: true,
+            },
+          };
+        };
+        const reviewedVisualKey = cmoReviewedVisualKey({
+          provider: channel,
+          text: words,
+          planning: planningOf(before),
+        });
+        const now = { ...before, draft: words, ...later };
+        jobFindMany.mockResolvedValue([
+          {
+            id: "job-h1",
+            idempotencyKey: `cmo-media:version-1:post-reviewed:0:image:${cmoVisualKey(before)}:h1`,
+            status: "SUCCEEDED",
+            prompt: "scene",
+            error: null,
+            asset: { id: "asset-h1" },
+          },
+        ]);
+        expect(
+          cmoPictureOutdated(now, await listCmoMediaJobs("project-1", "v")),
+        ).toBe(true);
+        postFindUnique.mockResolvedValue({
+          id: "post-reviewed",
+          provider: channel,
+          status: "SCHEDULED",
+          revision: 7,
+          text: now.draft,
+          planning: { ...planningOf(now), reviewedVisualKey },
+        });
+        postUpdateMany.mockResolvedValue({ count: 1 });
+        jobCount.mockResolvedValue(100);
+        await advanceCmoMedia(stage5Context, [now]);
+        return postUpdateMany.mock.calls.filter(
+          ([args]) => args.data.media?.length === 0,
+        );
+      }
+
+      it.each(kinds)("keeps %s", async (_name, treatment, media) => {
+        expect(await produce(treatment, media)).toEqual([]);
+      });
+
+      it("keeps the copy of it on another network", async () => {
+        expect(
+          await produce("card", "drive/cmo-h1.jpg", {}, "facebook"),
+        ).toEqual([]);
+      });
+
+      it("keeps it once scheduling tagged its links", async () => {
+        const tagged = `${words}?utm_source=linkedin&utm_medium=social`;
+        expect(
+          await produce("card", "drive/cmo-h1.jpg", { draft: tagged }),
+        ).toEqual([]);
+      });
+
+      const edits: [string, Partial<CmoMediaPiece>][] = [
+        ["copy", { draft: "The owner's own words." }],
+        ["headline", { headline: "The owner's headline" }],
+        ["visual", { visual: "The owner's scene" }],
+        ["remake request", { mediaRegenVersion: 1 }],
+      ];
+      it.each(
+        kinds.flatMap(([name, treatment, media]) =>
+          edits.map(
+            ([edit, later]) => [name, edit, treatment, media, later] as const,
+          ),
+        ),
+      )(
+        "remakes %s after a later %s",
+        async (_name, _edit, treatment, media, later) => {
+          const reset = await produce(treatment, media, later);
+          expect(reset).toHaveLength(1);
+          expect(reset[0]?.[0]).toMatchObject({
+            data: { status: "DRAFT", planning: { humanReview: null } },
+          });
+        },
+      );
+    });
+
     it("spaces overdue rescheduled posts on the same provider and connection by at least 3 hours", async () => {
       const pastDate = new Date(Date.now() - 60 * 60_000);
       const p1 = piece({
@@ -7227,7 +7355,7 @@ describe("a cmo-v11 picture", () => {
       };
 
       /** One sync over a deck whose Piece Harness job has finished. */
-      async function attachDeck(postText: string) {
+      async function attachDeck(postText: string, planning = {}) {
         const { saveCusoProjectFile } = await import(
           "@/services/cuso-project-files.service"
         );
@@ -7254,7 +7382,7 @@ describe("a cmo-v11 picture", () => {
             mimeType: "image/png",
           });
           save.mockResolvedValue("drive-jpg" as never);
-          mockCarousel(deck, ctx.versionId, postText);
+          mockCarousel(deck, ctx.versionId, postText, planning);
           updateSocialPost.mockResolvedValue({
             id: "post-deck-1",
             revision: 2,
@@ -7314,6 +7442,27 @@ describe("a cmo-v11 picture", () => {
         const { wroteWords } = await attachDeck("Seed caption.");
         expect(wroteWords).toBe(true);
       });
+
+      it.each([
+        ["visual", false],
+        ["both", true],
+      ])(
+        "writes the words of a remake Alexa asked for as %s: %s",
+        async (requestedTarget, wrote) => {
+          readPieceHarnessOutcome.mockResolvedValue(outcome);
+          const { wroteWords, save } = await attachDeck("Seed caption.", {
+            textAuthored: true,
+            humanReview: {
+              status: "regenerating",
+              reviewerName: "Alexa",
+              reviewedAt: "2026-12-30T08:10:00.000Z",
+              requestedTarget,
+            },
+          });
+          expect(wroteWords).toBe(wrote);
+          expect(save).toHaveBeenCalledTimes(3);
+        },
+      );
 
       it("leaves the job available after a revision conflict during the atomic save", async () => {
         readPieceHarnessOutcome.mockResolvedValue(outcome);

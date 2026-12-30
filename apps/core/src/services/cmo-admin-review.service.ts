@@ -50,7 +50,10 @@ import {
   LIVE_CUSO_WHERE,
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
-import { scheduleApprovedCmoPost } from "@/services/cmo-media-maker.service";
+import {
+  cmoReviewedVisualKey,
+  scheduleApprovedCmoPost,
+} from "@/services/cmo-media-maker.service";
 import { CMO_MONTH_JOB_KEY_PREFIX } from "@/services/image-studio-jobs.service";
 import {
   parseMarketingPlan,
@@ -792,6 +795,7 @@ export async function approveAdminCmoReviewPost(
         id: true,
         projectId: true,
         provider: true,
+        text: true,
         marketingStrategyId: true,
         media: true,
         status: true,
@@ -838,7 +842,13 @@ export async function approveAdminCmoReviewPost(
         status: { not: "CANCELED" },
       },
       data: {
-        planning: jsonInput(nextPlanning),
+        planning: jsonInput({
+          ...nextPlanning,
+          reviewedVisualKey: cmoReviewedVisualKey({
+            ...post,
+            planning: nextPlanning,
+          }),
+        }),
         ...(restore.status ? { status: restore.status } : {}),
         revision: { increment: 1 },
       },
@@ -1032,7 +1042,14 @@ export async function rewriteAdminCmoReviewPost(
         ...(nextFirstComment !== undefined
           ? { firstComment: nextFirstComment }
           : {}),
-        planning: jsonInput(nextPlanning),
+        planning: jsonInput({
+          ...nextPlanning,
+          reviewedVisualKey: cmoReviewedVisualKey({
+            provider: post.provider,
+            text: effectiveText,
+            planning: nextPlanning,
+          }),
+        }),
         ...(restore.status ? { status: restore.status } : {}),
         revision: { increment: 1 },
       },

@@ -39,6 +39,7 @@ import { HTTPException } from "hono/http-exception";
 import { LIMITS } from "@/config/constants";
 import { getEnv } from "@/config/env";
 import {
+  alexaAskedForPictureOnly,
   alexaAskedForRemake,
   cmoMediaSlides,
   cmoMediaSource,
@@ -85,7 +86,7 @@ import {
 } from "@/lib/reference-library/layout";
 import { checkStyledPicture } from "@/lib/reference-library/style-check";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import { shortVideoCaption } from "@/lib/social-post-writing";
+import { shortVideoCaption, withoutLinkTags } from "@/lib/social-post-writing";
 import type { StudioLogoPosition } from "@/schemas/project-image-studio.schema";
 import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
@@ -4208,6 +4209,41 @@ export function cmoPictureOutdated(
   );
 }
 
+interface ReviewablePost {
+  text: string;
+  provider: string;
+  planning: unknown;
+}
+
+/**
+ * The visual key to stamp on a post a reviewer approves. It covers the words
+ * a card fallback letters too, so a later edit of them moves it, and leaves
+ * out link tags, which scheduling adds after the approval.
+ */
+export function cmoReviewedVisualKey(post: ReviewablePost): string | undefined {
+  const planning = socialPostPlanningSchema.safeParse(post.planning).data;
+  if (!planning) return undefined;
+  return cmoVisualKey(
+    {
+      ...planning,
+      draft: postWritten(post, planning)
+        ? withoutLinkTags(post.text)
+        : undefined,
+    },
+    { card: "fallback" },
+  );
+}
+
+/** Whether the post is still what a reviewer approved, picture included. */
+function reviewedAsIs(post: ReviewablePost): boolean {
+  const planning = socialPostPlanningSchema.safeParse(post.planning).data;
+  return (
+    planning?.humanReview?.status === "approved" &&
+    planning.reviewedVisualKey !== undefined &&
+    planning.reviewedVisualKey === cmoReviewedVisualKey(post)
+  );
+}
+
 /**
  * Takes each outdated picture off its piece, so the next pass makes it
  * again: the post goes back to a draft at its time and is scheduled once
@@ -4236,11 +4272,18 @@ async function withoutOutdatedPictures(
     if (piece.socialPostId) {
       const post = await prisma.socialPost.findUnique({
         where: { id: piece.socialPostId },
-        select: { status: true, revision: true, planning: true },
+        select: {
+          status: true,
+          revision: true,
+          planning: true,
+          text: true,
+          provider: true,
+        },
       });
       if (
         !post ||
         !["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"].includes(post.status) ||
+        reviewedAsIs(post) ||
         remakeSupersededByReviewMedia(post.planning, piece.mediaRegenVersion)
       )
         continue;
@@ -5060,7 +5103,8 @@ async function coAuthoredUpdate(
       : seed === null
         ? authored
         : current !== seed.trim());
-  if (preserve && !video) return kept();
+  const pictureOnly = authored && alexaAskedForPictureOnly(post.planning);
+  if ((preserve || pictureOnly) && !video) return kept();
   const planning = socialPostPlanningSchema.safeParse(post.planning).data;
   if (!planning) return video ? "retry" : kept();
   if (video) {
