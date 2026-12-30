@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 
-import { ProjectImageJobStatus } from "@sokosumi/database";
+import {
+  type Prisma,
+  ProjectImageJobStatus,
+  type SocialPostStatus,
+} from "@sokosumi/database";
 import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
@@ -31,6 +35,8 @@ import {
   SHORT_VIDEO_TEXT_FORMATS,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
   SOCIAL_PUBLIC_PROVIDERS,
+  type SocialPostMediaRef,
+  type SocialPostProvider,
   socialPostMediaKindForMime,
   socialPostSupportsFirstComment,
 } from "@sokosumi/utils";
@@ -51,6 +57,7 @@ import {
   postWritten,
 } from "@/helpers/cmo-post-plan";
 import { jsonInput } from "@/helpers/prisma-json";
+import { prepareSocialPostImage } from "@/helpers/social-post-image";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import { cmoLanguageCode } from "@/lib/cmo-strategy-language";
 import prisma from "@/lib/db/prisma";
@@ -103,7 +110,12 @@ import {
   designMdDescription,
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
-import { feedLogo, feedSupportingCopy } from "@/services/cmo-coded-graphics";
+import {
+  cardForCopy,
+  type FeedImage,
+  feedLogo,
+  feedSupportingCopy,
+} from "@/services/cmo-coded-graphics";
 import {
   type CreativeHarnessBrandContext,
   type CreativeHarnessBrandVideo,
@@ -150,6 +162,8 @@ import {
 import { readAssetBytes } from "@/services/image-studio-assets.service";
 import {
   ensureStudioAssetDriveFile,
+  ownerDrivePathname,
+  studioFileSuffix,
   writeOwnerDriveFile,
 } from "@/services/image-studio-drive.service";
 import {
@@ -1689,13 +1703,14 @@ function parseCmoMediaJobKey(idempotencyKey: string): {
 export async function listCmoMediaJobs(
   projectId: string,
   versionId: string,
-  options?: { includePrompts?: boolean },
+  options?: { includePrompts?: boolean; db?: Prisma.TransactionClient },
 ): Promise<CmoMediaJob[]> {
+  const db = options?.db ?? prisma;
   if (options?.includePrompts === false) {
     const prefix = `${KEY_PREFIX}:${versionId}:`;
     const rejectedPrefix = `${CMO_STYLE_REJECTED}%`;
     const attachFailedPrefix = `${CMO_ATTACH_FAILED}%`;
-    const rows = await prisma.$queryRaw<
+    const rows = await db.$queryRaw<
       Array<{
         id: string;
         idempotencyKey: string;
@@ -1757,7 +1772,7 @@ export async function listCmoMediaJobs(
       ];
     });
   }
-  const rows = await prisma.projectImageJob.findMany({
+  const rows = await db.projectImageJob.findMany({
     where: {
       projectId,
       idempotencyKey: { startsWith: `${KEY_PREFIX}:${versionId}:` },
@@ -3490,30 +3505,18 @@ export async function advanceCmoMedia(
           let product: Uint8Array | undefined;
           if (piece.visualFileIds?.length) {
             brandPictures ??= await listCmoBrandPictures(projectId);
-            const fileId = namedFeedCapture(piece.visualFileIds, brandPictures);
-            if (!fileId) throw new Error("Missing feed card capture");
-            product = await downloadScreen(drive, fileId);
+            product = await cardProduct(drive, piece, brandPictures);
           }
-          const file = await saveFeedCard(drive, cardName(piece, slot), {
-            brand: feedBrand(context, await brandFor()),
-            aspectRatio: aspectRatio(piece),
-            headline: cmoStyleHeadline(piece, slot)!,
-            product,
-            draft: piece.draft,
-            title: piece.title,
-            ...(product
-              ? { kicker: groundedFeedKicker(piece.feedCopy, piece.draft) }
-              : { feedCopy: groundedFeedCopy(piece.feedCopy, piece.draft) }),
-            layoutSeed: pieceSeed(piece) + slot,
-            slide:
-              slotsOf(piece) > 1
-                ? {
-                    index: slot,
-                    total: slotsOf(piece),
-                    body: piece.slides?.[slot],
-                  }
-                : undefined,
-          });
+          const file = await saveFeedCard(
+            drive,
+            cardName(piece, slot),
+            feedCardOf(
+              piece,
+              slot,
+              feedBrand(context, await brandFor()),
+              product,
+            ),
+          );
           if (
             !file ||
             !(await attachDriveFile(resolvedContext, drive, piece, file, slot))
@@ -4244,6 +4247,222 @@ function reviewedAsIs(post: ReviewablePost): boolean {
   );
 }
 
+interface ReviewablePostMedia extends ReviewablePost {
+  id: string;
+  media: unknown;
+}
+
+function reviewedPiece(post: ReviewablePostMedia): CmoMediaPiece | null {
+  const planning = socialPostPlanningSchema.safeParse(post.planning).data;
+  if (!planning) return null;
+  return {
+    ...planning,
+    id: post.id,
+    socialPostId: post.id,
+    channel: post.provider,
+    format: planning.format ?? "post",
+    status: "draft",
+    draft: postWritten(post, planning) ? post.text : undefined,
+    media: parseSocialPostMedia(post.media, post.id).map(cmoMediaSource),
+  };
+}
+
+/** Whether Core lettered every picture of the piece itself, as brand cards. */
+function isCarded(piece: CmoMediaPiece): boolean {
+  return piece.media.length > 0 && piece.media.every(storedCardName);
+}
+
+/** The caption's words that Core letters on this piece's pictures. */
+function captionLettering(piece: CmoMediaPiece): string {
+  const kicker = groundedFeedKicker(piece.feedCopy, piece.draft);
+  if (!isCarded(piece))
+    return feedTreatment(piece) === "photo" ? (kicker ?? "") : "";
+  if (piece.visualFileIds?.length) return kicker ?? "";
+  const feedCopy = groundedFeedCopy(piece.feedCopy, piece.draft);
+  return JSON.stringify(
+    piece.media.map((_, slot) => {
+      const headline = cmoStyleHeadline(piece, slot) ?? "";
+      const slide = cardSlide(piece, slot);
+      return [
+        feedCopy,
+        feedSupportingCopy({
+          headline,
+          draft: piece.draft,
+          title: piece.title,
+          feedCopy,
+          slide,
+        }),
+        feedCopy || slide ? null : cardForCopy(headline, piece.draft ?? ""),
+      ];
+    }),
+  );
+}
+
+/**
+ * What an approval records about the post's picture. A picture that was
+ * already outdated before this review gets no stamp, so production still
+ * remakes it; the reviewer's own copy edit in the same action does not count.
+ */
+export async function cmoReviewStamp(
+  post: ReviewablePostMedia & {
+    projectId: string;
+    marketingStrategyId: string | null;
+  },
+  reviewed: Pick<ReviewablePost, "text" | "planning">,
+  db: Prisma.TransactionClient,
+): Promise<{ reviewedVisualKey?: string; reviewedLetteringStale?: true }> {
+  const before = reviewedPiece(post);
+  const after = reviewedPiece({ ...post, ...reviewed });
+  if (!before || !after) return { reviewedVisualKey: undefined };
+  if (
+    post.marketingStrategyId &&
+    before.media.length > 0 &&
+    (before.styleReferenceId || before.imageTreatment) &&
+    !reviewedAsIs(post) &&
+    cmoPictureOutdated(
+      before,
+      await listCmoMediaJobs(post.projectId, post.marketingStrategyId, { db }),
+    )
+  )
+    return { reviewedVisualKey: undefined };
+  return {
+    reviewedVisualKey: cmoReviewedVisualKey({
+      provider: post.provider,
+      ...reviewed,
+    }),
+    ...(captionLettering(before) !== captionLettering(after)
+      ? { reviewedLetteringStale: true }
+      : {}),
+  };
+}
+
+/**
+ * Letters the reviewer's words on a picture Core lettered itself, in place:
+ * no image job, and the post keeps its words, approval and time.
+ */
+async function letterReviewedWords(
+  context: Pick<MediaContext, "cuso" | "versionId">,
+  post: ReviewablePostMedia & { status: SocialPostStatus; revision: number },
+  jobs: readonly CmoMediaJob[],
+): Promise<boolean> {
+  const { reviewedLetteringStale, ...planning } =
+    socialPostPlanningSchema.parse(post.planning);
+  const piece = reviewedPiece(post);
+  if (!reviewedLetteringStale || !piece) return false;
+  const photoJob = isCarded(piece)
+    ? null
+    : jobs.find(
+        (job) =>
+          job.pieceId === piece.id &&
+          job.step === "image" &&
+          job.assetId !== null &&
+          !isHarnessAttemptId(job.attempt) &&
+          piece.media[0]?.includes(`-${studioFileSuffix(job.id)}`),
+      );
+  // The Piece Harness drew its own lettering: only a paid remake changes it.
+  if (photoJob === undefined) return false;
+  try {
+    const drive = await cusoDrive(context.cuso);
+    if (!drive) return false;
+    const { projectId } = context.cuso;
+    const brand = feedBrand(context, await loadStyleBrand(projectId));
+    const files: Awaited<ReturnType<typeof saveFeedCard>>[] = [];
+    if (photoJob?.assetId) {
+      const photo = await composeFeedPhoto(photoJob.assetId, {
+        brand,
+        aspectRatio: aspectRatio(piece),
+        headline: piece.headline!,
+        kicker: groundedFeedKicker(piece.feedCopy, piece.draft),
+      });
+      const { bytes, mimeType } = await prepareSocialPostImage(
+        post.provider as SocialPostProvider,
+        photo.bytes,
+        photo.contentType,
+      );
+      const name = `cmo-photo-${cmoVisualKey(piece)}-${studioFileSuffix(photoJob.id)}.${mimeType === "image/png" ? "png" : "jpg"}`;
+      const pathname = ownerDrivePathname({ ...drive, folder: "CMO", name });
+      const id = await saveCusoProjectFile(
+        drive,
+        { pathname, filename: name },
+        Buffer.from(bytes),
+        mimeType,
+      );
+      files.push(
+        id ? { id, pathname, name, size: bytes.length, mimeType } : null,
+      );
+    } else {
+      const product = piece.visualFileIds?.length
+        ? await cardProduct(drive, piece, await listCmoBrandPictures(projectId))
+        : undefined;
+      for (let slot = 0; slot < piece.media.length; slot += 1)
+        files.push(
+          await saveFeedCard(
+            drive,
+            cardName(piece, slot),
+            feedCardOf(piece, slot, brand, product),
+          ),
+        );
+    }
+    const media: SocialPostMediaRef[] = await Promise.all(
+      files.map(async (file) => {
+        if (!file) throw new Error("Could not save the lettered picture");
+        const { id: _id, ...ref } = file;
+        return {
+          ...ref,
+          fileUrl: (await head(file.pathname)).url,
+          kind: "image" as const,
+        };
+      }),
+    );
+    const { count } = await prisma.socialPost.updateMany({
+      where: {
+        id: post.id,
+        marketingStrategyId: context.versionId,
+        status: post.status,
+        revision: post.revision,
+        leaseToken: null,
+      },
+      data: {
+        media: media.map((item) => ({ ...item })),
+        planning: jsonInput(planning),
+        revision: { increment: 1 },
+      },
+    });
+    return count > 0;
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "cmo_media", sokoBot: { id: context.cuso.sokoBotId } },
+      {
+        message: "Could not letter a reviewer's words on a CMO picture",
+        why: "Drawing or saving the picture again threw; the post keeps the old one",
+        fix: "The next production sync tries again. If it repeats, check the post and failure before it goes out.",
+      },
+      {
+        socialPosts: [{ id: post.id, failure: messageSafeErrorFields(error) }],
+      },
+    );
+    return false;
+  }
+}
+
+/**
+ * Letters a post's picture right after a reviewer rewrote its words, so it
+ * does not go out with the old ones. The next production sync retries it.
+ */
+export async function letterApprovedCmoPost(
+  cuso: MediaContext["cuso"],
+  postId: string,
+): Promise<boolean> {
+  const post = await readMediaPost(postId);
+  if (!post?.marketingStrategyId || !reviewedAsIs(post)) return false;
+  const versionId = post.marketingStrategyId;
+  return letterReviewedWords(
+    { cuso, versionId },
+    post,
+    await listCmoMediaJobs(cuso.projectId, versionId),
+  );
+}
+
 /**
  * Takes each outdated picture off its piece, so the next pass makes it
  * again: the post goes back to a draft at its time and is scheduled once
@@ -4273,20 +4492,25 @@ async function withoutOutdatedPictures(
       const post = await prisma.socialPost.findUnique({
         where: { id: piece.socialPostId },
         select: {
+          id: true,
           status: true,
           revision: true,
           planning: true,
           text: true,
           provider: true,
+          media: true,
         },
       });
       if (
         !post ||
         !["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"].includes(post.status) ||
-        reviewedAsIs(post) ||
         remakeSupersededByReviewMedia(post.planning, piece.mediaRegenVersion)
       )
         continue;
+      if (reviewedAsIs(post)) {
+        await letterReviewedWords(context, post, jobs);
+        continue;
+      }
       const planning = post.planning;
       const resetDraft = await prisma.socialPost.updateMany({
         where: {
@@ -5063,10 +5287,10 @@ async function coAuthoredUpdate(
   ]);
   if (banned.length) return { rejected: banned.join(" ") };
   const kept = (): "kept" | { rejected: string } => {
-    const loose = ungroundedNumbers(
-      outcome.visibleText.join("\n"),
-      cmoPieceVerifiedFacts(context, piece),
-    );
+    const loose = ungroundedNumbers(outcome.visibleText.join("\n"), [
+      ...cmoPieceVerifiedFacts(context, piece),
+      post?.text ?? piece.draft ?? "",
+    ]);
     if (loose.length > 0) {
       return {
         rejected: `the picture states ${loose.join(", ")}, which the post's own words do not`,
@@ -5525,7 +5749,7 @@ async function attachFile(
   return attachDriveFile(context, drive, piece, attachedFile, job.slot, video);
 }
 
-function feedBrand(context: MediaContext, style: StyleBrand) {
+function feedBrand(context: Pick<MediaContext, "cuso">, style: StyleBrand) {
   const dark = style.darkSurface === true;
   const inks = cmoStyleInks(style.colours, { darkSurface: dark });
   const ink = inks.ink ?? (dark ? "#ffffff" : "#161616");
@@ -5538,6 +5762,44 @@ function feedBrand(context: MediaContext, style: StyleBrand) {
     logo: style.logo,
     darkLogo: style.darkLogo,
   };
+}
+
+function cardSlide(piece: CmoMediaPiece, slot: number): FeedImage["slide"] {
+  const total = slotsOf(piece);
+  return total > 1
+    ? { index: slot, total, body: piece.slides?.[slot] }
+    : undefined;
+}
+
+function feedCardOf(
+  piece: CmoMediaPiece,
+  slot: number,
+  brand: FeedImage["brand"],
+  product: Uint8Array | undefined,
+): FeedImage {
+  return {
+    brand,
+    aspectRatio: aspectRatio(piece),
+    headline: cmoStyleHeadline(piece, slot)!,
+    product,
+    draft: piece.draft,
+    title: piece.title,
+    ...(product
+      ? { kicker: groundedFeedKicker(piece.feedCopy, piece.draft) }
+      : { feedCopy: groundedFeedCopy(piece.feedCopy, piece.draft) }),
+    layoutSeed: pieceSeed(piece) + slot,
+    slide: cardSlide(piece, slot),
+  };
+}
+
+async function cardProduct(
+  drive: CusoDrive,
+  piece: CmoMediaPiece,
+  brandPictures: readonly CmoBrandPicture[],
+): Promise<Uint8Array> {
+  const fileId = namedFeedCapture(piece.visualFileIds ?? [], brandPictures);
+  if (!fileId) throw new Error("Missing feed card capture");
+  return downloadScreen(drive, fileId);
 }
 
 function cardPrefix(piece: CmoMediaPiece) {

@@ -840,6 +840,8 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
      * edit moved the piece's key.
      */
     reviewedVisualKey: z.string().max(20).optional(),
+    /** A reviewer's copy edit changed words Core letters on the picture: draw it again in place. */
+    reviewedLetteringStale: z.boolean().optional(),
     postedBy: cmoCalendarEntrySchema.shape.postedBy,
   });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
@@ -869,6 +871,7 @@ export const customerSocialPostPlanningSchema = socialPostPlanningSchema
     humanCall: true,
     reviewMediaRegenVersion: true,
     reviewedVisualKey: true,
+    reviewedLetteringStale: true,
   })
   .extend({
     humanReview: socialPostHumanReviewSchema

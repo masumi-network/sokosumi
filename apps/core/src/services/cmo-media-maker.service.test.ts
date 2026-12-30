@@ -170,6 +170,7 @@ vi.mock("@/services/image-studio-jobs.service", () => ({
 vi.mock("@/services/image-studio-drive.service", () => ({
   ensureStudioAssetDriveFile: ensureDriveFile,
   ownerDrivePathname: ({ name }: { name: string }) => "drive/" + name,
+  studioFileSuffix: (id: string) => id.slice(-8),
 }));
 vi.mock("@/services/social-posts.service", () => ({
   botSocialPostUpdateProblems: vi.fn(async () => []),
@@ -294,7 +295,7 @@ import {
   cmoPieceIsTalking,
   cmoPieceSlides,
   cmoRetryFeedback,
-  cmoReviewedVisualKey,
+  cmoReviewStamp,
   cmoSceneVisualProblem,
   cmoShortPictures,
   cmoShotForPiece,
@@ -5826,102 +5827,228 @@ describe("a cmo-v11 picture", () => {
     });
 
     describe("a post a reviewer rewrote and approved", () => {
+      const was =
+        "Traders swapped 540M last month.\n\nhttps://northwind.example/p";
+      const words =
+        "Traders swapped 480M in May.\n\nhttps://northwind.example/p";
+      const figures = {
+        kind: "insight" as const,
+        kicker: "540M swapped",
+        takeaway: "Volume is not your quote.",
+        items: [],
+      };
       const made = piece({
         id: "post-reviewed",
         socialPostId: "post-reviewed",
         channel: "linkedin",
         format: "image",
         styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
+        imageTreatment: "card",
         headline: "Who can change the price?",
         visual: "A printed order sheet",
-        draft: "Last month's figures. https://northwind.example/portal",
+        draft: was,
         status: "scheduled",
       });
-      const cardOf = (key: string) =>
-        `drive/cmo-card-${createHash("sha256").update("post-reviewed").digest("hex").slice(0, 20)}-0-${key}.jpg`;
-      const words = "November's figures. https://northwind.example/portal";
-      const kinds = [
-        ["a styled card", "card", "drive/cmo-h1.jpg"],
-        ["a lettered card", "card", cardOf("aaaaaaaaaa")],
-        ["a photo's fallback card", "photo", cardOf("bbbbbbbbbb")],
-      ] as const;
+      const cardsOf = (source: CmoMediaPiece, slots = 1) => {
+        const post = createHash("sha256")
+          .update("post-reviewed")
+          .digest("hex")
+          .slice(0, 20);
+        const key = cmoVisualKey(source, { card: "fallback" });
+        return Array.from(
+          { length: slots },
+          (_, slot) => `drive/cmo-card-${post}-${slot}-${key}.jpg`,
+        );
+      };
+      const carded = (patch: Partial<CmoMediaPiece> = {}, slots = 1) => {
+        const card = { ...made, ...patch };
+        return { ...card, media: cardsOf(card, slots) };
+      };
+      const harnessMade = { ...made, media: ["drive/cmo-h1.jpg"] };
+      const deck = {
+        format: "images",
+        slides: ["First", "Second"],
+        slideHeadlines: ["First", "Second"],
+      };
+      const lettered: [string, CmoMediaPiece][] = [
+        ["a card", carded()],
+        ["a photo's fallback card", carded({ imageTreatment: "photo" })],
+        ["a card with figures in its copy", carded({ feedCopy: figures })],
+        ["a carousel", carded(deck, 2)],
+      ];
 
-      /** One production pass over the approved post after `later` changed it. */
-      async function produce(
-        treatment: "card" | "photo",
-        media: string,
-        later: Partial<CmoMediaPiece> = {},
-        channel: "linkedin" | "facebook" = "linkedin",
+      const postOf = (current: CmoMediaPiece, reviewed: object = {}) => {
+        const { media, draft, ...planning } = current;
+        return {
+          id: "post-reviewed",
+          projectId: "project-1",
+          marketingStrategyId: "version-1",
+          provider: current.channel,
+          status: "SCHEDULED" as const,
+          revision: 7,
+          text: draft ?? "",
+          planning: { ...planning, textAuthored: true, ...reviewed },
+          media: media.map((pathname) => ({
+            pathname,
+            fileUrl: `https://blob/${pathname}`,
+            name: "picture.jpg",
+            mimeType: "image/jpeg",
+            kind: "image",
+            size: 20,
+          })),
+        };
+      };
+
+      /** The approval of `before` with `text`, as the review stores it. */
+      async function approve(
+        before: CmoMediaPiece,
+        text = words,
+        attempt = "h1",
+        madeFrom = before,
       ) {
-        const before = {
-          ...made,
-          channel,
-          imageTreatment: treatment,
-          media: [media],
-        };
-        const planningOf = (current: CmoMediaPiece) => {
-          const { media: _media, draft: _draft, ...planning } = current;
-          return {
-            ...planning,
-            textAuthored: true,
-            humanReview: {
-              status: "approved",
-              reviewerName: "Alexa",
-              reviewedAt: "2026-12-30T08:32:00.000Z",
-              edited: true,
-            },
-          };
-        };
-        const reviewedVisualKey = cmoReviewedVisualKey({
-          provider: channel,
-          text: words,
-          planning: planningOf(before),
-        });
-        const now = { ...before, draft: words, ...later };
         jobFindMany.mockResolvedValue([
           {
-            id: "job-h1",
-            idempotencyKey: `cmo-media:version-1:post-reviewed:0:image:${cmoVisualKey(before)}:h1`,
+            id: "job-of-the-photo-0a1b2c3d",
+            idempotencyKey: `cmo-media:version-1:post-reviewed:0:image:${cmoVisualKey(madeFrom)}:${attempt}`,
             status: "SUCCEEDED",
             prompt: "scene",
             error: null,
             asset: { id: "asset-h1" },
           },
         ]);
-        expect(
-          cmoPictureOutdated(now, await listCmoMediaJobs("project-1", "v")),
-        ).toBe(true);
-        postFindUnique.mockResolvedValue({
-          id: "post-reviewed",
-          provider: channel,
-          status: "SCHEDULED",
-          revision: 7,
-          text: now.draft,
-          planning: { ...planningOf(now), reviewedVisualKey },
-        });
-        postUpdateMany.mockResolvedValue({ count: 1 });
-        jobCount.mockResolvedValue(100);
-        await advanceCmoMedia(stage5Context, [now]);
-        return postUpdateMany.mock.calls.filter(
-          ([args]) => args.data.media?.length === 0,
+        const review = {
+          humanReview: {
+            status: "approved",
+            reviewerName: "Alexa",
+            reviewedAt: "2026-12-30T08:32:00.000Z",
+            edited: true,
+          },
+        };
+        const { default: db } = await import("@/lib/db/prisma");
+        const stamp = await cmoReviewStamp(
+          postOf(before),
+          { text, planning: postOf(before, review).planning },
+          db as never,
         );
+        return { ...review, ...stamp };
       }
 
-      it.each(kinds)("keeps %s", async (_name, treatment, media) => {
-        expect(await produce(treatment, media)).toEqual([]);
+      /** One production pass over the approved post; its writes to the post. */
+      async function produce(now: CmoMediaPiece, reviewed: object, count = 1) {
+        postFindUnique.mockResolvedValue(postOf(now, reviewed));
+        postUpdateMany.mockReset().mockResolvedValue({ count });
+        jobCount.mockResolvedValue(100);
+        await advanceCmoMedia(stage5Context, [now]);
+        expect(createImageJob).not.toHaveBeenCalled();
+        expect(createCreativeHarnessJob).not.toHaveBeenCalled();
+        return postUpdateMany.mock.calls.map(([args]) => args.data);
+      }
+
+      beforeEach(() => {
+        createImageJob.mockClear();
+        createCreativeHarnessJob.mockClear();
       });
 
-      it("keeps the copy of it on another network", async () => {
-        expect(
-          await produce("card", "drive/cmo-h1.jpg", {}, "facebook"),
-        ).toEqual([]);
+      it.each(lettered)(
+        "letters the reviewer's words on %s in place",
+        async (_name, before) => {
+          const save = vi.spyOn(feedImages, "saveFeedCard").mockClear();
+          const now = { ...before, draft: words };
+          const writes = await produce(now, await approve(before));
+          expect(writes).toHaveLength(1);
+          const [write] = writes;
+          expect(Object.keys(write).sort()).toEqual([
+            "media",
+            "planning",
+            "revision",
+          ]);
+          expect(
+            write.media.map((item: { pathname: string }) =>
+              item.pathname.split("/").pop(),
+            ),
+          ).toEqual(
+            cardsOf(now, before.media.length).map((path) =>
+              path.split("/").pop(),
+            ),
+          );
+          expect(write.planning).toMatchObject({
+            humanReview: { status: "approved" },
+          });
+          expect(write.planning).not.toHaveProperty("reviewedLetteringStale");
+          const drawn = save.mock.calls.map(([, , card]) => card);
+          expect(drawn.every((card) => card.draft === words)).toBe(true);
+          expect(
+            JSON.stringify(drawn.map((card) => card.feedCopy)),
+          ).not.toContain("540M");
+          save.mockRestore();
+        },
+      );
+
+      it("takes a corrected figure off a photo's label without a new photo", async () => {
+        const photo = {
+          ...made,
+          imageTreatment: "photo" as const,
+          feedCopy: figures,
+          media: ["drive/scene-0a1b2c3d.jpg"],
+        };
+        const compose = vi.spyOn(feedImages, "composeFeedPhoto").mockClear();
+        const now = { ...photo, draft: words };
+        const [write, ...rest] = await produce(
+          now,
+          await approve(photo, words, "1"),
+        );
+        expect(rest).toEqual([]);
+        expect(compose).toHaveBeenCalledExactlyOnceWith(
+          "asset-h1",
+          expect.objectContaining({ kicker: undefined }),
+        );
+        expect(write.media[0].pathname).toMatch(
+          /cmo-photo-\w{10}-0a1b2c3d\.png$/,
+        );
+        expect(checkStyledPicture).not.toHaveBeenCalled();
+        compose.mockRestore();
       });
+
+      const unlettered = { ...figures, kicker: "Before you swap" };
+      it.each([
+        ["a card", carded({ feedCopy: unlettered })],
+        [
+          "a carousel",
+          carded(
+            {
+              ...deck,
+              feedCopy: unlettered,
+              slides: ["Mix the ink.", "Print a proof."],
+            },
+            2,
+          ),
+        ],
+        ["a harness picture", harnessMade],
+        [
+          "a harness picture on another network",
+          { ...harnessMade, channel: "facebook" },
+        ],
+      ])(
+        "keeps %s whose lettering the edit left alone",
+        async (_name, before) => {
+          const now = { ...before, draft: words };
+          expect(await produce(now, await approve(before))).toEqual([]);
+        },
+      );
 
       it("keeps it once scheduling tagged its links", async () => {
-        const tagged = `${words}?utm_source=linkedin&utm_medium=social`;
-        expect(
-          await produce("card", "drive/cmo-h1.jpg", { draft: tagged }),
-        ).toEqual([]);
+        const reviewed = await approve(harnessMade);
+        const draft = `${words}?utm_source=linkedin&utm_medium=social`;
+        expect(await produce({ ...harnessMade, draft }, reviewed)).toEqual([]);
+      });
+
+      it("still remakes a picture that was outdated before the approval", async () => {
+        const edited = { ...harnessMade, headline: "The owner's headline" };
+        const reviewed = await approve(edited, was, "h1", harnessMade);
+        expect(reviewed).toMatchObject({ reviewedVisualKey: undefined });
+        expect(await produce(edited, reviewed, 0)).toMatchObject([
+          { media: [], planning: { humanReview: null } },
+        ]);
       });
 
       const edits: [string, Partial<CmoMediaPiece>][] = [
@@ -5931,21 +6058,26 @@ describe("a cmo-v11 picture", () => {
         ["remake request", { mediaRegenVersion: 1 }],
       ];
       it.each(
-        kinds.flatMap(([name, treatment, media]) =>
-          edits.map(
-            ([edit, later]) => [name, edit, treatment, media, later] as const,
-          ),
+        [...lettered, ["a harness picture", harnessMade] as const].flatMap(
+          ([name, before]) =>
+            edits.map(([edit, later]) => [name, edit, before, later] as const),
         ),
-      )(
-        "remakes %s after a later %s",
-        async (_name, _edit, treatment, media, later) => {
-          const reset = await produce(treatment, media, later);
-          expect(reset).toHaveLength(1);
-          expect(reset[0]?.[0]).toMatchObject({
-            data: { status: "DRAFT", planning: { humanReview: null } },
-          });
-        },
-      );
+      )("remakes %s after a later %s", async (_name, _edit, before, later) => {
+        const reviewed = await approve(before);
+        postFindUnique.mockResolvedValue(
+          postOf({ ...before, draft: words, ...later }, reviewed),
+        );
+        postUpdateMany.mockReset().mockResolvedValue({ count: 0 });
+        jobCount.mockResolvedValue(100);
+        await advanceCmoMedia(stage5Context, [
+          { ...before, draft: words, ...later },
+        ]);
+        expect(postUpdateMany.mock.calls[0]?.[0].data).toMatchObject({
+          media: [],
+          status: "DRAFT",
+          planning: { humanReview: null },
+        });
+      });
     });
 
     it("spaces overdue rescheduled posts on the same provider and connection by at least 3 hours", async () => {
@@ -7422,6 +7554,19 @@ describe("a cmo-v11 picture", () => {
           ),
         ).toBe(false);
         // Its slides state nothing the post does not, so they still go on.
+        expect(save).toHaveBeenCalledTimes(3);
+      });
+
+      it("keeps slides that letter a figure only the kept caption states", async () => {
+        readPieceHarnessOutcome.mockResolvedValue({
+          ...outcome,
+          visibleText: ["7,341 prints", "Step two", "Step three"],
+        });
+        const { wroteWords, save, rejection } = await attachDeck(
+          "The owner sold 7,341 prints.",
+        );
+        expect(wroteWords).toBe(false);
+        expect(rejection).toBeUndefined();
         expect(save).toHaveBeenCalledTimes(3);
       });
 

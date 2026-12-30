@@ -58,7 +58,12 @@ export function studioAssetFileName(
   // The id's random end: its start is a time-ordered UUID's clock, the same
   // for every job made within a minute, so two slides of one carousel (same
   // prompt start) became one file and the second never reached its post.
-  return `${slug || (video ? "video" : "image")}-${jobId.replace(/-/g, "").slice(-8)}.${extension}`;
+  return `${slug || (video ? "video" : "image")}-${studioFileSuffix(jobId)}.${extension}`;
+}
+
+/** What ties a Files copy of a studio picture to the job that made it. */
+export function studioFileSuffix(jobId: string): string {
+  return jobId.replace(/-/g, "").slice(-8);
 }
 
 export interface StudioAssetDriveFile {

@@ -4,6 +4,8 @@ const m = vi.hoisted(() => ({
   post: null as Record<string, unknown> | null,
   update: vi.fn(),
   schedule: vi.fn(),
+  letter: vi.fn(),
+  stamp: {} as { reviewedLetteringStale?: true },
   cuso: { sokoBotId: "bot-1", projectId: "project-1", workspaceId: "ws-1" },
 }));
 
@@ -32,7 +34,8 @@ vi.mock("@/services/cmo-cuso.service", () => ({
 }));
 
 vi.mock("@/services/cmo-media-maker.service", () => ({
-  cmoReviewedVisualKey: () => undefined,
+  cmoReviewStamp: async () => m.stamp,
+  letterApprovedCmoPost: m.letter,
   scheduleApprovedCmoPost: m.schedule,
 }));
 
@@ -44,7 +47,9 @@ vi.mock("@/helpers/cmo-post-plan", async (importOriginal) => ({
 import {
   approveAdminCmoReviewPost,
   regenerateAdminCmoReviewPost,
+  rewriteAdminCmoReviewPost,
 } from "@/services/cmo-admin-review.service";
+import { expectCoreLog } from "@/test/core-log";
 
 function remadeDraft(previousStatus?: string) {
   return {
@@ -120,6 +125,44 @@ describe("approveAdminCmoReviewPost", () => {
     await approveAdminCmoReviewPost("post-1");
     expect(updatedStatus()).toBeUndefined();
     expect(m.schedule).not.toHaveBeenCalled();
+  });
+});
+
+describe("rewriteAdminCmoReviewPost", () => {
+  const rewrite = async (stamp: typeof m.stamp) => {
+    m.letter.mockReset().mockResolvedValue(true);
+    m.stamp = stamp;
+    m.post = {
+      ...remadeDraft(),
+      status: "SCHEDULED",
+      marketingStrategyId: null,
+      text: "540M last month.",
+      planning: { id: "entry-1" },
+      socialConnection: null,
+    };
+    return rewriteAdminCmoReviewPost("post-1", { text: "480M in May." });
+  };
+
+  it("letters the new words on the picture at once and returns the revision that left", async () => {
+    const result = await rewrite({ reviewedLetteringStale: true });
+    expect(m.letter).toHaveBeenCalledExactlyOnceWith(m.cuso, "post-1");
+    expect(result.revision).toBe(6);
+  });
+
+  it("leaves a picture whose lettering did not change", async () => {
+    const result = await rewrite({});
+    expect(m.letter).not.toHaveBeenCalled();
+    expect(result.revision).toBe(5);
+  });
+
+  it("keeps the rewrite when the lettering cannot start", async () => {
+    expectCoreLog(
+      "warn",
+      "A rewritten post's picture was not lettered again at once",
+    );
+    const running = rewrite({ reviewedLetteringStale: true });
+    m.letter.mockReset().mockRejectedValue(new Error("db down"));
+    expect((await running).revision).toBe(5);
   });
 });
 

@@ -553,6 +553,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     socialPostFindUniqueMock.mockResolvedValue({
       id: POST_1_ID,
       provider: "linkedin",
+      text: "Old copy",
       status: "SCHEDULED",
       revision: 2,
       planning: { id: "entry-1", title: "Original", format: "post" },
