@@ -315,7 +315,7 @@ describe("ensurePolarOrganizationCustomer", () => {
   const input = {
     organizationId: "org_1",
     name: "Acme",
-    ownerEmail: "payer@acme.io",
+    ownerEmail: "owner@acme.io",
   };
 
   afterEach(() => {
@@ -331,7 +331,7 @@ describe("ensurePolarOrganizationCustomer", () => {
     ]);
   });
 
-  it("creates the organization as a team customer without an email, the payer as its owner", async () => {
+  it("creates the organization as a team customer without an email, with the given owner", async () => {
     const sent = polarAnswersInTurn(NOT_FOUND, [201, polarCustomer("cus_2")]);
 
     await expect(ensurePolarOrganizationCustomer(input)).resolves.toBe("cus_2");
@@ -342,7 +342,7 @@ describe("ensurePolarOrganizationCustomer", () => {
         type: "team",
         external_id: "org_1",
         name: "Acme",
-        owner: { email: "payer@acme.io" },
+        owner: { email: "owner@acme.io" },
       },
     });
   });

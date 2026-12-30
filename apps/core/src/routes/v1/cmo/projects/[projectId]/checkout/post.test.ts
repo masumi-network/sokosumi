@@ -25,7 +25,7 @@ const m = vi.hoisted(() => ({
     organization: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
     polarSubscription: { findFirst: vi.fn() },
-    member: { findFirst: vi.fn() },
+    member: { findFirst: vi.fn(), findMany: vi.fn() },
     project: { findUnique: vi.fn() },
     sokoBot: { findFirst: vi.fn() },
     workspace: { findUnique: vi.fn() },
@@ -176,6 +176,10 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
     m.prisma.polarSubscription.findFirst.mockResolvedValue(null);
     m.prisma.organization.findUnique.mockResolvedValue({ name: "Acme Inc" });
     m.prisma.user.findUnique.mockResolvedValue({ email: "payer@acme.io" });
+    m.prisma.member.findMany.mockResolvedValue([
+      { userId: "user-owner", user: { email: "owner@acme.io" } },
+      { userId: "user-owner-2", user: { email: "owner2@acme.io" } },
+    ]);
     m.ensurePolarOrganizationCustomer.mockResolvedValue("cus_org_1");
     m.updatePolarCustomerBilling.mockResolvedValue(undefined);
     m.getOrganizationBillingDetailsById.mockResolvedValue(NO_STRIPE_BILLING);
@@ -210,17 +214,23 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
     });
   });
 
-  it("checks out as the organization's Polar customer, with the payer as its owner", async () => {
+  it("checks out as the organization's Polar customer, owned by its longest-standing owner", async () => {
     await startCheckout({
       interval: "month",
       returnUrl: RETURN_URL,
       backUrl: BACK_URL,
     });
 
+    expect(m.prisma.member.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { organizationId: "org-1", role: "owner" },
+        orderBy: { createdAt: "asc" },
+      }),
+    );
     expect(m.ensurePolarOrganizationCustomer).toHaveBeenCalledWith({
       organizationId: "org-1",
       name: "Acme Inc",
-      ownerEmail: "payer@acme.io",
+      ownerEmail: "owner@acme.io",
     });
     expect(m.createPolarCheckout).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -228,6 +238,37 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
         customerEmail: "payer@acme.io",
       }),
     );
+  });
+
+  it("makes the payer the Polar customer's owner when they own the organization", async () => {
+    m.prisma.member.findMany.mockResolvedValue([
+      { userId: "user-owner", user: { email: "owner@acme.io" } },
+      { userId: "user-1", user: { email: "payer@acme.io" } },
+    ]);
+
+    await startCheckout({
+      interval: "month",
+      returnUrl: RETURN_URL,
+      backUrl: BACK_URL,
+    });
+
+    expect(m.ensurePolarOrganizationCustomer).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerEmail: "payer@acme.io" }),
+    );
+  });
+
+  it("creates no Polar customer for an organization without an owner", async () => {
+    m.prisma.member.findMany.mockResolvedValue([]);
+
+    const response = await startCheckout({
+      interval: "month",
+      returnUrl: RETURN_URL,
+      backUrl: BACK_URL,
+    });
+
+    expect(response.status).toBe(500);
+    expect(m.ensurePolarOrganizationCustomer).not.toHaveBeenCalled();
+    expect(m.createPolarCheckout).not.toHaveBeenCalled();
   });
 
   it("copies the organization's Stripe billing address and first tax ID to its Polar customer", async () => {

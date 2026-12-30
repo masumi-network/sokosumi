@@ -84,10 +84,10 @@ async function findPolarCustomerId(
  * The organization's Polar customer: its external id is the organization's
  * id. The first checkout creates it as a team customer without an email
  * (Polar refuses two customers with one email, and organizations may share
- * one), the payer as its owner member.
+ * one), an organization owner as its owner member.
  *
- * shortcut: the owner stays the first payer, so Polar's receipts keep going
- * to them after they leave the organization; move the owner when that bites.
+ * shortcut: the owner is set once, so Polar's receipts keep going to them
+ * after they leave the organization; move the owner when that bites.
  */
 export async function ensurePolarOrganizationCustomer(input: {
   organizationId: string;

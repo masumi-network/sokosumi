@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/node";
+import { MemberRole } from "@sokosumi/database";
 
 import {
   createPolarCheckout,
@@ -113,24 +114,32 @@ export async function startCmoCheckout(
  * email the payer types: with only an external id, Polar takes the customer
  * that already has that email (it may be another organization's). Without
  * it there is no checkout; its billing details are copied on a best effort.
+ * Any member may pay, but only an organization owner owns the new customer:
+ * the payer when they are one, else the longest-standing owner.
  */
 export async function polarCustomerFor(
   organizationId: string,
   userId: string,
 ): Promise<{ customerId: string; customerEmail: string }> {
-  const [organization, payer] = await Promise.all([
+  const [organization, payer, owners] = await Promise.all([
     prisma.organization.findUnique({
       where: { id: organizationId },
       select: { name: true },
     }),
     prisma.user.findUnique({ where: { id: userId }, select: { email: true } }),
+    prisma.member.findMany({
+      where: { organizationId, role: MemberRole.OWNER },
+      orderBy: { createdAt: "asc" },
+      select: { userId: true, user: { select: { email: true } } },
+    }),
   ]);
-  if (!organization || !payer)
-    throw new Error("The checkout's organization or payer is missing");
+  const owner = owners.find((o) => o.userId === userId) ?? owners[0];
+  if (!organization || !payer || !owner)
+    throw new Error("The checkout's organization, payer or owner is missing");
   const customerId = await ensurePolarOrganizationCustomer({
     organizationId,
     name: organization.name,
-    ownerEmail: payer.email,
+    ownerEmail: owner.user.email,
   }).catch((error: unknown) => {
     Sentry.captureException(error, {
       tags: { context: "cmo_polar_customer" },
