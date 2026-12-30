@@ -222,10 +222,15 @@ describe("stripeWebhookService.handleEvent", () => {
     });
   });
 
+  const TOOK_SOME =
+    "it took at most 1250 credits. A refund or another dispute may account for some of them: check the ledger before granting any again";
+  const TOOK_NONE =
+    "it took none of the credits granted. If the ledger shows no grant for the payment, it may have held one back: check before granting it by hand";
+
   it.each([
-    ["won", 1250, "1250 credits were taken for it, grant them again by hand"],
-    ["won", 0, "no credits were taken for it"],
-    ["warning_closed", 0, "no credits were taken for it"],
+    ["won", 1250, TOOK_SOME],
+    ["won", 0, TOOK_NONE],
+    ["warning_closed", 0, TOOK_NONE],
   ])(
     "alerts when a dispute closes as %s after taking %i credits",
     async (status, credits, text) => {
@@ -243,7 +248,7 @@ describe("stripeWebhookService.handleEvent", () => {
           fingerprint: ["payment-dispute-won", "dp_123"],
           tags: { error_type: "payment_dispute_won", provider: "stripe" },
           extra: {
-            creditsTaken: credits,
+            creditsTakenAtMost: credits,
             disputeId: "dp_123",
             stripeChargeId: "ch_123",
           },

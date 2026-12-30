@@ -332,7 +332,7 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
     expect(await dispute(orderId, "won", { openedAt })).toBe(200);
 
     expect(m.captureMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining("18000 credits were taken"),
+      expect.stringContaining("at most 18000 credits"),
       expect.anything(),
     );
   });

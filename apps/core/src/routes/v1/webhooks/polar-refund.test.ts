@@ -12,6 +12,7 @@ const CENTS_PER_CREDIT = 10_000_000_000n;
 
 const m = vi.hoisted(() => ({
   getPolarDispute: vi.fn(),
+  getPolarOrder: vi.fn(),
   verifyPolarWebhook: vi.fn(),
   captureMessage: vi.fn(),
   prisma: {
@@ -27,6 +28,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock("@/clients/polar.client", () => ({
   getPolarDispute: m.getPolarDispute,
+  getPolarOrder: m.getPolarOrder,
   verifyPolarWebhook: m.verifyPolarWebhook,
 }));
 vi.mock("@/lib/auth", () => ({
@@ -189,6 +191,9 @@ describe("POST /v1/webhooks/polar on order.refunded", () => {
     expect(m.captureMessage).not.toHaveBeenCalled();
   });
 
+  const TOOK_NONE =
+    "it took none of the credits granted. If the ledger shows no grant for the payment, it may have held one back: check before granting it by hand";
+
   function deliverDispute(status: string) {
     m.verifyPolarWebhook.mockResolvedValue(
       ok({
@@ -209,13 +214,13 @@ describe("POST /v1/webhooks/polar on order.refunded", () => {
     {
       taken: 18_000n,
       stopped: 0,
-      text: "18000 credits were taken for it, grant them again by hand",
+      text: "it took at most 18000 credits. A refund or another dispute may account for some of them: check the ledger before granting any again",
     },
-    { taken: 0n, stopped: 0, text: "no credits were taken for it" },
+    { taken: 0n, stopped: 0, text: TOOK_NONE },
     {
       taken: 0n,
       stopped: 1,
-      text: "no credits were taken for it and it also stopped the plan's later monthly credits and the order's ad money",
+      text: `${TOOK_NONE}. Stopped for this order: the plan's later monthly credits and the order's ad money`,
     },
   ])("alerts on a won dispute: $text", async ({ taken, stopped, text }) => {
     m.prisma.$queryRaw.mockResolvedValue([{ cents: taken * CENTS_PER_CREDIT }]);
@@ -232,7 +237,7 @@ describe("POST /v1/webhooks/polar on order.refunded", () => {
         fingerprint: ["payment-dispute-won", "dispute_1"],
         tags: { error_type: "payment_dispute_won", provider: "polar" },
         extra: {
-          creditsTaken: Number(taken),
+          creditsTakenAtMost: Number(taken),
           disputeId: "dispute_1",
           polarOrderId: "order_1",
         },
@@ -253,15 +258,34 @@ describe("POST /v1/webhooks/polar on order.refunded", () => {
     expect(writeOffs()).toEqual([]);
   });
 
-  it("goes by the event when Core may not read disputes", async () => {
-    m.prisma.$queryRaw.mockResolvedValue([left("bucket_0", 18_000n)]);
-    m.getPolarDispute.mockResolvedValue(null);
-    m.prisma.cmoAdPayment.findUnique.mockResolvedValue(null);
+  it.each([
+    { status: "needs_response", alerts: 1 },
+    { status: "lost", alerts: 0 },
+  ])(
+    "goes by a $status event when Core may not read disputes, with $alerts alerts",
+    async ({ status, alerts }) => {
+      m.prisma.$queryRaw
+        .mockResolvedValueOnce([left("bucket_0", 18_000n)])
+        .mockResolvedValue([{ cents: 18_000n * CENTS_PER_CREDIT }]);
+      m.prisma.polarSubscription.count.mockResolvedValue(1);
+      m.prisma.cmoAdPayment.count.mockResolvedValue(1);
+      m.prisma.cmoAdPayment.findUnique.mockResolvedValue(null);
+      m.getPolarDispute.mockResolvedValue(null);
+      m.getPolarOrder.mockResolvedValue({ id: "order_1", metadata: {} });
 
-    await deliverDispute("needs_response");
-
-    expect(writeOffs()).toEqual([writeOff("bucket_0", 18_000n)]);
-  });
+      expect((await deliverDispute(status)).status).toBe(200);
+      expect(writeOffs()).toEqual([writeOff("bucket_0", 18_000n)]);
+      expect(m.captureMessage).toHaveBeenCalledTimes(alerts);
+      if (alerts === 0) return;
+      expect(m.captureMessage).toHaveBeenCalledWith(
+        "Core could not read a payment dispute and took credits for it by its event alone. If it is already won, this was wrong and has to be undone by hand: it took at most 18000 credits. Stopped for this order: the plan's later monthly credits and the order's ad money",
+        expect.objectContaining({
+          level: "error",
+          fingerprint: ["payment-dispute-unread", "dispute_1"],
+        }),
+      );
+    },
+  );
 
   it("answers 500 when the write-off cannot be written, so Polar delivers again", async () => {
     m.prisma.$queryRaw.mockResolvedValue([left("bucket_0", 18_000n)]);

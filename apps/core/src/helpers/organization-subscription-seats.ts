@@ -360,6 +360,28 @@ export async function releaseSeatReduction(
   return true;
 }
 
+/** Whether the running billing period began with a scheduled seat reduction. */
+export async function hasReductionAppliedAtRenewal(
+  stripeSubscription: Pick<Stripe.Subscription, "customer" | "id">,
+  seatItem: Pick<Stripe.SubscriptionItem, "current_period_start">,
+): Promise<boolean> {
+  const schedules = await stripeClient.listSubscriptionSchedules(
+    resolveStripeId(stripeSubscription.customer),
+  );
+  return schedules.some((schedule) => {
+    const subscription =
+      schedule.subscription ?? schedule.released_subscription;
+    const appliedAt = schedule.phases.at(-1)?.start_date;
+    return (
+      isSeatReductionSchedule(schedule) &&
+      subscription !== null &&
+      resolveStripeId(subscription) === stripeSubscription.id &&
+      appliedAt === seatItem.current_period_start &&
+      (schedule.released_at === null || schedule.released_at >= appliedAt)
+    );
+  });
+}
+
 /**
  * Lets go of a seat reduction that has taken effect, so the schedule does not
  * stay attached for another billing period. Stripe's portal cannot update a

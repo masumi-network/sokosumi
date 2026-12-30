@@ -30,6 +30,7 @@ const {
   retrieveSubscriptionScheduleMock,
   updateSubscriptionScheduleMock,
   releaseSubscriptionScheduleMock,
+  listSubscriptionSchedulesMock,
 } = vi.hoisted(() => ({
   organizationFindUniqueMock: vi.fn(),
   organizationFindFirstMock: vi.fn(),
@@ -46,6 +47,7 @@ const {
   retrieveSubscriptionScheduleMock: vi.fn(),
   updateSubscriptionScheduleMock: vi.fn(),
   releaseSubscriptionScheduleMock: vi.fn(),
+  listSubscriptionSchedulesMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -78,6 +80,7 @@ vi.mock("@/clients/stripe.client", () => ({
       updateSubscriptionScheduleMock(...args),
     releaseSubscriptionSchedule: (...args: unknown[]) =>
       releaseSubscriptionScheduleMock(...args),
+    listSubscriptionSchedules: listSubscriptionSchedulesMock,
   },
 }));
 
@@ -187,6 +190,25 @@ function pendingSchedule(scheduledSeats = 2) {
       phase(PERIOD_START, PERIOD_END, 6),
       phase(PERIOD_END, PERIOD_END + 2_592_000, scheduledSeats),
     ],
+  };
+}
+
+/** A reduction whose lower count started at `appliedAt`. */
+function appliedSchedule(
+  overrides: Record<string, unknown> = {},
+  appliedAt = PERIOD_START,
+) {
+  return {
+    ...pendingSchedule(),
+    phases: [
+      phase(appliedAt - 2_592_000, appliedAt, 6),
+      phase(appliedAt, appliedAt + 2_592_000, 2),
+    ],
+    released_at: null,
+    released_subscription:
+      overrides.status === "released" ? "sub_stripe_1" : null,
+    subscription: overrides.status === "released" ? null : "sub_stripe_1",
+    ...overrides,
   };
 }
 
@@ -487,20 +509,83 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     expect(subscriptionUpdateMock).not.toHaveBeenCalled();
   });
 
-  it("requires the count the person saw", async () => {
+  /** A web release from before the count was sent. */
+  function updateSeatsUnseen(seats: number) {
+    return createApp().request("http://localhost/org_123/subscription/seats", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ seats }),
+    });
+  }
+
+  it.each([
+    { schedule: "none", listed: [], status: 200 },
+    { schedule: "one that applied", listed: [appliedSchedule()], status: 409 },
+    {
+      schedule: "one released after it applied",
+      listed: [
+        appliedSchedule({ status: "released", released_at: PERIOD_START + 60 }),
+      ],
+      status: 409,
+    },
+    {
+      schedule: "one cancelled before it applied",
+      listed: [
+        appliedSchedule({ status: "released", released_at: PERIOD_START - 60 }),
+      ],
+      status: 200,
+    },
+    {
+      schedule: "one of another subscription",
+      listed: [appliedSchedule({ subscription: "sub_other" })],
+      status: 200,
+    },
+    {
+      schedule: "one that is not a seat reduction",
+      listed: [appliedSchedule({ metadata: {} })],
+      status: 200,
+    },
+    {
+      schedule: "one from an earlier period",
+      listed: [appliedSchedule({}, PERIOD_START - 2_592_000)],
+      status: 200,
+    },
+  ])(
+    "answers $status to an increase without the seen count, reduction at the last renewal: $schedule",
+    async ({ listed, status }) => {
+      setMembership("owner");
+      setStripeSubscription({
+        customer: "cus_1",
+        items: {
+          data: [
+            { id: "si_1", quantity: 2, current_period_start: PERIOD_START },
+          ],
+        },
+      });
+      listSubscriptionSchedulesMock.mockResolvedValue(listed);
+
+      const response = await updateSeatsUnseen(6);
+
+      expect(response.status).toBe(status);
+      expect(listSubscriptionSchedulesMock).toHaveBeenCalledExactlyOnceWith(
+        "cus_1",
+      );
+      expect(updateSubscriptionItemQuantityMock).toHaveBeenCalledTimes(
+        status === 200 ? 1 : 0,
+      );
+    },
+  );
+
+  it("schedules a reduction without the seen count", async () => {
     setMembership("owner");
+    setSubscriptionSeats(6);
+    setStripeSubscription({});
 
-    const response = await createApp().request(
-      "http://localhost/org_123/subscription/seats",
-      {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ seats: 6 }),
-      },
-    );
+    const response = await updateSeatsUnseen(2);
 
-    expect(response.status).toBe(422);
-    expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(listSubscriptionSchedulesMock).not.toHaveBeenCalled();
+    expect(updateSubscriptionScheduleMock).toHaveBeenCalledOnce();
   });
 
   it("updates Stripe and the local seat count for an admin", async () => {
@@ -713,13 +798,15 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     },
   );
 
-  it("finishes a change Stripe already has without charging again", async () => {
+  it("keeps a pending reduction when Stripe already bills the requested count", async () => {
     setMembership("owner");
-    setStripeSubscription({ items: seatItems(6) });
+    setStripeSubscription({ items: seatItems(6), schedule: "sub_sched_1" });
+    retrieveSubscriptionScheduleMock.mockResolvedValue(pendingSchedule());
 
     const response = await updateSeats("org_123", 6);
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(409);
+    expect(releaseSubscriptionScheduleMock).not.toHaveBeenCalled();
     expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
     expect(subscriptionUpdateMock).toHaveBeenCalledExactlyOnceWith({
       where: { id: "sub-row-1" },

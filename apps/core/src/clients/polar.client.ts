@@ -5,7 +5,6 @@ import {
   type models,
   webhooks,
 } from "@polar-sh/sdk/2026-10";
-import * as Sentry from "@sentry/node";
 import { err, ok, type Result } from "neverthrow";
 
 import { getEnv } from "@/config/env";
@@ -244,17 +243,14 @@ export async function getPolarOrder(id: string) {
 
 /**
  * A dispute as it is now, or null when this deployment's token may not read
- * disputes: the caller then goes by its event, so a missing scope never stops
- * a take-back.
+ * disputes: the caller then goes by its event and says so, so a missing scope
+ * never stops a take-back.
  */
 export async function getPolarDispute(id: string) {
   try {
     return await requirePolar().disputes.get(id);
   } catch (error) {
     if (error instanceof PolarClientError && error.statusCode === 403) {
-      Sentry.captureException(error, {
-        tags: { context: "polar_disputes_read_scope_missing" },
-      });
       return null;
     }
     throw error;

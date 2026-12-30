@@ -75,8 +75,9 @@ const chargeTables = () => [
 ];
 
 /**
- * The credits written off the given buckets since a moment. A write-off is a
- * spend that paid for nothing, so no charge links to its transaction.
+ * The most credits that were written off the given buckets since a moment,
+ * whatever caused it. A write-off is a spend no charge links to. So is a spend
+ * whose charge went with an erased bot or person, hence "the most".
  */
 export async function sumWrittenOffCredits(input: {
   scope: MainnetScope;

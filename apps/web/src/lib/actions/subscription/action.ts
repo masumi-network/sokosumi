@@ -68,13 +68,14 @@ interface OrganizationSubscriptionSeatsActionParameters
 
 const updateOrganizationSubscriptionSeatsActionSchema =
   organizationSubscriptionSeatsActionSchema.extend({
-    expectedCurrentSeats: z.number().int().min(1),
+    // Missing from a tab opened before web sent it. Core then decides.
+    expectedCurrentSeats: z.number().int().min(1).optional(),
   });
 
 interface UpdateOrganizationSubscriptionSeatsActionParameters
   extends OrganizationSubscriptionSeatsActionParameters {
   /** The purchased seat count shown when `seats` was chosen. */
-  expectedCurrentSeats: number;
+  expectedCurrentSeats?: number;
 }
 
 export const previewOrganizationSubscriptionSeats = withSession<

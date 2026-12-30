@@ -610,7 +610,19 @@ async function findInvoiceIdsOfPayment({
     : await stripeClient.getInvoiceIdsOfCharge(chargeId);
 }
 
-/** The credits a payment's return took from what its invoices granted. */
+/** The most credits returns ever took from what an invoice granted. */
+export async function getCreditsTakenFromInvoice(
+  invoiceId: string,
+): Promise<number> {
+  const scope = createNetworkScope("mainnet");
+  return await sumWrittenOffCredits({
+    scope,
+    bucketIds: await findStripeInvoiceBucketIds(scope, invoiceId),
+    since: new Date(0),
+  });
+}
+
+/** The most credits taken since a moment from what a payment's invoices granted. */
 export async function getCreditsTakenForPayment(
   payment: StripeChargeRef,
   since: Date,

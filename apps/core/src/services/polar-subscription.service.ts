@@ -15,6 +15,7 @@ import {
   type PolarWebhookEvent,
   revokePolarSubscription,
 } from "@/clients/polar.client";
+import type { DisputeTaken } from "@/helpers/dispute-won-alert";
 import { escapeLikeText } from "@/helpers/query-params";
 import { sumWrittenOffCredits, writeOff } from "@/lib/credits/write-off";
 import {
@@ -695,9 +696,9 @@ async function findPolarOrderBucketIds(
 export async function getTakenForPolarOrder(
   orderId: string,
   since: Date,
-): Promise<{ credits: number; alsoStopped: string[] }> {
+): Promise<DisputeTaken> {
   const scope = createNetworkScope("mainnet");
-  const [credits, stoppedYears, reversedAds] = await Promise.all([
+  const [creditsAtMost, stoppedYears, reversedAds] = await Promise.all([
     findPolarOrderBucketIds(scope, orderId, prisma).then((bucketIds) =>
       sumWrittenOffCredits({ scope, bucketIds, since }),
     ),
@@ -713,8 +714,8 @@ export async function getTakenForPolarOrder(
     }),
   ]);
   return {
-    credits,
-    alsoStopped: [
+    creditsAtMost,
+    stopped: [
       ...(stoppedYears > 0 ? ["the plan's later monthly credits"] : []),
       ...(reversedAds > 0 ? ["the order's ad money"] : []),
     ],

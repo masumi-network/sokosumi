@@ -104,7 +104,7 @@ export const stripeWebhookService = {
             "stripe",
             id,
             {
-              credits: await getCreditsTakenForPayment(
+              creditsAtMost: await getCreditsTakenForPayment(
                 payment,
                 new Date(created * 1000),
               ),

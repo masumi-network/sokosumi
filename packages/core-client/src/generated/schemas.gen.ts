@@ -36602,13 +36602,12 @@ export const UpdateOrganizationSubscriptionSeatsSchema = {
         expectedCurrentSeats: {
             type: 'integer',
             minimum: 1,
-            description: 'The purchased seat count shown when `seats` was chosen. The change is refused when the subscription no longer has it',
+            description: 'The purchased seat count shown when `seats` was chosen. The change is refused when the subscription no longer has it. Always send it: it will be required',
             example: 2
         }
     },
     required: [
-        'seats',
-        'expectedCurrentSeats'
+        'seats'
     ]
 } as const;
 

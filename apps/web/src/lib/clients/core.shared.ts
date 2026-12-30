@@ -3996,7 +3996,7 @@ export function createCoreClient(getClient: GetCoreClient) {
   async function updateOrganizationSubscriptionSeats(
     organizationId: string,
     seats: number,
-    expectedCurrentSeats: number,
+    expectedCurrentSeats: number | undefined,
   ) {
     return executeCoreOperation(
       getClient,

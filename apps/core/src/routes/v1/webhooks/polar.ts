@@ -1,7 +1,10 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 
 import { getPolarDispute, verifyPolarWebhook } from "@/clients/polar.client";
-import { alertDisputeWon } from "@/helpers/dispute-won-alert";
+import {
+  alertDisputeUnread,
+  alertDisputeWon,
+} from "@/helpers/dispute-won-alert";
 import { forbidden, serviceUnavailable } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { accepted, ok } from "@/helpers/response";
@@ -90,19 +93,22 @@ app.openapi(route, async (c) => {
     event.type === "dispute.updated"
   ) {
     const { created_at: openedAt, id, order_id: orderId, status } = event.data;
+    const getTaken = () => getTakenForPolarOrder(orderId, new Date(openedAt));
     if (status === "won") {
-      alertDisputeWon(
-        "polar",
-        id,
-        await getTakenForPolarOrder(orderId, new Date(openedAt)),
-        { polarOrderId: orderId },
-      );
-      // Polar can deliver the opening after the win, and nothing gives credits
-      // back then.
-    } else if ((await getPolarDispute(id))?.status !== "won") {
+      alertDisputeWon("polar", id, await getTaken(), { polarOrderId: orderId });
+      return ok(c, { received: true });
+    }
+    // Polar can deliver the opening after the win, and nothing gives credits
+    // back then.
+    const dispute = await getPolarDispute(id);
+    if (dispute?.status !== "won") {
       const at = new Date(event.timestamp);
       await takeBackPolarOrderCredits(orderId, at);
       await disputeAdOrder(orderId, at);
+      // A lost dispute stays lost, so its event is enough.
+      if (!dispute && status !== "lost") {
+        alertDisputeUnread(id, await getTaken(), { polarOrderId: orderId });
+      }
     }
     return ok(c, { received: true });
   } else if (isPolarSubscriptionEvent(event)) {

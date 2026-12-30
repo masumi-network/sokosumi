@@ -13,6 +13,7 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { stripeCustomerBillingService } from "@/services/stripe-customer-billing.service";
 import {
+  getCreditsTakenFromInvoice,
   handleInvoicePaidEvent,
   isPaymentReturned,
 } from "@/services/stripe-invoice-credit.service";
@@ -457,6 +458,13 @@ async function grantCreditsForPaidInvoice(
   if (!grantedBucket) {
     throw new InvoiceValidationError(
       "Invoice was paid but credits were not granted. Resolve the issue and mark it paid again to retry.",
+    );
+  }
+
+  // A dispute that was won leaves the grant in place with its credits taken.
+  if ((await getCreditsTakenFromInvoice(paidInvoice.id)) > 0) {
+    throw new InvoiceValidationError(
+      "This invoice already granted its credits and some may have been taken back since. Marking it paid does not grant them again: check the ledger and grant them by hand.",
     );
   }
 }

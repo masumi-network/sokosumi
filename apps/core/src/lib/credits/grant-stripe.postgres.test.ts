@@ -850,6 +850,22 @@ describe.runIf(enabled)(
         }
       });
 
+      it("admin mark-paid reports credits that a dispute took before it was won", async () => {
+        const f = await fixture("returned-won", false);
+        const data = {
+          ...invoice(f, "one-time"),
+          created: Math.floor(Date.now() / 1000),
+        } as Stripe.Invoice;
+        state.invoice = data;
+        await core.deliver(data);
+        await core.admin.markInvoicePaid(`in_${f.name}`);
+        await core.takeBack(PAYMENT);
+
+        await expect(
+          core.admin.markInvoicePaid(`in_${f.name}`),
+        ).rejects.toThrow("does not grant them again");
+      });
+
       it("keeps the current billing link when an old customer's payment returns", async () => {
         const f = await fixture("returned-old", false);
         const data = invoice(f, "recurring");

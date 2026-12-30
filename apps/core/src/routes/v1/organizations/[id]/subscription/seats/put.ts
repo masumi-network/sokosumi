@@ -10,6 +10,7 @@ import { stripeClient } from "@/clients/stripe.client";
 import { badRequest, conflict, paymentRequired } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import {
+  hasReductionAppliedAtRenewal,
   isCancellationScheduled,
   releaseSeatReduction,
   resolveSubscriptionForSeatChange,
@@ -32,7 +33,7 @@ const route = createRoute({
   method: "put",
   path: "/{id}/subscription/seats",
   description:
-    "Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this, from a browser session. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count. `expectedCurrentSeats` is the count the person saw when choosing `seats`: if the subscription no longer has it, nothing changes and the answer is 409. One change runs at a time: another at the same moment, or a count that differs from Stripe's, also answers 409.",
+    "Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this, from a browser session. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count. `expectedCurrentSeats` is the count the person saw when choosing `seats`: if the subscription no longer has it, nothing changes and the answer is 409. Without it, seats cannot be added in a billing period that began with a reduction. One change runs at a time: another at the same moment, or a count that differs from Stripe's, also answers 409.",
   tags: ["Organizations"],
   request: {
     params: organizationParamsSchema,
@@ -157,7 +158,7 @@ type SeatSubscription = Awaited<
 
 async function changeSeats(
   params: {
-    expectedCurrentSeats: number;
+    expectedCurrentSeats: number | undefined;
     organizationId: string;
     seats: number;
     userId: string;
@@ -174,7 +175,8 @@ async function changeSeats(
     !subscription.stripeSubscriptionId ||
     subscription.id !== before.id ||
     subscription.stripeSubscriptionId !== before.stripeSubscriptionId ||
-    resolvePurchasedSeats(subscription.seats) !== params.expectedCurrentSeats
+    resolvePurchasedSeats(subscription.seats) !==
+      (params.expectedCurrentSeats ?? resolvePurchasedSeats(before.seats))
   ) {
     throw seatChangeConflict();
   }
@@ -186,13 +188,11 @@ async function changeSeats(
 
   // The row lags behind Stripe until a webhook arrives. The caller chose the
   // new count from the row, so a different one could charge or remove seats
-  // they did not mean to.
+  // they did not mean to, or cancel a reduction they have not seen.
   if (currentSeats !== resolvePurchasedSeats(subscription.seats)) {
     await keepLock();
     await storePurchasedSeats(subscription.id, currentSeats);
-    if (seats !== currentSeats) {
-      throw seatChangeConflict();
-    }
+    throw seatChangeConflict();
   }
 
   if (seats < currentSeats) {
@@ -218,6 +218,13 @@ async function changeSeats(
   }
 
   if (seats > currentSeats) {
+    // Without the seen count this may be a reduction chosen before the renewal.
+    if (
+      params.expectedCurrentSeats === undefined &&
+      (await hasReductionAppliedAtRenewal(stripeSubscription, seatItem))
+    ) {
+      throw seatChangeConflict();
+    }
     await keepLock();
     await addStripeSubscriptionSeats(
       subscription.stripeSubscriptionId,
@@ -225,7 +232,7 @@ async function changeSeats(
       seats,
     );
     // Not retried: the webhook for this quantity change writes the same seat
-    // count, and repeating this request is safe once Stripe has it.
+    // count, and a repeated request finds it at Stripe and charges nothing.
     await keepLock();
     await storePurchasedSeats(subscription.id, seats);
   }
