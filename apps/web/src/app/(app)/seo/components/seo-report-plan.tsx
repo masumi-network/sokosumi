@@ -152,26 +152,31 @@ export function SeoReportPlan({
   return (
     <section
       aria-label={ui("reportPlan.title")}
-      className={cn(HOLDER_ITEM_CLASS, "min-w-0 space-y-4 p-4")}
+      className={cn(
+        "min-w-0 space-y-4",
+        !model.data.auditId && [HOLDER_ITEM_CLASS, "p-4"],
+      )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-lg font-semibold">{ui("reportPlan.title")}</h3>
-        {options.length > 1 ? (
-          <SeoField id={selector} label={ui("reportFiles.run")}>
-            <SeoSelect
-              lang="en"
-              id={selector}
-              options={options}
-              value={report.id}
-              onValueChange={setPicked}
-            />
-          </SeoField>
-        ) : (
-          <span lang="en" className="text-muted-foreground text-xs">
-            {options[0]?.label}
-          </span>
-        )}
-      </div>
+      {!model.data.auditId && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-lg font-semibold">{ui("reportPlan.title")}</h3>
+          {options.length > 1 ? (
+            <SeoField id={selector} label={ui("reportFiles.run")}>
+              <SeoSelect
+                lang="en"
+                id={selector}
+                options={options}
+                value={report.id}
+                onValueChange={setPicked}
+              />
+            </SeoField>
+          ) : (
+            <span lang="en" className="text-muted-foreground text-xs">
+              {options[0]?.label}
+            </span>
+          )}
+        </div>
+      )}
       {plan ? (
         <div
           key={report.id}

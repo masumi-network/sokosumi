@@ -11,6 +11,7 @@ import {
 import { useSeoAgentLeadFocusRecovery } from "@/hooks/effects/use-seo-agent-lead-focus-recovery";
 import { useSeoAgentVerdictFocus } from "@/hooks/effects/use-seo-agent-verdict-focus";
 import { cn } from "@/lib/utils";
+import { seoComparisons } from "./seo-advanced-model";
 import { SeoAgentFigures } from "./seo-agent-figures";
 import { SeoAgentGraphics } from "./seo-agent-graphics";
 import {
@@ -27,8 +28,8 @@ import {
   SeoStepRow,
 } from "./seo-agent-steps";
 import { currentDiscoveryResult } from "./seo-audit-discovery";
-import { SeoInlineChat, useSeoChatIdentity } from "./seo-chat-panel";
-import { SeoAgentOrb } from "./seo-chat-turn";
+import { useSeoChatIdentity } from "./seo-chat-panel";
+import { SeoComparisonLink } from "./seo-comparisons";
 import { SeoDate } from "./seo-date";
 import { SeoGettingStarted } from "./seo-getting-started";
 import { SeoIntentMismatches } from "./seo-intent-mismatches";
@@ -40,14 +41,9 @@ import { SeoPlanMessage } from "./seo-plan-message";
 import { seoPlanMessage } from "./seo-plan-message-model";
 import { SeoPlanPdfLink } from "./seo-plan-pdf-link";
 import { SeoPropertyPerformance } from "./seo-property-performance";
-import { SeoRecheck } from "./seo-recheck";
 import { SeoReportPlan } from "./seo-report-plan";
-import { SeoRunDiffBaseline, SeoRunDiffCard } from "./seo-run-diff-card";
-import {
-  seoLinkBaseline,
-  seoRunDiffOf,
-  seoRunDiffView,
-} from "./seo-run-diff-model";
+import { SeoRunDiffBaseline } from "./seo-run-diff-card";
+import { seoLinkBaseline } from "./seo-run-diff-model";
 import { seoRunDays, seoRunsDateCheck, seoRunsRow } from "./seo-runs-model";
 import { SeoCheckRunning, SeoSetupCard } from "./seo-setup";
 import {
@@ -68,9 +64,11 @@ import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 /** The SEO agent is the first thing on an Audit: what it knows and what it proposes. */
 export function SeoAgentHome({
   model,
+  onCompare,
   githubSuggestion,
 }: {
   model: SeoWorkspaceModel;
+  onCompare?: () => void;
   /** The GitHub connection suggestion, directly over the Analytics notice. */
   githubSuggestion?: ReactNode;
 }) {
@@ -86,6 +84,7 @@ export function SeoAgentHome({
       model={model}
       brief={brief}
       statisticsSync={statisticsSync}
+      onCompare={onCompare}
       githubSuggestion={githubSuggestion}
     />
   );
@@ -95,11 +94,13 @@ function SeoAgentPanel({
   model,
   brief,
   statisticsSync,
+  onCompare,
   githubSuggestion,
 }: {
   model: SeoWorkspaceModel;
   brief: SeoAgentBrief;
   statisticsSync: SeoWorkspaceModel["statisticsSync"];
+  onCompare?: () => void;
   githubSuggestion?: ReactNode;
 }) {
   const t = useTranslations("App.Seo");
@@ -111,19 +112,6 @@ function SeoAgentPanel({
   const format = useFormatter();
   // "No issues" holds only for the newest check, and only if it measured something.
   const lastCheckMeasured = (brief.lastCheck?.checked ?? 0) > 0;
-  // The written plan and the verdict card both show one: the plan takes the place of the card. A first read of
-  // the selected pages' links has no comparison: it shows the counts the next comparable check changes.
-  const runDiffFold = (id: string | undefined) => {
-    const diff = seoRunDiffOf(model.data, id);
-    // The card draws nothing for a check it cannot compare with no earlier plan: no element, so no wrapper rule either.
-    if (diff)
-      return seoRunDiffView(diff).kind === "notComparable" &&
-        !diff.previousPlan ? null : (
-        <SeoRunDiffCard diff={diff} />
-      );
-    const links = seoLinkBaseline(model.data, id);
-    return links ? <SeoRunDiffBaseline links={links} /> : null;
-  };
   const check = lastRuleCheck(model.data);
   const selectedPlan = useSelectedSeoPlan(model);
   const runsShown = seoRunsDateCheck(
@@ -193,13 +181,25 @@ function SeoAgentPanel({
   // Until the first check has a result, the setup card is the one thing to do: no step shows with it. A failed
   // sync has its alert and Retry in the verdict card, so the refresh step would say it twice.
   const { actionSeverity, actions } = seoOverviewModel(model.data);
-  // The plan the SEO worker wrote for the report in view (including historical reports that carry a written
-  // auditPlan). Only reports without a written auditPlan fall back to the legacy plan block and verdict card.
+  // Every audit uses the same thread. A missing written plan uses the report’s scoped recommendations.
   const message = setup
     ? null
     : seoPlanMessage(model.data, selectedPlan.report, actionSeverity);
   const { days: runTimelineDays } = seoRunDays(model.data, model.filters);
   const timelineShowsRunning = seoRunsRow(runTimelineDays, checkRunning);
+  const auditChat = Boolean(model.data.auditId);
+  const observationId = selectedPlan.report?.id ?? check?.id;
+  const sameCheck =
+    !selectedPlan.report || selectedPlan.report.id === check?.id;
+  const comparison = seoComparisons(model.data).find(
+    (run) => run.observationId === observationId,
+  );
+  const compareLink =
+    comparison && onCompare ? (
+      <SeoComparisonLink run={comparison} onCompare={onCompare} />
+    ) : null;
+  // Open work from other dates stays in Actions. Never present it as a finding of this report.
+  const baseline = !comparison && seoLinkBaseline(model.data, observationId);
   const steps = setup
     ? []
     : brief.steps.filter(
@@ -207,10 +207,18 @@ function SeoAgentPanel({
           !(
             step.kind === "action" &&
             // The written plan names its actions and counts the rest.
-            (message || selectedPlan.actionKeys.has(seoActionKey(step.action)))
+            (message ||
+              selectedPlan.actionKeys.has(seoActionKey(step.action)) ||
+              (auditChat &&
+                (selectedPlan.plan ||
+                  !sameCheck ||
+                  step.action.observationId !== observationId)))
           ) &&
           // The unified Strategy brief already summarizes and links all strategy recommendations.
-          !(message && step.kind === "strategy") &&
+          !(
+            (message || (auditChat && selectedPlan.plan)) &&
+            step.kind === "strategy"
+          ) &&
           step.kind !== "connect" &&
           !(step.kind === "refresh" && statisticsSync.state === "failed"),
       );
@@ -238,7 +246,9 @@ function SeoAgentPanel({
   );
   // A viewer who cannot edit has no lead step, yet the rows still belong under the headline that counts them.
   const stepsInCard =
-    lead !== undefined || (!canEdit && !setup && !message && steps.length > 0);
+    !(auditChat && (selectedPlan.plan || !sameCheck)) &&
+    (lead !== undefined ||
+      (!canEdit && !setup && !message && steps.length > 0));
   // A Task for the lead action takes it out of the card, and its button with it. Focus that fell to the
   // page moves to the verdict, where the next first step now stands.
   const leadKey = lead
@@ -373,20 +383,35 @@ function SeoAgentPanel({
       </div>
     ) : null;
   // Core omits cross-page strategy in page views. Keep the same chat and use only the scoped evidence.
-  const pageChat = Boolean(model.filters.pageId && model.data.auditId);
+
   const plan = (
     <SeoReportPlan selected={selectedPlan} model={model} onOpen={openAction} />
   );
   const status = (
     <>
-      {!timelineShowsRunning || !pageChat ? (
+      {!timelineShowsRunning || !auditChat ? (
         <SeoCheckRunning workspace={model.data} />
       ) : null}
       {upkeep}
     </>
   );
+  const figures = (
+    <SeoAgentFigures
+      model={model}
+      traffic={figureTraffic}
+      propertyTotal={Boolean(auditReport)}
+      periodId={periodId}
+      trafficLead={false}
+      layout="tiles"
+    />
+  );
   const card = !setup && !message && (
-    <div className={cn(HOLDER_ITEM_CLASS, "content-rise space-y-2 p-4")}>
+    <div
+      className={cn(
+        "content-rise space-y-2",
+        !auditChat && [HOLDER_ITEM_CLASS, "p-4"],
+      )}
+    >
       <h3
         lang={locale}
         ref={verdict}
@@ -398,9 +423,9 @@ function SeoAgentPanel({
       >
         {headlineText
           ? headlineText
-          : brief.fixes
+          : !auditChat && brief.fixes
             ? t("agent.verdict.fixes", { count: brief.fixes })
-            : brief.opportunities
+            : !auditChat && brief.opportunities
               ? t("agent.verdict.waiting", {
                   count: brief.opportunities,
                 })
@@ -431,15 +456,18 @@ function SeoAgentPanel({
           {t("agent.lastCheckOn")} <SeoDate day value={brief.lastCheck.at} />
         </p>
       ) : null}
-      {runDiffFold(brief.lastCheck?.id)}
+      {baseline && <SeoRunDiffBaseline links={baseline} />}
       <SeoStrategyLine strategy={model.data.strategy} />
-      {auditReport && <SeoPropertyPerformance evidence={auditReport} />}
+      {!auditChat && auditReport && (
+        <SeoPropertyPerformance evidence={auditReport} />
+      )}
       <SeoAgentFigures
         model={model}
-        traffic={traffic}
+        traffic={auditChat ? figureTraffic : traffic}
+        propertyTotal={auditChat && Boolean(auditReport)}
         periodId={periodId}
         trafficLead={trafficLead}
-        layout={pageChat ? "tiles" : undefined}
+        layout={auditChat ? "tiles" : undefined}
       />
       {firstCheck ? (
         // A narrowed view has no setup card, so the first check starts
@@ -453,7 +481,7 @@ function SeoAgentPanel({
           {t("runAnalysis")}
         </Button>
       ) : null}
-      {!pageChat && status}
+      {!auditChat && status}
       {stepsInCard ? (
         // The verdict and its steps are one card: the headline says what is wrong, and every step follows
         // it in one list. The first step leads, with its button.
@@ -517,34 +545,55 @@ function SeoAgentPanel({
                   ? t("setup.checkEnded")
                   : ""}
         </p>
-        {!setup && (
-          <SeoRecheck
-            workspace={model.data}
-            observationId={
-              selectedPlan.selectedId ??
-              brief.lastCheck?.id ??
-              selectedPlan.report?.id
-            }
-          />
-        )}
         {/* Keep the pending approval above the plan. How the pages do in search is a section of the plan. */}
-        {setup ? null : message ? (
+        {setup ? null : message || auditChat ? (
           <SeoPlanMessage
             selected={selectedPlan}
             model={model}
             message={message}
+            fallback={
+              !message
+                ? {
+                    key: check?.id ?? model.filters.pageId ?? "overview",
+                    at: check?.observedAt,
+                    node: (
+                      <>
+                        {plan}
+                        {compareLink}
+                        {sameCheck &&
+                          (selectedPlan.plan
+                            ? !selectedPlan.historical && figures
+                            : card)}
+                        {actions.length ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={model.showActions}
+                          >
+                            {t("runMenu.actions")}
+                          </Button>
+                        ) : null}
+                        {sameCheck && !selectedPlan.historical && (
+                          <>
+                            <SeoIntentMismatches workspace={model.data} />
+                            {!selectedPlan.plan && (
+                              <SeoAgentGraphics model={model} />
+                            )}
+                          </>
+                        )}
+                      </>
+                    ),
+                  }
+                : undefined
+            }
             titleRef={verdict}
             // In the chat the plan is a short summary: its search numbers are one row of figures, each opening
-            // the tab that holds the full view. The test diff stays under View details of the checks card.
+            // the tab that holds the full view. Detailed comparisons live under Advanced.
             searchFigures={
-              <SeoAgentFigures
-                model={model}
-                traffic={figureTraffic}
-                propertyTotal={Boolean(auditReport)}
-                periodId={periodId}
-                trafficLead={false}
-                layout="tiles"
-              />
+              <>
+                {figures}
+                {compareLink}
+              </>
             }
             pdf={
               selectedPlan.report?.sourceTaskId ? (
@@ -556,53 +605,13 @@ function SeoAgentPanel({
                 />
               ) : null
             }
-            status={
-              <>
-                {!timelineShowsRunning ? (
-                  <SeoCheckRunning workspace={model.data} />
-                ) : null}
-                {upkeep}
-              </>
-            }
+            status={status}
           />
-        ) : pageChat ? (
-          <div data-testid="seo-plan-inline-chat">
-            <SeoInlineChat
-              model={model}
-              messages={[
-                {
-                  key: selectedPlan.report?.id ?? model.filters.pageId!,
-                  at: selectedPlan.report?.observedAt,
-                  selected: true,
-                  node: (
-                    <div className="space-y-1.5">
-                      <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
-                        <SeoAgentOrb
-                          interactive={false}
-                          className="size-5 sm:hidden"
-                        />
-                        {t("planMessage.authorName")}
-                      </p>
-                      <div className="flex items-start gap-3.5 sm:pe-24">
-                        <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
-                        <div className="min-w-0 flex-1 space-y-3">
-                          {plan}
-                          {card}
-                          <SeoIntentMismatches workspace={model.data} />
-                          <SeoAgentGraphics model={model} />
-                        </div>
-                      </div>
-                    </div>
-                  ),
-                },
-              ]}
-              footer={status}
-            />
-          </div>
         ) : (
           <>
             {plan}
             {card}
+            {compareLink}
             <SeoIntentMismatches workspace={model.data} />
           </>
         )}
@@ -619,7 +628,7 @@ function SeoAgentPanel({
           <SeoMarketOpportunityCard model={model} />
         )}
         {/* With a written plan the picture sits above it; the verdict card keeps its own below. */}
-        {!setup && !message && !pageChat ? (
+        {!setup && !message && !auditChat ? (
           <SeoAgentGraphics model={model} />
         ) : null}
         {/* The setup card has no line for upkeep, so it sits under the card. */}
@@ -630,7 +639,7 @@ function SeoAgentPanel({
         {/* With a first step, every step is in the verdict card. Without one, the list shows open under the
           verdict card. A viewer who cannot edit keeps the steps in the card (stepsInCard). */}
         {stepsInCard || (setup && !steps.length) ? null : steps.length ? (
-          message ? (
+          message || (auditChat && selectedPlan.plan) ? (
             hasInteractiveStep ? (
               <div className="sm:ps-12 sm:pe-12 lg:pe-20">
                 <div className={HOLDER_ITEM_CLASS}>

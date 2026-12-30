@@ -1,13 +1,17 @@
 "use client";
 
-import { CalendarClock, ChevronDown, Play } from "lucide-react";
+import {
+  CalendarClock,
+  ChevronDown,
+  Play,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -23,17 +27,19 @@ const SECONDARY_ON_CARD_CLASS = "bg-quaternary hover:bg-tertiary";
 
 /**
  * The main button opens the default run for the selection: the full audit where these pages allow one, else the Light
- * audit, else the free page check. The adjacent menu lists the other one-off checks, and under a divider the schedule
+ * audit, else the free page check. The adjacent menu links to Advanced for other one-off checks, and under a divider the schedule
  * form. Each opens a form for review before submitting.
  */
 export function SeoRunButton({
   model,
+  onAdvanced,
   run,
   ready,
   describedBy,
   unavailable,
 }: {
   model: SeoWorkspaceModel;
+  onAdvanced: () => void;
   run: NonNullable<ReturnType<typeof seoRunAction>>;
   /** The pages loaded and the dates are right: a press opens the form. */
   ready: boolean;
@@ -101,30 +107,10 @@ export function SeoRunButton({
             className="max-w-[calc(100vw-2rem)] wrap-anywhere"
           >
             {kinds.length ? (
-              <>
-                <DropdownMenuLabel>{t("runMenu.runOnce")}</DropdownMenuLabel>
-                {kinds.map((kind) => (
-                  <DropdownMenuItem
-                    key={kind}
-                    // A one-off check needs what the run needs: its form opens only where the run's does.
-                    disabled={!ready}
-                    onSelect={() => model.openAnalysis(kind)}
-                  >
-                    <Play className="size-4" />
-                    {/* What the check reads and what it costs, under its name: the reader chooses before any form opens. */}
-                    <span className="flex flex-col">
-                      <span>{t(`analysis.${kind}`)}</span>
-                      <span className="text-muted-foreground text-xs">
-                        {t(
-                          kind === "audit_light"
-                            ? "runMenu.lightAuditHint"
-                            : "runMenu.customCheckHint",
-                        )}
-                      </span>
-                    </span>
-                  </DropdownMenuItem>
-                ))}
-              </>
+              <DropdownMenuItem disabled={!ready} onSelect={onAdvanced}>
+                <SlidersHorizontal className="size-4" />
+                {t("runMenu.advanced")}
+              </DropdownMenuItem>
             ) : null}
             {schedule ? (
               <>

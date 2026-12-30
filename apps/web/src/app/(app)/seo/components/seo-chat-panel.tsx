@@ -381,11 +381,13 @@ export function SeoChatPanel({ model }: { model: SeoWorkspaceModel }) {
 export function SeoInlineChat({
   model,
   plan,
+  hasPlan,
   messages,
   footer,
 }: {
   model: SeoWorkspaceModel;
   plan?: SendSeoAuditChatRequest["plan"];
+  hasPlan: boolean;
   /** The reports' Strategy briefs, messages of the thread. */
   messages?: SeoChatThreadMessage[];
   footer?: ReactNode;
@@ -396,6 +398,7 @@ export function SeoInlineChat({
       key={identity}
       model={model}
       plan={plan}
+      hasPlan={hasPlan}
       messages={messages}
       footer={footer}
     />
@@ -405,11 +408,13 @@ export function SeoInlineChat({
 function SeoInlineChatBody({
   model,
   plan,
+  hasPlan,
   messages,
   footer,
 }: {
   model: SeoWorkspaceModel;
   plan?: SendSeoAuditChatRequest["plan"];
+  hasPlan: boolean;
   messages?: SeoChatThreadMessage[];
   footer?: ReactNode;
 }) {
@@ -434,7 +439,7 @@ function SeoInlineChatBody({
         chat={chat}
         inputId={SEO_INLINE_CHAT_INPUT_ID}
         inline
-        hasPlan
+        hasPlan={hasPlan}
         messages={messages}
         footer={footer}
         className="flex-1"

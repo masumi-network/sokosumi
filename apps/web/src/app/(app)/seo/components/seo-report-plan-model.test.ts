@@ -491,5 +491,7 @@ it("starts on the newest report that can hold a plan", () => {
   expect(defaultPlanReport([rankings, audit])).toBe(audit);
   // A full audit with nothing to do replaces the earlier plan.
   expect(defaultPlanReport([clean, rankings, audit])).toBe(clean);
+  const targeted = { ...clean, id: "targeted", kind: "audit_lite" };
+  expect(defaultPlanReport([targeted, audit])).toBe(targeted);
   expect(defaultPlanReport([rankings])).toBe(rankings);
 });
