@@ -10212,7 +10212,7 @@ export type UpdateOrganizationSubscriptionSeats = {
      */
     seats: number;
     /**
-     * The purchased seat count shown when `seats` was chosen. The change is refused when the subscription no longer has it. Always send it: it will be required
+     * The purchased seat count shown when `seats` was chosen. The change is refused when the subscription no longer has it. Without it, only a lower count is accepted. Always send it: it will be required
      */
     expectedCurrentSeats?: number;
 };
@@ -78525,7 +78525,7 @@ export type PutOrganizationsByIdSubscriptionSeatsData = {
 
 export type PutOrganizationsByIdSubscriptionSeatsErrors = {
     /**
-     * Bad Request - No active subscription, invalid seat count, enterprise contract exclusivity, or a reduction while the plan is ending or another change is scheduled
+     * Bad Request - No active subscription, invalid seat count, enterprise contract exclusivity, a reduction while the plan is ending or another change is scheduled, or `expectedCurrentSeats` missing from a request that does not lower the count
      */
     400: {
         error: string;

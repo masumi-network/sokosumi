@@ -467,20 +467,6 @@ export const stripeClient = {
     );
   },
 
-  /** A customer's schedules, the released ones too. */
-  async listSubscriptionSchedules(
-    customerId: string,
-  ): Promise<Stripe.SubscriptionSchedule[]> {
-    const schedules: Stripe.SubscriptionSchedule[] = [];
-    for await (const schedule of stripe.subscriptionSchedules.list({
-      customer: customerId,
-      limit: 100,
-    })) {
-      schedules.push(schedule);
-    }
-    return schedules;
-  },
-
   async updateSubscriptionSchedule(
     scheduleId: string,
     params: Stripe.SubscriptionScheduleUpdateParams,

@@ -86,6 +86,20 @@ describe("toSubscriptionSeatsActionError", () => {
       },
     },
     {
+      label: "subscription_change_not_allowed",
+      error: new CoreApiRequestError(
+        "Reload this page, then change the seats again.",
+        {
+          kind: CORE_API_ERROR_KINDS.SUBSCRIPTION_CHANGE_NOT_ALLOWED,
+          status: 400,
+        },
+      ),
+      expected: {
+        code: CommonErrorCode.BAD_INPUT,
+        message: "Reload this page, then change the seats again.",
+      },
+    },
+    {
       label: "legacy 404 without kind",
       error: new CoreApiRequestError("Organization not found", {
         status: 404,

@@ -10,7 +10,6 @@ import { stripeClient } from "@/clients/stripe.client";
 import { badRequest, conflict, paymentRequired } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import {
-  hasReductionAppliedAtRenewal,
   isCancellationScheduled,
   releaseSeatReduction,
   resolveSubscriptionForSeatChange,
@@ -33,7 +32,7 @@ const route = createRoute({
   method: "put",
   path: "/{id}/subscription/seats",
   description:
-    "Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this, from a browser session. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count. `expectedCurrentSeats` is the count the person saw when choosing `seats`: if the subscription no longer has it, nothing changes and the answer is 409. Without it, seats cannot be added in a billing period that began with a reduction. One change runs at a time: another at the same moment, or a count that differs from Stripe's, also answers 409.",
+    "Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this, from a browser session. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count. `expectedCurrentSeats` is the count the person saw when choosing `seats`: if the subscription no longer has it, nothing changes and the answer is 409. Without it, a Stripe-backed subscription only accepts a lower count: any other answers 400. One change runs at a time: another at the same moment, or a count that differs from Stripe's, also answers 409.",
   tags: ["Organizations"],
   request: {
     params: organizationParamsSchema,
@@ -61,7 +60,7 @@ const route = createRoute({
       },
     ),
     400: jsonErrorResponse(
-      "Bad Request - No active subscription, invalid seat count, enterprise contract exclusivity, or a reduction while the plan is ending or another change is scheduled",
+      "Bad Request - No active subscription, invalid seat count, enterprise contract exclusivity, a reduction while the plan is ending or another change is scheduled, or `expectedCurrentSeats` missing from a request that does not lower the count",
     ),
     401: jsonErrorResponse("Unauthorized"),
     402: jsonErrorResponse(
@@ -195,6 +194,13 @@ async function changeSeats(
     throw seatChangeConflict();
   }
 
+  // Without the seen count this may be a reduction chosen before a renewal.
+  if (params.expectedCurrentSeats === undefined && seats >= currentSeats) {
+    throw badRequest("Reload this page, then change the seats again.", {
+      kind: CORE_API_ERROR_KINDS.SUBSCRIPTION_CHANGE_NOT_ALLOWED,
+    });
+  }
+
   if (seats < currentSeats) {
     if (isCancellationScheduled(stripeSubscription)) {
       throw badRequest(
@@ -218,13 +224,6 @@ async function changeSeats(
   }
 
   if (seats > currentSeats) {
-    // Without the seen count this may be a reduction chosen before the renewal.
-    if (
-      params.expectedCurrentSeats === undefined &&
-      (await hasReductionAppliedAtRenewal(stripeSubscription, seatItem))
-    ) {
-      throw seatChangeConflict();
-    }
     await keepLock();
     await addStripeSubscriptionSeats(
       subscription.stripeSubscriptionId,

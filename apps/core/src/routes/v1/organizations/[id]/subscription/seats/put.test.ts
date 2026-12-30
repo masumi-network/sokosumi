@@ -30,7 +30,6 @@ const {
   retrieveSubscriptionScheduleMock,
   updateSubscriptionScheduleMock,
   releaseSubscriptionScheduleMock,
-  listSubscriptionSchedulesMock,
 } = vi.hoisted(() => ({
   organizationFindUniqueMock: vi.fn(),
   organizationFindFirstMock: vi.fn(),
@@ -47,7 +46,6 @@ const {
   retrieveSubscriptionScheduleMock: vi.fn(),
   updateSubscriptionScheduleMock: vi.fn(),
   releaseSubscriptionScheduleMock: vi.fn(),
-  listSubscriptionSchedulesMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -80,7 +78,6 @@ vi.mock("@/clients/stripe.client", () => ({
       updateSubscriptionScheduleMock(...args),
     releaseSubscriptionSchedule: (...args: unknown[]) =>
       releaseSubscriptionScheduleMock(...args),
-    listSubscriptionSchedules: listSubscriptionSchedulesMock,
   },
 }));
 
@@ -190,25 +187,6 @@ function pendingSchedule(scheduledSeats = 2) {
       phase(PERIOD_START, PERIOD_END, 6),
       phase(PERIOD_END, PERIOD_END + 2_592_000, scheduledSeats),
     ],
-  };
-}
-
-/** A reduction whose lower count started at `appliedAt`. */
-function appliedSchedule(
-  overrides: Record<string, unknown> = {},
-  appliedAt = PERIOD_START,
-) {
-  return {
-    ...pendingSchedule(),
-    phases: [
-      phase(appliedAt - 2_592_000, appliedAt, 6),
-      phase(appliedAt, appliedAt + 2_592_000, 2),
-    ],
-    released_at: null,
-    released_subscription:
-      overrides.status === "released" ? "sub_stripe_1" : null,
-    subscription: overrides.status === "released" ? null : "sub_stripe_1",
-    ...overrides,
   };
 }
 
@@ -519,60 +497,28 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
   }
 
   it.each([
-    { schedule: "none", listed: [], status: 200 },
-    { schedule: "one that applied", listed: [appliedSchedule()], status: 409 },
-    {
-      schedule: "one released after it applied",
-      listed: [
-        appliedSchedule({ status: "released", released_at: PERIOD_START + 60 }),
-      ],
-      status: 409,
-    },
-    {
-      schedule: "one cancelled before it applied",
-      listed: [
-        appliedSchedule({ status: "released", released_at: PERIOD_START - 60 }),
-      ],
-      status: 200,
-    },
-    {
-      schedule: "one of another subscription",
-      listed: [appliedSchedule({ subscription: "sub_other" })],
-      status: 200,
-    },
-    {
-      schedule: "one that is not a seat reduction",
-      listed: [appliedSchedule({ metadata: {} })],
-      status: 200,
-    },
-    {
-      schedule: "one from an earlier period",
-      listed: [appliedSchedule({}, PERIOD_START - 2_592_000)],
-      status: 200,
-    },
+    { requested: 4, pendingReduction: true },
+    { requested: 3, pendingReduction: true },
+    { requested: 4, pendingReduction: false },
   ])(
-    "answers $status to an increase without the seen count, reduction at the last renewal: $schedule",
-    async ({ listed, status }) => {
+    "refuses $requested without the seen count at 3 seats, pending reduction: $pendingReduction",
+    async ({ requested, pendingReduction }) => {
       setMembership("owner");
-      setStripeSubscription({
-        customer: "cus_1",
-        items: {
-          data: [
-            { id: "si_1", quantity: 2, current_period_start: PERIOD_START },
-          ],
-        },
-      });
-      listSubscriptionSchedulesMock.mockResolvedValue(listed);
+      const schedule = pendingReduction ? "sub_sched_1" : null;
+      setSubscriptionSeats(3, schedule ?? undefined);
+      setStripeSubscription({ items: seatItems(3), schedule });
+      retrieveSubscriptionScheduleMock.mockResolvedValue(pendingSchedule());
 
-      const response = await updateSeatsUnseen(6);
+      const response = await updateSeatsUnseen(requested);
 
-      expect(response.status).toBe(status);
-      expect(listSubscriptionSchedulesMock).toHaveBeenCalledExactlyOnceWith(
-        "cus_1",
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain(
+        "Reload this page, then change the seats again.",
       );
-      expect(updateSubscriptionItemQuantityMock).toHaveBeenCalledTimes(
-        status === 200 ? 1 : 0,
-      );
+      expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
+      expect(updateSubscriptionScheduleMock).not.toHaveBeenCalled();
+      expect(releaseSubscriptionScheduleMock).not.toHaveBeenCalled();
+      expect(subscriptionUpdateMock).not.toHaveBeenCalled();
     },
   );
 
@@ -584,7 +530,6 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     const response = await updateSeatsUnseen(2);
 
     expect(response.status).toBe(200);
-    expect(listSubscriptionSchedulesMock).not.toHaveBeenCalled();
     expect(updateSubscriptionScheduleMock).toHaveBeenCalledOnce();
   });
 
