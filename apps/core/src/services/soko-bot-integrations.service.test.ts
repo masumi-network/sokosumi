@@ -62,7 +62,10 @@ vi.mock("@/clients/composio.client", async (importOriginal) => ({
       delete: mocks.remove,
     },
     toolkits: { get: mocks.toolkitGet },
-    tools: { getRawComposioTools: mocks.getRawComposioTools },
+    tools: {
+      getRawComposioTools: mocks.getRawComposioTools,
+      getRawComposioToolBySlug: async () => ({ tags: ["readOnlyHint"] }),
+    },
     authConfigs: {
       list: async () => ({
         items: [
@@ -77,7 +80,13 @@ vi.mock("@/clients/composio.client", async (importOriginal) => ({
   }),
 }));
 vi.mock("@/config/env", () => ({
-  getEnv: () => ({ COMPOSIO_API_KEY: "ak_test" }),
+  getEnv: () => ({
+    COMPOSIO_API_KEY: "ak_test",
+    GITHUB_READ_ONLY_APP_SLUG: "reader",
+    GITHUB_READ_WRITE_APP_SLUG: "writer",
+    COMPOSIO_GITHUB_READ_ONLY_AUTH_CONFIG_ID: "ac_read",
+    COMPOSIO_GITHUB_READ_WRITE_AUTH_CONFIG_ID: "ac_write",
+  }),
 }));
 
 import { composioLogger } from "@/lib/evlog-library-logs";
@@ -85,6 +94,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   integrationToolSearchResult,
   listIntegrationTools,
+  readIntegrationTool,
   runIntegrationTool,
   SokoBotIntegrationError,
 } from "@/services/composio-integration-tools.service";
@@ -1653,7 +1663,100 @@ const githubIntegration = {
   cursor: null,
 };
 
+function githubAccount(id: string) {
+  return {
+    id: "acc",
+    status: "ACTIVE",
+    isDisabled: false,
+    toolkit: { slug: "github" },
+    authConfig: { id, isComposioManaged: false, isDisabled: false },
+  };
+}
+
+describe("GitHub tools", () => {
+  const read = "GITHUB_GET_A_REPOSITORY";
+  const listIssues = "GITHUB_LIST_REPOSITORY_ISSUES";
+  const write = "GITHUB_CREATE_AN_ISSUE";
+  const admin = "GITHUB_ADD_REPOSITORY_TO_APP_INSTALLATION";
+  it.each(["ac_read", "ac_write"])(
+    "refuses writes through the read capability for %s even with an incorrect upstream read hint",
+    async (config) => {
+      mocks.get.mockResolvedValue(githubAccount(config));
+      mocks.getRawComposioTools.mockResolvedValue([
+        { slug: write, name: write, tags: ["readOnlyHint"] },
+      ]);
+      const tools = await listIntegrationTools(githubIntegration, {
+        limit: 10,
+      });
+      expect(tools.filter((tool) => tool.readOnly)).toEqual([]);
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      await expect(
+        readIntegrationTool(githubIntegration, write, {}),
+      ).rejects.toThrow(/GitHub read tools/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    ["ac_read", [read, listIssues]],
+    ["ac_write", [read, listIssues, write]],
+  ] as const)(
+    "filters discovery and refuses unlisted tools for %s",
+    async (config, allowed) => {
+      mocks.get.mockResolvedValue(githubAccount(config));
+      mocks.getRawComposioTools.mockResolvedValue(
+        [read, listIssues, write, admin, "GITHUB_NEW_ACTION"].map((slug) => ({
+          slug,
+          name: slug,
+        })),
+      );
+      const tools = await listIntegrationTools(githubIntegration, {
+        limit: 10,
+        query: "repository",
+      });
+      expect(tools.map((tool) => tool.slug)).toEqual(allowed);
+      const fetchMock = vi.fn(async () =>
+        Response.json({ successful: true, data: { ok: true } }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      for (const slug of [
+        admin,
+        "GITHUB_NEW_ACTION",
+        ...(config === "ac_read" ? [write] : []),
+      ]) {
+        await expect(
+          runIntegrationTool(githubIntegration, slug.toLowerCase(), {}),
+        ).rejects.toThrow(/GitHub/);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+      for (const slug of allowed)
+        await runIntegrationTool(githubIntegration, slug, {});
+      expect(fetchMock).toHaveBeenCalledTimes(allowed.length);
+    },
+  );
+
+  it("blocks legacy accounts and refuses to guess on lookup failure", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    mocks.get.mockResolvedValue(githubAccount("broad"));
+    await expect(
+      listIntegrationTools(githubIntegration, { limit: 10 }),
+    ).rejects.toThrow(/Reconnect GitHub/);
+    await expect(
+      runIntegrationTool(githubIntegration, read, {}),
+    ).rejects.toThrow(/Reconnect GitHub/);
+    mocks.get.mockRejectedValue(new Error("timeout"));
+    await expect(
+      runIntegrationTool(githubIntegration, read, {}),
+    ).rejects.toThrow(/could not be verified/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("Composio 401/5xx vs not-found", () => {
+  beforeEach(() => {
+    mocks.get.mockResolvedValue(githubAccount("ac_read"));
+  });
   it("does not treat a toolkit fetch 401 as a missing toolkit during connect", async () => {
     mocks.toolkitGet.mockRejectedValue(
       new ComposioToolkitFetchError("Unable to retrieve toolkit", {
@@ -1716,6 +1819,9 @@ describe("Composio 401/5xx vs not-found", () => {
 });
 
 describe("GitHub pull request reads", () => {
+  beforeEach(() => {
+    mocks.get.mockResolvedValue(githubAccount("ac_read"));
+  });
   const tool = (slug: string, readOnly = true) => ({
     slug,
     name: slug,
@@ -1735,10 +1841,7 @@ describe("GitHub pull request reads", () => {
         ? query.tools.map((slug) => tool(slug))
         : query.search?.includes("merged")
           ? []
-          : [
-              tool("GITHUB_GENERATE_RELEASE_NOTES"),
-              tool("GITHUB_LIST_PULL_REQUESTS"),
-            ],
+          : [tool("GITHUB_LIST_COMMITS"), tool("GITHUB_LIST_PULL_REQUESTS")],
     );
 
   it("lists the pull request read tools when the search matches nothing", async () => {
@@ -1750,7 +1853,7 @@ describe("GitHub pull request reads", () => {
     // Pinned first, then what the word-by-word search found.
     expect(tools.map((entry) => entry.slug)).toEqual([
       ...pullRequestTools,
-      "GITHUB_GENERATE_RELEASE_NOTES",
+      "GITHUB_LIST_COMMITS",
     ]);
     expect(tools.every((entry) => entry.readOnly)).toBe(true);
   });
@@ -1763,7 +1866,7 @@ describe("GitHub pull request reads", () => {
     });
     expect(tools.map((entry) => entry.slug)).toEqual([
       ...pullRequestTools,
-      "GITHUB_GENERATE_RELEASE_NOTES",
+      "GITHUB_LIST_COMMITS",
     ]);
   });
 
@@ -1844,9 +1947,9 @@ describe("GitHub pull request reads", () => {
     expect(
       mocks.getRawComposioTools.mock.calls.map(([query]) => query),
     ).toEqual([
-      { toolkits: ["github"], search: "create issue", limit: 20 },
-      { toolkits: ["github"], search: "create", limit: 20 },
-      { toolkits: ["github"], search: "issue", limit: 20 },
+      { toolkits: ["github"], search: "create issue", limit: 100 },
+      { toolkits: ["github"], search: "create", limit: 100 },
+      { toolkits: ["github"], search: "issue", limit: 100 },
       { toolkits: ["slack"], search: "pull request", limit: 20 },
       { toolkits: ["slack"], search: "pull", limit: 20 },
       { toolkits: ["slack"], search: "request", limit: 20 },
@@ -1960,12 +2063,22 @@ describe("ad toolkits stay off the Soko Bot", () => {
       ),
     );
     await expect(
-      runIntegrationTool(githubIntegration, "GITHUB_LIST_REPOS", {}),
+      runIntegrationTool(
+        {
+          ...githubIntegration,
+          provider: { ...githubIntegration.provider, id: "slack" },
+        },
+        "SLACK_TEST_AUTH",
+        {},
+      ),
     ).resolves.toEqual({ ok: true });
   });
 });
 
 describe("GitHub search UTC normalization and response compaction", () => {
+  beforeEach(() => {
+    mocks.get.mockResolvedValue(githubAccount("ac_read"));
+  });
   it("normalizes timezone offsets to UTC Z before calling Composio and compacts search results", async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
       Response.json({

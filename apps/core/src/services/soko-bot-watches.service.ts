@@ -37,6 +37,7 @@ import {
   type AuthorizedSokoBotRuntime,
   SokoBotRuntimeValidationError,
 } from "@/services/soko-bot-runtime.service";
+import { githubAccountAccess } from "./soko-bot-github.service";
 
 type WaitForInput = z.infer<(typeof SOKO_BOT_TOOL_INPUT_SCHEMAS)["wait_for"]>;
 
@@ -132,11 +133,15 @@ export async function watchOutcome(watch: {
           provider: watch.targetId,
         },
       },
-      select: { status: true },
+      select: { status: true, composioAccountId: true },
     });
-    return integration?.status === "ACTIVE"
-      ? `${watch.targetId} is connected now. Call list_integration_tools with provider ${watch.targetId}, then run_integration_tool.`
-      : null;
+    if (integration?.status !== "ACTIVE") return null;
+    if (watch.targetId === "github") {
+      const access = await githubAccountAccess(integration.composioAccountId);
+      if (access === "reconnect" || access === "unavailable") return null;
+      return `GitHub is connected now with ${access} access. Call list_integration_tools with provider github. Respect this access and the repositories granted on GitHub.`;
+    }
+    return `${watch.targetId} is connected now. Call list_integration_tools with provider ${watch.targetId}, then run_integration_tool.`;
   }
   if (watch.kind === "background_run") {
     const run = await prisma.sokoBotTurn.findUnique({

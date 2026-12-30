@@ -5,13 +5,11 @@ import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import {
+  completeSokoBotIntegrationAuthRequestSchema,
+  completeSokoBotIntegrationAuthResponseSchema,
   connectSokoBotIntegrationRequestSchema,
   connectSokoBotIntegrationResponseSchema,
   sokoBotIntegrationsSchema,
-} from "@/schemas/soko-bot.schema";
-import {
-  completeSokoBotIntegrationAuthRequestSchema,
-  completeSokoBotIntegrationAuthResponseSchema,
 } from "@/schemas/soko-bot-integration-auth.schema";
 import { completeSokoBotIntegrationAuth } from "@/services/soko-bot-integration-auth.service";
 import {
@@ -158,7 +156,7 @@ export function mountSokoBotIntegrationByIdRoutes(app: OpenAPIHonoWithAuth) {
         userId: auth.userId,
         workspaceId: workspace.workspaceId,
         provider: params.provider,
-        returnUrl: c.req.valid("json").returnUrl,
+        ...c.req.valid("json"),
         selector: sokoBotIdSelector(params),
       });
       return ok(c, connectSokoBotIntegrationResponseSchema.parse(result));

@@ -193,6 +193,28 @@ describe("listConnections", () => {
     m.ads.mockResolvedValue([]);
   });
 
+  it.each(["reconnect", "unavailable", "read_only", "read_write"])(
+    "distinguishes GitHub access %s from its stored account status",
+    async (githubAccess) => {
+      m.bot.mockResolvedValue({
+        configured: true,
+        integrations: [
+          {
+            provider: "github",
+            name: "GitHub",
+            status: "ACTIVE",
+            githubAccess,
+          },
+        ],
+      });
+      const { connections } = await listConnections("u1", "w1");
+      expect(find(connections, "github")).toMatchObject({
+        githubAccess,
+        needsReconnect: githubAccess === "reconnect",
+      });
+    },
+  );
+
   it("merges every source with status, usage and the whole catalog", async () => {
     const { connections, hiddenToolkits } = await listConnections("u1", "w1");
     expect(find(connections, "googlecalendar")).toMatchObject({

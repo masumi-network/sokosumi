@@ -59,7 +59,6 @@ const NOT_YET_COVERED = new Set([
   "export_contacts_to_table",
   "find_ad_targeting",
   "find_contact_duplicates",
-  "find_integrations",
   "get_ad_campaign",
   "get_agent_input_schema",
   "get_company",

@@ -26,6 +26,7 @@ import { readNativeSeoTool } from "./project-seo-statistics.service";
 import { requireSeoConnectionOwner } from "./seo-connections.service";
 import { documentProfile, type Profile } from "./seo-intent-comparison";
 import { digest } from "./seo-intent-sharing";
+import { githubAccountAccess } from "./soko-bot-github.service";
 
 type Source = NonNullable<SpotCheckInput["source"]>;
 type Match = (text: string) => boolean;
@@ -74,7 +75,10 @@ async function personalGithub(cuso: Pick<Cuso, "workspaceId">, userId: string) {
     },
     take: 2,
   });
-  return accounts.length === 1 ? accounts[0] : null;
+  const account = accounts.length === 1 ? accounts[0] : null;
+  if (!account?.composioAccountId) return null;
+  const access = await githubAccountAccess(account.composioAccountId);
+  return access === "read_only" || access === "read_write" ? account : null;
 }
 
 export async function githubBinding(workspaceId: string, userId: string) {

@@ -1,5 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
+import { githubAccessStatusSchema } from "./soko-bot-integration-auth.schema";
+
 const botRefSchema = z.object({
   id: z.uuid(),
   name: z.string().nullable(),
@@ -31,6 +33,7 @@ export const connectionSchema = z
     categoryName: z.string(),
     /** Which Core service owns the connect flow. */
     source: z.enum(["composio", "social", "seo", "ads"]),
+    githubAccess: githubAccessStatusSchema.optional(),
     status: z.enum(["connected", "needs_reconnect", "not_connected"]),
     /** Held by the Soko Bot rather than a project: "soko-bot". */
     via: z.string().nullable(),

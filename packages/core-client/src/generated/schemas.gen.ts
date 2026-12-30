@@ -23301,6 +23301,24 @@ export const ConnectionSchema = {
                 'ads'
             ]
         },
+        githubAccess: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'read_only',
+                        'read_write'
+                    ]
+                },
+                {
+                    type: 'string',
+                    enum: [
+                        'reconnect',
+                        'unavailable'
+                    ]
+                }
+            ]
+        },
         status: {
             type: 'string',
             enum: [
@@ -96026,6 +96044,29 @@ export const SokoBotIntegrationsSchema = {
         configured: {
             type: 'boolean'
         },
+        githubApps: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    access: {
+                        type: 'string',
+                        enum: [
+                            'read_only',
+                            'read_write'
+                        ]
+                    },
+                    installUrl: {
+                        type: 'string',
+                        format: 'uri'
+                    }
+                },
+                required: [
+                    'access',
+                    'installUrl'
+                ]
+            }
+        },
         integrations: {
             type: 'array',
             items: {
@@ -96092,6 +96133,24 @@ export const SokoBotIntegrationSchema = {
             type: [
                 'string',
                 'null'
+            ]
+        },
+        githubAccess: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'read_only',
+                        'read_write'
+                    ]
+                },
+                {
+                    type: 'string',
+                    enum: [
+                        'reconnect',
+                        'unavailable'
+                    ]
+                }
             ]
         },
         lastErrorAt: {
@@ -96174,6 +96233,13 @@ export const ConnectSokoBotIntegrationRequestSchema = {
         returnUrl: {
             type: 'string',
             format: 'uri'
+        },
+        githubAccess: {
+            type: 'string',
+            enum: [
+                'read_only',
+                'read_write'
+            ]
         }
     },
     required: [

@@ -17,3 +17,46 @@ export const completeSokoBotIntegrationAuthResponseSchema = z
     status: z.enum(["DISCONNECTED", "PENDING", "ACTIVE", "FAILED", "REVOKED"]),
   })
   .openapi("CompleteSokoBotIntegrationAuthResponse");
+
+const githubAccessSchema = z.enum(["read_only", "read_write"]);
+export type GithubAccess = z.infer<typeof githubAccessSchema>;
+
+export const githubAccessStatusSchema = githubAccessSchema.or(
+  z.enum(["reconnect", "unavailable"]),
+);
+export const sokoBotIntegrationSchema = z
+  .object({
+    provider: z.string(),
+    name: z.string(),
+    logoUrl: z.string().nullable(),
+    kinds: z.array(z.enum(["email", "calendar"])),
+    status: z.enum(["DISCONNECTED", "PENDING", "ACTIVE", "FAILED", "REVOKED"]),
+    connectedAt: z.coerce.date().nullable(),
+    lastIngestAt: z.coerce.date().nullable(),
+    lastError: z.string().nullable(),
+    githubAccess: githubAccessStatusSchema.optional(),
+    lastErrorAt: z.coerce.date().nullable().optional(),
+  })
+  .openapi("SokoBotIntegration");
+
+export const sokoBotIntegrationsSchema = z
+  .object({
+    /** False when Composio is not configured on this environment. */
+    configured: z.boolean(),
+    githubApps: z
+      .array(z.object({ access: githubAccessSchema, installUrl: z.url() }))
+      .optional(),
+    integrations: z.array(sokoBotIntegrationSchema),
+  })
+  .openapi("SokoBotIntegrations");
+
+export const connectSokoBotIntegrationRequestSchema = z
+  .object({
+    returnUrl: z.string().url(),
+    githubAccess: githubAccessSchema.optional(),
+  })
+  .openapi("ConnectSokoBotIntegrationRequest");
+
+export const connectSokoBotIntegrationResponseSchema = z
+  .object({ redirectUrl: z.string().url() })
+  .openapi("ConnectSokoBotIntegrationResponse");

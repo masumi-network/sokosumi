@@ -482,7 +482,7 @@ export async function findIntegrations(
   query: string,
 ) {
   const { sokoBotId } = authorized.turn;
-  const [catalog, { integrations }, bot] = await Promise.all([
+  const [catalog, { integrations, githubApps }, bot] = await Promise.all([
     searchSokoBotIntegrationCatalog(query, 10),
     listSokoBotIntegrationsForBot(sokoBotId),
     prisma.sokoBot.findUnique({
@@ -493,17 +493,25 @@ export async function findIntegrations(
   const page = bot?.userId ? "/personal-assistant" : `/soko-bots/${sokoBotId}`;
   return {
     apps: catalog.map((entry) => {
-      const status =
-        integrations.find(
-          (integration) => integration.provider === entry.provider,
-        )?.status ?? "DISCONNECTED";
+      const integration = integrations.find(
+        (integration) => integration.provider === entry.provider,
+      );
+      const status = integration?.status ?? "DISCONNECTED";
+      const githubAccess = integration?.githubAccess;
+      const needsSetup = entry.provider === "github" && !githubApps?.length;
       return {
         provider: entry.provider,
         name: entry.name,
         description: entry.description,
         status,
+        ...(githubAccess ? { githubAccess } : {}),
+        ...(needsSetup
+          ? {
+              note: "GitHub access needs administrator setup. Do not wait for a connection.",
+            }
+          : {}),
         connectLink:
-          status === "ACTIVE"
+          needsSetup || (status === "ACTIVE" && githubAccess !== "reconnect")
             ? null
             : `${page}?connect=${encodeURIComponent(entry.provider)}`,
       };

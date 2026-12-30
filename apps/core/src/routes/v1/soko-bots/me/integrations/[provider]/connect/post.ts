@@ -7,7 +7,7 @@ import { requireWorkspaceContext } from "@/middleware/workspace";
 import {
   connectSokoBotIntegrationRequestSchema,
   connectSokoBotIntegrationResponseSchema,
-} from "@/schemas/soko-bot.schema";
+} from "@/schemas/soko-bot-integration-auth.schema";
 import { connectSokoBotIntegration } from "@/services/soko-bot-integration-connection.service";
 import {
   mapIntegrationError,
@@ -47,7 +47,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         userId: auth.userId,
         workspaceId: workspace.workspaceId,
         provider: c.req.valid("param").provider,
-        returnUrl: c.req.valid("json").returnUrl,
+        ...c.req.valid("json"),
       });
       return ok(c, connectSokoBotIntegrationResponseSchema.parse(result));
     } catch (error) {

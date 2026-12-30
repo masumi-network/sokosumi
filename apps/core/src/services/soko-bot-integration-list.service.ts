@@ -7,7 +7,10 @@ import {
 import { getComposio } from "@/clients/composio.client";
 import { ME_SOKO_BOT, memberSokoBot } from "@/helpers/soko-bot-resolver";
 import prisma from "@/lib/db/prisma";
+import type { GithubAccess } from "@/schemas/soko-bot-integration-auth.schema";
+import { isEvalIntegrationAccount } from "@/services/evals/eval-integration-world";
 import { requireBot } from "@/services/soko-bot-integration-connection.service";
+import { githubAccountAccess, githubApps } from "./soko-bot-github.service";
 
 const INTEGRATION_SELECT = {
   id: true,
@@ -23,6 +26,7 @@ const INTEGRATION_SELECT = {
 
 export interface SokoBotIntegrationList {
   configured: boolean;
+  githubApps: { access: GithubAccess; installUrl: string }[];
   integrations: SokoBotIntegrationView[];
 }
 
@@ -32,6 +36,7 @@ export interface SokoBotIntegrationView {
   composioAccountId?: string;
   sokoBotId?: string;
   provider: string;
+  githubAccess?: Awaited<ReturnType<typeof githubAccountAccess>>;
   name: string;
   logoUrl: string | null;
   kinds: readonly string[];
@@ -44,6 +49,13 @@ export interface SokoBotIntegrationView {
 /** Composio serves every toolkit's logo at a fixed address. */
 function composioLogoUrl(provider: string): string {
   return `https://logos.composio.dev/api/${encodeURIComponent(provider)}`;
+}
+
+function githubInstallationOptions() {
+  return githubApps().map(({ access, slug }) => ({
+    access,
+    installUrl: `https://github.com/apps/${slug}/installations/new`,
+  }));
 }
 
 function featuredIntegrations(
@@ -84,6 +96,7 @@ export async function listOptionalSokoBotIntegrations(
   if (!bot) {
     return {
       configured: (await getComposio()) !== null,
+      githubApps: githubInstallationOptions(),
       integrations: featuredIntegrations(new Set()),
     };
   }
@@ -102,6 +115,14 @@ export async function listSokoBotIntegrationsForBot(
     where: { sokoBotId },
     select: INTEGRATION_SELECT,
   });
+  const github = rows.find(
+    (row) => row.provider === "github" && row.status === "ACTIVE",
+  );
+  const githubAccess = !github
+    ? undefined
+    : isEvalIntegrationAccount(github.composioAccountId)
+      ? ("read_write" as const)
+      : await githubAccountAccess(github.composioAccountId);
   const connected: SokoBotIntegrationView[] = rows.map((row) => {
     const known = getSokoBotIntegrationProvider(row.provider);
     return {
@@ -109,6 +130,7 @@ export async function listSokoBotIntegrationsForBot(
       composioAccountId: row.composioAccountId,
       sokoBotId,
       provider: row.provider,
+      ...(row === github ? { githubAccess } : {}),
       name: row.name ?? known?.name ?? row.provider,
       logoUrl: row.logoUrl ?? known?.logoUrl ?? composioLogoUrl(row.provider),
       kinds: known?.kinds ?? [],
@@ -125,6 +147,7 @@ export async function listSokoBotIntegrationsForBot(
   );
   return {
     configured: (await getComposio()) !== null,
+    githubApps: githubInstallationOptions(),
     integrations: [...connected, ...featured],
   };
 }
