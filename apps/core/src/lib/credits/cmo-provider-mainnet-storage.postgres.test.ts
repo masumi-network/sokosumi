@@ -1192,6 +1192,16 @@ describe.runIf(enabled)(
             polarEventAt: start,
           },
         });
+        await core.prisma.polarOrder.create({
+          data: {
+            polarOrderId: yearOrder,
+            polarSubscriptionId: yearSub,
+            yearStartsAt: start,
+            paidFrom: start,
+            monthlyCredits: 25_000,
+            productName: "Growth yearly",
+          },
+        });
         // Seed month 0 via legacy Prisma (dual-release check)
         await core.mainnet().transaction.create({
           data: {
@@ -2772,12 +2782,24 @@ describe.runIf(enabled)(
             },
           });
           const yearOrder = `ord_cache_${randomUUID().slice(0, 8)}`;
+          const yearSub = `sub_cache_${randomUUID().slice(0, 8)}`;
+          const yearStart = new Date(now.getTime() - 40 * DAY);
+          await core.prisma.polarOrder.create({
+            data: {
+              polarOrderId: yearOrder,
+              polarSubscriptionId: yearSub,
+              yearStartsAt: yearStart,
+              paidFrom: yearStart,
+              monthlyCredits: 25_000,
+              productName: "Growth yearly",
+            },
+          });
           await core.prisma.polarSubscription.create({
             data: {
               kind: "CMO",
               projectId: f.projectId,
               organizationId: f.organizationId,
-              polarSubscriptionId: `sub_cache_${randomUUID().slice(0, 8)}`,
+              polarSubscriptionId: yearSub,
               polarProductId: "prod_growth_year_28_3",
               tier: "growth",
               interval: "year",

@@ -329,10 +329,10 @@ export type PolarPlanChangeError = "payment_failed" | "not_changeable";
 /**
  * Moves a subscription to another plan product. An upgrade (`upgradeFromCredits`
  * set) applies now and Polar invoices the prorated difference at once; the
- * old plan's monthly credits go into the subscription's metadata, where the
- * paid `subscription_update` order's grant reads them. Without it the change
- * waits for the next period as Polar's pending update. Answers the
- * subscription as Polar holds it now.
+ * old plan's monthly credits and the new product go into the subscription's
+ * metadata, where the paid `subscription_update` order's grant reads them.
+ * Without it the change waits for the next period as Polar's pending update.
+ * Answers the subscription as Polar holds it now.
  */
 export async function changePolarSubscriptionPlan(input: {
   polarSubscriptionId: string;
@@ -357,7 +357,11 @@ export async function changePolarSubscriptionPlan(input: {
       await polar.subscriptions.update(input.polarSubscriptionId, {
         product_id: input.productId,
         proration_behavior: "invoice",
-        metadata: { ...metadata, upgradeFromCredits: input.upgradeFromCredits },
+        metadata: {
+          ...metadata,
+          upgradeFromCredits: input.upgradeFromCredits,
+          upgradeToProductId: input.productId,
+        },
       }),
     );
   } catch (error) {

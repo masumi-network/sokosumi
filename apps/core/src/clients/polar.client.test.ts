@@ -675,7 +675,12 @@ describe("plan changes and the customer portal", () => {
       body: {
         product_id: "prod_scale",
         proration_behavior: "invoice",
-        metadata: { projectId: "p1", kind: "plan", upgradeFromCredits: 25_000 },
+        metadata: {
+          projectId: "p1",
+          kind: "plan",
+          upgradeFromCredits: 25_000,
+          upgradeToProductId: "prod_scale",
+        },
       },
     });
   });
