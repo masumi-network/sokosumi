@@ -1,3 +1,5 @@
+import { ExactDecimal, usdToCreditsRoundedUp } from "./credit.js";
+
 /**
  * What one generated video costs, from hand-verified per-second list prices.
  *
@@ -33,5 +35,7 @@ export function creditsPerVideoCents(
   if (perSecond < 0) return null;
   if (!Number.isFinite(video.durationSeconds) || video.durationSeconds <= 0)
     return null;
-  return Math.ceil(perSecond * video.durationSeconds * 100);
+  return usdToCreditsRoundedUp(
+    new ExactDecimal(perSecond).mul(video.durationSeconds),
+  );
 }

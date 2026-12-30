@@ -4,6 +4,7 @@ import {
   convertCentsToCredits,
   convertCreditsToCents,
   floorCentsToCreditHundredths,
+  usdToCreditsRoundedUp,
 } from "./credit";
 
 describe("convertCentsToCredits", () => {
@@ -15,6 +16,14 @@ describe("convertCentsToCredits", () => {
     expect(convertCentsToCredits(10_000_000_000_000_000_000n)).toBe(
       1_000_000_000,
     );
+  });
+});
+
+describe("usdToCreditsRoundedUp", () => {
+  it("rounds the exact amount up, at any rate", () => {
+    expect(usdToCreditsRoundedUp(0.07)).toBe(7);
+    expect(usdToCreditsRoundedUp(0.0701)).toBe(8);
+    expect(usdToCreditsRoundedUp(1.1, 50)).toBe(55);
   });
 });
 

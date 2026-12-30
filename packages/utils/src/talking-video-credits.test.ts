@@ -101,6 +101,30 @@ describe("creditsPerShortVideoCents", () => {
     ).toBe(13);
   });
 
+  it("adds no credit when the parts come to a whole number", () => {
+    // $0.10 + 555 characters, tag included, $0.0444 + 42 s $0.0056 = $0.15.
+    expect(
+      creditsPerShortVideoCents(
+        TALKING_VIDEO_PRICE,
+        `[excited]${"x".repeat(546)}`,
+        "voiceover",
+      ),
+    ).toBe(15);
+    for (const [musicUsd, credits] of [
+      [0.07, 7],
+      [0.14, 14],
+      [0.28, 28],
+    ] as const) {
+      expect(
+        creditsPerShortVideoCents(
+          { ...TALKING_VIDEO_PRICE, musicUsd },
+          script,
+          "slideshow",
+        ),
+      ).toBe(credits);
+    }
+  });
+
   it("charges only the music for a slideshow, which speaks nothing", () => {
     expect(
       creditsPerShortVideoCents(TALKING_VIDEO_PRICE, script, "slideshow"),
