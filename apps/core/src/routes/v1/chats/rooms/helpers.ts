@@ -68,14 +68,14 @@ import {
   mapChatRoomSokoBotParticipant,
 } from "./soko-bot-participant";
 
-export const chatRoomUserSelect = {
+const chatRoomUserSelect = {
   id: true,
   name: true,
   email: true,
   image: true,
 } as const satisfies Prisma.UserSelect;
 
-export const chatRoomCoworkerSelect = {
+const chatRoomCoworkerSelect = {
   id: true,
   name: true,
   slug: true,
@@ -309,7 +309,7 @@ function resolveUserPresence(
   return "offline";
 }
 
-export interface MapChatRoomAttentionOptions {
+interface MapChatRoomAttentionOptions {
   /** The sum: `channelUnreadCount + threadUnreadCount`. */
   unreadCount?: number;
   /** Room unread: top-level messages after Room last-read (ADR-0037). */
@@ -924,7 +924,7 @@ export function mapChatRoomMessage(
 }
 
 /** Soft-parses `metadata.skills`; absent when the message has none. */
-export function readSkillsFromMetadata(metadata: unknown): {
+function readSkillsFromMetadata(metadata: unknown): {
   skills?: ChatRoomMessageSkill[];
 } {
   const raw =
@@ -1275,7 +1275,7 @@ export function membershipAccessForUser(
   return userMembers.find((member) => member.userId === userId)?.access;
 }
 
-export function slugifyRoomName(name: string): string {
+function slugifyRoomName(name: string): string {
   return sanitizeChannelSlug(name) || "room";
 }
 
@@ -1386,10 +1386,7 @@ export function buildDirectCoworkerRoomKey(
   return `coworker:${userId}:${coworkerId}`;
 }
 
-export function buildDirectSokoBotRoomKey(
-  userId: string,
-  sokoBotId: string,
-): string {
+function buildDirectSokoBotRoomKey(userId: string, sokoBotId: string): string {
   return `sokoBot:${userId}:${sokoBotId}`;
 }
 
@@ -1462,7 +1459,7 @@ export function canManageChatRoomLifecycle(options: {
   return isOrganizationOwnerOrAdmin(options.role);
 }
 
-export function chatRoomPatchTouchesSettings(body: {
+function chatRoomPatchTouchesSettings(body: {
   name?: unknown;
   topic?: unknown;
   discoverability?: unknown;
@@ -2223,7 +2220,7 @@ export function resolveMentionedSokoBotIds(params: {
 }
 
 /** Catalog / content sentinel for room-wide @all. Not a user UUID. */
-export const ROOM_MENTION_ALL_ID = "all" as const;
+const ROOM_MENTION_ALL_ID = "all" as const;
 
 /**
  * Unwrap common inline markdown around @all tokens so composer bold/italic/code

@@ -23,15 +23,6 @@ export function buildHumanTaskVisibilityWhere(
 }
 
 /**
- * Nested Task relation filter for Job (and similar) human lists.
- */
-export function buildHumanParentTaskVisibilityWhere(
-  userId: string,
-): Prisma.TaskWhereInput {
-  return buildHumanTaskVisibilityWhere(userId);
-}
-
-/**
  * Jobs with no parent Task stay visible. Jobs under a Task follow the human
  * reader rule so a private parent cannot leak through the Job list.
  */
@@ -41,7 +32,7 @@ export function buildHumanJobParentVisibilityWhere(
   return {
     OR: [
       { taskId: null },
-      { task: { is: buildHumanParentTaskVisibilityWhere(userId) } },
+      { task: { is: buildHumanTaskVisibilityWhere(userId) } },
     ],
   };
 }

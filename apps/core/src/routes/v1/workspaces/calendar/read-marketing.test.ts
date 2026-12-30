@@ -8,11 +8,7 @@ vi.mock("@/services/marketing-strategy.service", async (load) => ({
   parseMarketingPlan: (plan: unknown) => plan,
 }));
 
-import {
-  clearMarketingPlanCache,
-  PLAN_CACHE_SIZE,
-  readPlans,
-} from "./read-marketing";
+import { PLAN_CACHE_SIZE, readPlans } from "./read-marketing";
 
 const VERSION = new Date("2026-12-01T00:00:00.000Z");
 
@@ -34,7 +30,6 @@ function answerPlans() {
 
 describe("readPlans", () => {
   beforeEach(() => {
-    clearMarketingPlanCache();
     queryRaw.mockReset();
     answerPlans();
   });

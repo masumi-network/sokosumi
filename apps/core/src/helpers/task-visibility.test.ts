@@ -5,7 +5,6 @@ import {
   buildCoworkerJobParentTaskWhere,
   buildCoworkerPrivateTaskVisibilityWhere,
   buildHumanJobParentVisibilityWhere,
-  buildHumanParentTaskVisibilityWhere,
   buildHumanTaskVisibilityWhere,
   buildSokoBotAudienceJobParentTaskWhere,
   buildSokoBotAudienceTaskVisibilityWhere,
@@ -67,10 +66,9 @@ describe("task visibility helpers", () => {
     ).toBe(true);
   });
 
-  it("reuses human visibility for parent-task and Soko Bot owner filters", () => {
+  it("reuses human visibility for Soko Bot owner filters", () => {
     const humanWhere = buildHumanTaskVisibilityWhere("user_a");
 
-    expect(buildHumanParentTaskVisibilityWhere("user_a")).toEqual(humanWhere);
     expect(buildSokoBotOwnerTaskVisibilityWhere("user_a")).toEqual(humanWhere);
     expect(buildHumanJobParentVisibilityWhere("user_a")).toEqual({
       OR: [{ taskId: null }, { task: { is: humanWhere } }],

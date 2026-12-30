@@ -19,7 +19,7 @@ import { isWorkspaceMemberForWorkspace } from "./coworker-grant-workspace";
 import { notFound } from "./error";
 import {
   buildHumanJobParentVisibilitySql,
-  buildHumanParentTaskVisibilityWhere,
+  buildHumanTaskVisibilityWhere,
 } from "./task-visibility";
 
 async function findHumanShareableJobOnSplitLayout(
@@ -60,7 +60,7 @@ function findHumanShareableJobOnSharedLayout(
         {
           OR: [
             { taskId: null },
-            { task: { is: buildHumanParentTaskVisibilityWhere(userId) } },
+            { task: { is: buildHumanTaskVisibilityWhere(userId) } },
           ],
         },
       ],

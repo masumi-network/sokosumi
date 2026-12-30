@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { buildHumanParentTaskVisibilityWhere } from "@/helpers/task-visibility";
+import { buildHumanTaskVisibilityWhere } from "@/helpers/task-visibility";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 
 import mountGetJobEventsById from "./get";
@@ -219,7 +219,7 @@ describe("GET /jobs/{id}/events", () => {
           { taskId: null },
           {
             task: {
-              is: buildHumanParentTaskVisibilityWhere("user_123"),
+              is: buildHumanTaskVisibilityWhere("user_123"),
             },
           },
         ],
