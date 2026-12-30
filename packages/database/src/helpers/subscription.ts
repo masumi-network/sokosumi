@@ -566,52 +566,6 @@ export async function grantLocalFreePeriodCredits(
   return { created: true };
 }
 
-/**
- * Whether an Organization gets the free plan's credits: only the first one a
- * person creates does. Decided before its first Subscription and stored, so
- * one that already has a Subscription keeps what it has. Its creator is its
- * oldest member: this runs right after creation, before anyone can join.
- */
-async function decideFreeCreditsEligible(
-  organizationId: string,
-  tx: Prisma.TransactionClient,
-): Promise<boolean> {
-  const hasSubscription = async () =>
-    (await tx.subscription.findFirst({
-      where: { referenceId: organizationId },
-      select: { id: true },
-    })) !== null;
-
-  if (!(await hasSubscription())) {
-    const creator = await tx.member.findFirst({
-      where: { organizationId },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { userId: true },
-    });
-    if (creator) {
-      // The row lock lets one of two creations at once through.
-      const { count } = await tx.user.updateMany({
-        where: { id: creator.userId, firstOrganizationCreatedAt: null },
-        data: { firstOrganizationCreatedAt: new Date() },
-      });
-      // Read again: the same Organization's other caller may have won.
-      if (count === 0 && !(await hasSubscription())) {
-        await tx.organization.update({
-          where: { id: organizationId },
-          data: { freeCreditsEligible: false },
-        });
-        return false;
-      }
-    }
-  }
-
-  const organization = await tx.organization.findUnique({
-    where: { id: organizationId },
-    select: { freeCreditsEligible: true },
-  });
-  return organization?.freeCreditsEligible ?? true;
-}
-
 export async function ensureInitialLocalFreeSubscriptionPeriod(
   params: EnsureInitialLocalFreeSubscriptionPeriodParams,
   tx: Prisma.TransactionClient,
@@ -635,13 +589,15 @@ export async function ensureInitialLocalFreeSubscriptionPeriod(
     );
   }
 
+  const organization = await tx.organization.findUniqueOrThrow({
+    where: { id: params.organizationId },
+    select: { freeCreditsEligible: true },
+  });
+
   return await ensureLocalFreeSubscriptionPeriod(
     {
       billingAnchorDate: params.createdAt,
-      freeCreditsEligible: await decideFreeCreditsEligible(
-        params.organizationId,
-        tx,
-      ),
+      freeCreditsEligible: organization.freeCreditsEligible,
       grantCredits: params.grantCredits,
       organizationId: params.organizationId,
       periodEnd,

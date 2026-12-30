@@ -61,6 +61,46 @@ async function ensureWorkspaceForCreatedOrganization(organization: {
 }
 
 /**
+ * Only the first organization a person creates gets the free plan's credits.
+ * Stored before anything seeds the plan, so a failed seed, a late webhook or a
+ * later deletion cannot move them to another organization.
+ */
+async function recordFreeCreditsEligibility(
+  organization: { id: string; name: string },
+  creatorId: string,
+): Promise<void> {
+  try {
+    // One statement, so one of two creations at once gets the row; the same
+    // organization matches again.
+    const { count } = await prisma.user.updateMany({
+      where: {
+        id: creatorId,
+        OR: [
+          { firstOrganizationId: null },
+          { firstOrganizationId: organization.id },
+        ],
+      },
+      data: { firstOrganizationId: organization.id },
+    });
+    if (count === 0) {
+      await prisma.organization.update({
+        where: { id: organization.id },
+        data: { freeCreditsEligible: false },
+      });
+    }
+  } catch (error) {
+    // Fail soft: the organization exists already and keeps the default, credits.
+    Sentry.captureException(error, {
+      tags: { context: "organization_free_credits_eligibility" },
+      extra: {
+        organizationId: organization.id,
+        organizationName: organization.name,
+      },
+    });
+  }
+}
+
+/**
  * Seeds the local free subscription (and its member credit grants) the moment
  * an organization exists. Waiting for Stripe's customer.created webhook would
  * leave a freshly created organization with no credits, rejecting invitation
@@ -117,7 +157,8 @@ export function createAuthOrganizationPlugin() {
           ),
         };
       },
-      afterCreateOrganization: async ({ organization }) => {
+      afterCreateOrganization: async ({ organization, user }) => {
+        await recordFreeCreditsEligibility(organization, user.id);
         await ensureWorkspaceForCreatedOrganization(organization);
         await ensureFreeSubscriptionForCreatedOrganization(organization);
         waitUntil(

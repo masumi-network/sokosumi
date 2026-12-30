@@ -31,8 +31,7 @@ function createTransactionClient(params?: {
   members?: Array<{ role?: string; userId: string }>;
   existingBucketReferenceIds?: string[];
   existingSubscriptionId?: null | string;
-  /** Whether the creator had created an Organization before. */
-  createdOneBefore?: boolean;
+  freeCreditsEligible?: boolean;
 }) {
   const findSubscriptionMock = vi.fn().mockImplementation(() =>
     Promise.resolve(
@@ -68,10 +67,8 @@ function createTransactionClient(params?: {
     id: "tx_local_free",
   });
   const findManyMembersMock = vi.fn().mockResolvedValue(params?.members ?? []);
-  const updateOrganizationMock = vi.fn().mockResolvedValue({});
 
   return {
-    updateOrganizationMock,
     createSubscriptionMock,
     createTransactionMock,
     findSubscriptionMock,
@@ -82,17 +79,12 @@ function createTransactionClient(params?: {
         findUnique: findUniqueBucketMock,
       },
       member: {
-        findFirst: vi.fn().mockResolvedValue(params?.members?.[0] ?? null),
         findMany: findManyMembersMock,
       },
       organization: {
-        findUnique: vi.fn().mockResolvedValue({ freeCreditsEligible: true }),
-        update: updateOrganizationMock,
-      },
-      user: {
-        updateMany: vi
-          .fn()
-          .mockResolvedValue({ count: params?.createdOneBefore ? 0 : 1 }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          freeCreditsEligible: params?.freeCreditsEligible ?? true,
+        }),
       },
       subscription: {
         create: createSubscriptionMock,
@@ -665,15 +657,8 @@ describe("ensureInitialLocalFreeSubscriptionPeriod", () => {
   });
 
   it("opens a later organization's period without credits", async () => {
-    const {
-      createSubscriptionMock,
-      createTransactionMock,
-      tx,
-      updateOrganizationMock,
-    } = createTransactionClient({
-      members: [{ userId: "user-1" }],
-      createdOneBefore: true,
-    });
+    const { createSubscriptionMock, createTransactionMock, tx } =
+      createTransactionClient({ freeCreditsEligible: false });
 
     const result = await ensureInitialLocalFreeSubscriptionPeriod(
       {
@@ -689,9 +674,6 @@ describe("ensureInitialLocalFreeSubscriptionPeriod", () => {
     assert.equal(result.grantsCreated, 0);
     assert.equal(createSubscriptionMock.mock.calls.length, 1);
     assert.equal(createTransactionMock.mock.calls.length, 0);
-    assert.deepEqual(updateOrganizationMock.mock.calls, [
-      [{ where: { id: "org-2" }, data: { freeCreditsEligible: false } }],
-    ]);
   });
 });
 

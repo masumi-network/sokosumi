@@ -6,10 +6,7 @@
  * Run: RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core exec vitest run src/lib/credits/first-organization-credits.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
-import {
-  ensureInitialLocalFreeSubscriptionPeriod,
-  transitionToNextLocalFreeSubscriptionPeriod,
-} from "@sokosumi/database/helpers";
+import { transitionToNextLocalFreeSubscriptionPeriod } from "@sokosumi/database/helpers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { prepareOrganizationForDeletion } from "@/helpers/organization-deletion";
@@ -34,6 +31,7 @@ vi.mock("@/clients/stripe.client", async (importOriginal) => {
     },
   };
 });
+vi.mock("@/lib/credits/grant", { spy: true });
 vi.unmock("@/lib/db/prisma");
 
 const enabled =
@@ -69,7 +67,7 @@ async function createOrganization(userId: string) {
   return id;
 }
 
-/** An Organization as it was before the marker: no plan, no claim. */
+/** An Organization as it was before the rule: no plan, nothing recorded. */
 async function createUnseeded(userId: string) {
   const { id } = await prisma.organization.create({
     data: {
@@ -201,15 +199,31 @@ describe.runIf(enabled)("the free plan's credits (PostgreSQL)", () => {
     expect(plans.map(({ grants }) => grants).sort()).toEqual([0, 1]);
   });
 
-  it("are decided by the webhook when creation could not", async () => {
+  it("stay with the first Organization when only the webhook seeds it", async () => {
     const userId = await createUser();
-    const first = await createUnseeded(userId);
-    const second = await createUnseeded(userId);
+    vi.mocked(grantLocalFreePeriods).mockImplementationOnce(() => {
+      throw new Error("seed failed");
+    });
+    const first = await createOrganization(userId);
+    expect(await freePlan(first)).toEqual({ grants: 0, periods: 0 });
+
+    const second = await createOrganization(userId);
     await customerCreated(first);
     await customerCreated(second);
 
     expect(await freePlan(first)).toEqual({ grants: 1, periods: 1 });
     expect(await freePlan(second)).toEqual({ grants: 0, periods: 1 });
+  });
+
+  it("go to an Organization from before that has no plan yet", async () => {
+    const userId = await createUser();
+    const existing = await createUnseeded(userId);
+    // Nothing recorded its creation, so the next one counts as the first.
+    const next = await createOrganization(userId);
+    await customerCreated(existing);
+
+    expect(await freePlan(existing)).toEqual({ grants: 1, periods: 1 });
+    expect(await freePlan(next)).toEqual({ grants: 1, periods: 1 });
   });
 
   it("keep going to an Organization that had a plan before", async () => {
@@ -236,55 +250,6 @@ describe.runIf(enabled)("the free plan's credits (PostgreSQL)", () => {
     expect((await freePlan(existing)).grants).toBe(2);
     expect(
       await prisma.organization.findUniqueOrThrow({ where: { id: existing } }),
-    ).toMatchObject({ freeCreditsEligible: true });
-  });
-
-  it("are given once when creation and the webhook decide at once", async () => {
-    const userId = await createUser();
-    const id = await createUnseeded(userId);
-    const { createdAt } = await prisma.organization.findUniqueOrThrow({
-      where: { id },
-    });
-    let decided!: () => void;
-    let commit!: () => void;
-    const held = new Promise<void>((resolve) => {
-      decided = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      commit = resolve;
-    });
-    const creation = prisma.$transaction(async (tx) => {
-      await ensureInitialLocalFreeSubscriptionPeriod(
-        {
-          createdAt,
-          grantCredits: grantLocalFreePeriods(
-            createNetworkScope("mainnet"),
-            tx,
-          ),
-          kind: "organization",
-          organizationId: id,
-          stripeCustomerId: null,
-        },
-        tx,
-      );
-      decided();
-      await released;
-    });
-    await held;
-    const webhook = customerCreated(id);
-    // Commit only once the webhook waits for the creator's row.
-    await vi.waitFor(async () => {
-      const [{ waiting }] = await prisma.$queryRaw<[{ waiting: number }]>`
-        SELECT count(*)::int AS waiting FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-      expect(waiting).toBe(1);
-    }, 5000);
-    commit();
-    await Promise.all([creation, webhook]);
-
-    expect(await freePlan(id)).toEqual({ grants: 1, periods: 1 });
-    expect(
-      await prisma.organization.findUniqueOrThrow({ where: { id } }),
     ).toMatchObject({ freeCreditsEligible: true });
   });
 });

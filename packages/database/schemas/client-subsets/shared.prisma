@@ -2884,8 +2884,8 @@ model Organization {
   preprodEnabled Boolean @default(false)
 
   /// Whether the free plan's periods give this Organization credits: false
-  /// when its creator had created one before. Set once, when its first period
-  /// is made. Not a Better Auth field: never writable by a client.
+  /// when its creator had created one before. Set once, right after creation.
+  /// Not a Better Auth field: never writable by a client.
   freeCreditsEligible Boolean @default(true)
 
 // Credit Buckets
@@ -9893,10 +9893,11 @@ model User {
   /// by a client.
   preprodEnabled Boolean @default(false)
 
-  /// When this person created their first Organization, the only one that gets
-  /// the free plan's credits. Kept when that Organization is deleted or handed
-  /// over. Not a Better Auth field: never writable by a client.
-  firstOrganizationCreatedAt DateTime?
+  /// The first Organization this person created, the only one that gets the free
+  /// plan's credits. No relation: kept when that Organization is deleted or
+  /// handed over. Null for creations from before the rule. Not a Better Auth
+  /// field: never writable by a client.
+  firstOrganizationId String?
 
   // Notifications
   notificationsOptIn Boolean @default(true) // Whether the user wants to receive notifications

@@ -1079,11 +1079,15 @@ describe.skipIf(!enabled)(
         name: string;
         slug: string;
         createdAt: Date;
+        ownerId: string;
       }) => {
         const hook = core.afterCreateOrganization;
         if (!hook) throw new Error("No hook");
         // The hook reads the Organization Better Auth just created.
-        return hook({ organization } as Parameters<typeof hook>[0]);
+        const user = { id: organization.ownerId };
+        return hook({ organization, user } as unknown as Parameters<
+          typeof hook
+        >[0]);
       };
 
       // Better Auth types the id a string; a null reaches the hook only at run time.

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
     evaluateOrganizationDeletion: vi.fn(),
     revokeOrganizationCusoSubscriptions: vi.fn(),
     prisma: {
+      user: { updateMany: vi.fn() },
       $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
         callback({ tx: true }),
       ),
@@ -118,6 +119,7 @@ beforeEach(() => {
   mocks.waitUntilPromises.length = 0;
   mocks.createOrganizationCustomer.mockResolvedValue({ id: "cus_org_1" });
   mocks.evaluateOrganizationDeletion.mockResolvedValue({ blockers: [] });
+  mocks.prisma.user.updateMany.mockResolvedValue({ count: 1 });
 });
 
 afterEach(async () => {
@@ -166,6 +168,11 @@ describe("organization creation", () => {
   });
 
   it.each([
+    [
+      "free credits decision",
+      mocks.prisma.user.updateMany,
+      "organization_free_credits_eligibility",
+    ],
     [
       "workspace",
       mocks.upsertOrganizationWorkspace,

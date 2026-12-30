@@ -457,12 +457,7 @@ export async function renameJobReturningDetailsOnSplit(
         ? null
         : rowFromJson<User>(
             detail.owner,
-            {
-              banExpires: true,
-              createdAt: true,
-              updatedAt: true,
-              firstOrganizationCreatedAt: true,
-            },
+            { banExpires: true, createdAt: true, updatedAt: true },
             {},
           ),
     creatorUser: detail.creatorUser,
