@@ -664,7 +664,8 @@ describe.runIf(enabled)(
           sendStripe(raceBody),
           sendStripe(raceBody),
         ]);
-        expect([r1.status, r2.status]).toContain(200);
+        // The second waits for the first, then finds its grant.
+        expect([r1.status, r2.status]).toEqual([200, 200]);
         const raceRows = await countLedgerRows("mainnet", fRace.organizationId);
         expect(raceRows.buckets).toHaveLength(1);
         expect(raceRows.transactions).toHaveLength(1);
@@ -722,7 +723,7 @@ describe.runIf(enabled)(
           CreditBucketReferenceType.STRIPE_TOPUP,
         );
         expect(found?.id).toBe(dualRows.buckets[0]?.id);
-        expectCoreLog("error", "Stripe webhook failed.", 2);
+        expectCoreLog("error", "Stripe webhook failed.", 1);
       }, 60_000);
     });
 

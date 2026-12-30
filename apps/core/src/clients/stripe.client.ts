@@ -753,33 +753,38 @@ export const stripeClient = {
   },
 
   /** The invoices a payment intent paid: none for a payment without one. */
-  async getInvoicesOfPaymentIntent(
+  async getInvoiceIdsOfPaymentIntent(
     paymentIntentId: string,
-  ): Promise<Stripe.Invoice[]> {
-    const { data } = await stripe.invoicePayments.list({
+  ): Promise<string[]> {
+    const payments = stripe.invoicePayments.list({
       payment: { type: "payment_intent", payment_intent: paymentIntentId },
-      expand: ["data.invoice"],
+      status: "paid",
+      limit: 100,
     });
-    return data.flatMap(({ invoice }) =>
-      typeof invoice === "string" || invoice.deleted ? [] : [invoice],
-    );
+    const invoiceIds: string[] = [];
+    for await (const { amount_paid, invoice } of payments) {
+      if (!amount_paid) continue;
+      invoiceIds.push(typeof invoice === "string" ? invoice : invoice.id);
+    }
+    return invoiceIds;
   },
 
   /** Whether any of an invoice's payments was refunded, in part too, or disputed. */
   async isInvoicePaymentReturned(invoiceId: string): Promise<boolean> {
-    const { data } = await stripe.invoicePayments.list({
+    const payments = stripe.invoicePayments.list({
       invoice: invoiceId,
+      status: "paid",
+      limit: 100,
       expand: ["data.payment.payment_intent.latest_charge"],
     });
-    return data.some(({ payment }) => {
+    for await (const { amount_paid, payment } of payments) {
       const intent = payment.payment_intent;
-      const charge = typeof intent === "object" ? intent.latest_charge : null;
-      return (
-        charge !== null &&
-        typeof charge === "object" &&
-        (charge.amount_refunded > 0 || charge.disputed)
-      );
-    });
+      if (!amount_paid || !intent || typeof intent === "string") continue;
+      const charge = intent.latest_charge;
+      if (!charge || typeof charge === "string") continue;
+      if (charge.amount_refunded > 0 || charge.disputed) return true;
+    }
+    return false;
   },
 
   /**

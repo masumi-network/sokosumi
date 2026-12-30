@@ -107,45 +107,85 @@ describe("stripeClient", () => {
     });
   });
 
-  it("finds the invoices a payment intent paid", async () => {
-    stripeInvoicePaymentsListMock.mockResolvedValue({
-      data: [{ invoice: { id: "in_1", customer: "cus_1" } }],
-    });
+  /** The SDK's list answer: its iterator reads every page, `data` the first. */
+  function invoicePaymentPages(...pages: unknown[][]) {
+    return {
+      data: pages[0],
+      async *[Symbol.asyncIterator]() {
+        for (const page of pages) yield* page;
+      },
+    };
+  }
+
+  it("finds the invoices a payment intent paid, on every page", async () => {
+    stripeInvoicePaymentsListMock.mockReturnValue(
+      invoicePaymentPages(
+        [
+          { amount_paid: 500, invoice: "in_1" },
+          { amount_paid: 0, invoice: "in_nothing_paid" },
+          { amount_paid: null, invoice: "in_not_paid" },
+        ],
+        [{ amount_paid: 1, invoice: { id: "in_2" } }],
+      ),
+    );
     const { stripeClient } = await import("./stripe.client");
 
-    expect(await stripeClient.getInvoicesOfPaymentIntent("pi_1")).toEqual([
-      { id: "in_1", customer: "cus_1" },
+    expect(await stripeClient.getInvoiceIdsOfPaymentIntent("pi_1")).toEqual([
+      "in_1",
+      "in_2",
     ]);
     expect(stripeInvoicePaymentsListMock).toHaveBeenCalledWith({
       payment: { type: "payment_intent", payment_intent: "pi_1" },
-      expand: ["data.invoice"],
+      status: "paid",
+      limit: 100,
     });
   });
 
   it.each([
-    ["untouched", { amount_refunded: 0, disputed: false }, false],
-    ["partly refunded", { amount_refunded: 1, disputed: false }, true],
-    ["disputed", { amount_refunded: 0, disputed: true }, true],
-  ])("reads a payment that is %s", async (_name, charge, returned) => {
-    stripeInvoicePaymentsListMock.mockResolvedValue({
-      data: [
-        { payment: { type: "payment_record", payment_record: "pr_1" } },
-        {
-          payment: {
-            type: "payment_intent",
-            payment_intent: { latest_charge: charge },
-          },
-        },
-      ],
-    });
-    const { stripeClient } = await import("./stripe.client");
+    ["untouched", 1000, { amount_refunded: 0, disputed: false }, false],
+    ["partly refunded", 1000, { amount_refunded: 1, disputed: false }, true],
+    ["disputed", 1000, { amount_refunded: 0, disputed: true }, true],
+    ["for nothing", 0, { amount_refunded: 1, disputed: true }, false],
+    ["not paid", null, { amount_refunded: 1, disputed: true }, false],
+  ])(
+    "reads a payment on the second page that is %s",
+    async (_name, amount_paid, charge, returned) => {
+      stripeInvoicePaymentsListMock.mockReturnValue(
+        invoicePaymentPages(
+          [
+            {
+              amount_paid: 1000,
+              payment: { type: "payment_record", payment_record: "pr_1" },
+            },
+            {
+              amount_paid: 1000,
+              payment: { type: "payment_intent", payment_intent: null },
+            },
+          ],
+          [
+            {
+              amount_paid,
+              payment: {
+                type: "payment_intent",
+                payment_intent: { latest_charge: charge },
+              },
+            },
+          ],
+        ),
+      );
+      const { stripeClient } = await import("./stripe.client");
 
-    expect(await stripeClient.isInvoicePaymentReturned("in_1")).toBe(returned);
-    expect(stripeInvoicePaymentsListMock).toHaveBeenCalledWith({
-      invoice: "in_1",
-      expand: ["data.payment.payment_intent.latest_charge"],
-    });
-  });
+      expect(await stripeClient.isInvoicePaymentReturned("in_1")).toBe(
+        returned,
+      );
+      expect(stripeInvoicePaymentsListMock).toHaveBeenCalledWith({
+        invoice: "in_1",
+        status: "paid",
+        limit: 100,
+        expand: ["data.payment.payment_intent.latest_charge"],
+      });
+    },
+  );
 
   it("creates a user customer with user metadata and idempotency", async () => {
     const { stripeClient } = await import("./stripe.client");

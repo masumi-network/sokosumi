@@ -26,6 +26,7 @@ const userFindByEmailMock = vi.fn();
 
 const transactionMock = vi.fn(async (callback: (tx: unknown) => unknown) =>
   callback({
+    $executeRaw: async () => 1,
     creditBucket: {
       findUnique: (...args: unknown[]) => findExistingBucketMock(...args),
     },
@@ -1781,7 +1782,7 @@ describe("handleInvoicePaidEvent", () => {
    * with nothing to grant. The credits landed all the same, so the warnings
    * they answer are still settled.
    */
-  it("fails when it cannot read whether the payment was returned, so Stripe delivers again", async () => {
+  it("grants nothing when it cannot read whether the payment was returned, so Stripe delivers again", async () => {
     isInvoicePaymentReturnedMock.mockRejectedValue(new Error("Stripe is down"));
     const { handleInvoicePaidEvent } = await import(
       "./stripe-invoice-credit.service"
@@ -1797,7 +1798,8 @@ describe("handleInvoicePaidEvent", () => {
       ),
     ).rejects.toThrow("Stripe is down");
 
-    expect(createTransactionMock).toHaveBeenCalledOnce();
+    expect(createTransactionMock).not.toHaveBeenCalled();
+    expect(findOutOfCreditsTasksMock).not.toHaveBeenCalled();
     expect(notifyInvoicePaidMock).not.toHaveBeenCalled();
   });
 

@@ -3,7 +3,15 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Client, type Pool } from "pg";
 import type Stripe from "stripe";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { fixtureChargeIds } from "@/test/charge-link";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
@@ -30,7 +38,8 @@ const state = vi.hoisted(() => ({
   invoice: null as Stripe.Invoice | null,
   receipts: [] as unknown[],
   failAfterWake: false,
-  returned: false,
+  readReturned: async (): Promise<boolean> => false,
+  customerMetadata: undefined as Record<string, string> | undefined,
 }));
 vi.unmock("@/lib/db/prisma");
 vi.mock("@vercel/functions", async (original) => {
@@ -51,8 +60,12 @@ vi.mock("@/clients/stripe.client", () => ({
       address: { country: "DE" },
     }),
     getInvoice: async () => state.invoice,
-    getInvoicesOfPaymentIntent: async () => [state.invoice],
-    isInvoicePaymentReturned: async () => state.returned,
+    retrieveCustomer: async (id: string) => ({
+      id,
+      metadata: state.customerMetadata,
+    }),
+    getInvoiceIdsOfPaymentIntent: async () => [state.invoice?.id],
+    isInvoicePaymentReturned: () => state.readReturned(),
     getAccountId: async () => "acct_fixture",
     payInvoiceOutOfBand: async () => ({ ...state.invoice, status: "paid" }),
     getBaseCreditTopUpPrice: async () => ({
@@ -646,35 +659,155 @@ describe.runIf(enabled)(
         });
       }
 
-      it("leaves nothing to spend when the return arrives before the payment", async () => {
+      afterEach(() => {
+        state.readReturned = async () => false;
+        state.customerMetadata = undefined;
+      });
+
+      async function taskStatus(f: Fixture) {
+        const task = await core.db.task.findUniqueOrThrow({
+          where: { id: f.taskId },
+          select: { status: true },
+        });
+        return task.status;
+      }
+
+      it("grants nothing and wakes no Task when the return arrives before the payment", async () => {
         const f = await fixture("returned-first", true);
         const data = invoice(f, "recurring");
         state.invoice = data;
         state.receipts = [];
-        state.returned = true;
-        try {
-          await core.takeBack("pi_1");
-          expect(await taken(f)).toEqual([]);
+        state.readReturned = async () => true;
 
-          await core.deliver(data);
-          // Stripe delivers the payment again.
-          await core.deliver(data);
+        await core.takeBack("pi_1");
+        await core.deliver(data);
+        // Stripe delivers the payment again.
+        await core.deliver(data);
+
+        expect(await taken(f)).toEqual([]);
+        expect(await taskStatus(f)).toBe("OUT_OF_CREDITS");
+        const receipt = [
+          expect.anything(),
+          expect.objectContaining({ creditsGranted: false }),
+        ];
+        expect(state.receipts).toEqual([receipt, receipt]);
+      });
+
+      it("grants nothing and wakes no Task while the payment's state is unknown", async () => {
+        const f = await fixture("returned-unread", true);
+        const data = invoice(f, "recurring");
+        state.readReturned = async () => {
+          throw new Error("Stripe is down");
+        };
+
+        await expect(core.deliver(data)).rejects.toThrow("Stripe is down");
+        expect(await taken(f)).toEqual([]);
+        expect(await taskStatus(f)).toBe("OUT_OF_CREDITS");
+
+        state.readReturned = async () => false;
+        await core.deliver(data);
+        expect(await taken(f)).toEqual([
+          { left: expect.any(BigInt), taken: [] },
+        ]);
+      });
+
+      it("takes back what an earlier delivery granted", async () => {
+        const f = await fixture("returned-replay", false);
+        const data = invoice(f, "recurring");
+        await core.deliver(data);
+        const [granted] = await taken(f);
+
+        state.readReturned = async () => true;
+        await core.deliver(data);
+
+        expect(await taken(f)).toEqual([{ left: 0n, taken: [granted.left] }]);
+      });
+
+      it("waits for a grant that read the payment before it was returned", async () => {
+        const f = await fixture("returned-during", true);
+        const data = invoice(f, "recurring");
+        state.invoice = data;
+        const read = Promise.withResolvers<void>();
+        const answer = Promise.withResolvers<boolean>();
+        state.readReturned = () => {
+          read.resolve();
+          return answer.promise;
+        };
+
+        const delivery = core.deliver(data);
+        await read.promise;
+        let settled = false;
+        const takeBack = core.takeBack("pi_1").then(() => {
+          settled = true;
+        });
+        const client = new Client({ connectionString: copy.url });
+        await client.connect();
+        try {
+          await vi.waitFor(
+            async () => {
+              const { rowCount } = await client.query(
+                "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+              );
+              expect(rowCount).toBe(1);
+            },
+            { timeout: 3000 },
+          );
+          expect(settled).toBe(false);
         } finally {
-          state.returned = false;
+          await client.end();
+          answer.resolve(false);
+          await Promise.all([delivery, takeBack]);
         }
 
-        const buckets = await taken(f);
-        expect(buckets).toEqual([{ left: 0n, taken: [expect.any(BigInt)] }]);
-        expect(state.receipts).toEqual([
-          [
-            expect.anything(),
-            expect.objectContaining({ creditsGranted: false }),
-          ],
-          [
-            expect.anything(),
-            expect.objectContaining({ creditsGranted: false }),
-          ],
+        expect(await taken(f)).toEqual([
+          { left: 0n, taken: [expect.any(BigInt)] },
         ]);
+      });
+
+      it("takes from the owner that got the credits when the customer is another's now", async () => {
+        const f = await fixture("returned-moved", false);
+        const data = invoice(f, "recurring");
+        await core.deliver(data);
+        await core.db.user.update({
+          where: { id: f.userId },
+          data: { stripeCustomerId: null },
+        });
+        const next = await fixture("returned-next", true);
+        await core.db.organization.update({
+          where: { id: next.orgId },
+          data: { stripeCustomerId: f.customer },
+        });
+
+        state.invoice = data;
+        await core.takeBack("pi_1");
+
+        expect(await taken(f)).toEqual([
+          { left: 0n, taken: [expect.any(BigInt)] },
+        ]);
+      });
+
+      it("keeps the current billing link when an old customer's payment returns", async () => {
+        const f = await fixture("returned-old", false);
+        const data = invoice(f, "recurring");
+        await core.deliver(data);
+        await core.db.user.update({
+          where: { id: f.userId },
+          data: { stripeCustomerId: "cus_current" },
+        });
+        state.customerMetadata = { customerType: "user", userId: f.userId };
+
+        state.invoice = data;
+        await core.takeBack("pi_1");
+
+        expect(await taken(f)).toEqual([
+          { left: 0n, taken: [expect.any(BigInt)] },
+        ]);
+        expect(
+          await core.db.user.findUniqueOrThrow({
+            where: { id: f.userId },
+            select: { stripeCustomerId: true },
+          }),
+        ).toEqual({ stripeCustomerId: "cus_current" });
       });
     });
   },

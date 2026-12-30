@@ -58,7 +58,7 @@ The caller keeps when a refund is due, its guard against a second one, the link 
 
 A write-off calls `writeOff` from `@/lib/credits/write-off` with the Mainnet scope, the caller's open transaction and a Project's id or the bucket ids: it spends what is left of each live bucket, once. It is not a refund.
 
-A Cuso's end and a refund into a Project without a live Cuso reach it through `helpers/cuso-project-credits.ts`; a refunded or disputed payment reaches it with the buckets it granted: a Polar order's (`takeBackPolarOrderCredits`) or a Stripe invoice's (`handlePaymentReturned`). The caller keeps what serializes it with a grant: Polar's row per order, or for Stripe a read of the payment's state after the grant commits (`takeBackIfReturned`).
+A Cuso's end and a refund into a Project without a live Cuso reach it through `helpers/cuso-project-credits.ts`; a refunded or disputed payment reaches it with the buckets it granted: a Polar order's (`takeBackPolarOrderCredits`) or a Stripe invoice's (`handlePaymentReturned`). The caller keeps what serializes it with a grant: Polar's row per order, or for Stripe an advisory lock per invoice, under which the grant first reads the payment's state (`lockInvoiceCredits`).
 
 ## Grant
 
