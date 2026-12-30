@@ -384,7 +384,14 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
     }
 
     beforeEach(() => {
-      m.listPaidPolarSubscriptionOrders.mockResolvedValue([]);
+      m.listPaidPolarSubscriptionOrders.mockResolvedValue([
+        {
+          id: ORDER,
+          billing_reason: "subscription_create",
+          status: "paid",
+          product: PRODUCT,
+        },
+      ]);
       m.listPolarProducts.mockResolvedValue([PRODUCT]);
     });
 
@@ -571,11 +578,13 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
                 {
                   id: paidOrder,
                   billing_reason: "subscription_create",
+                  status: "paid",
                   product: STARTER,
                 },
                 {
                   id: upgradeOrder,
                   billing_reason: "subscription_update",
+                  status: "paid",
                   product: GROWTH,
                 },
               ]

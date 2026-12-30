@@ -12,6 +12,7 @@ import {
   createPolarCustomerPortalUrl,
   ensurePolarOrganizationCustomer,
   getPolarDispute,
+  listPaidPolarSubscriptionOrders,
   listPolarProducts,
   revokePolarSubscription,
   updatePolarCustomerBilling,
@@ -121,6 +122,64 @@ describe("listPolarProducts", () => {
     m.polar = { POLAR_ACCESS_TOKEN: undefined };
 
     await expect(listPolarProducts()).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+describe("listPaidPolarSubscriptionOrders", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads every page of the subscription's paid and returned orders, oldest first", async () => {
+    const pages = [["order_1", "order_2"], ["order_3"]];
+    const requests: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (...[input]: Parameters<typeof fetch>) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        requests.push(url);
+        const page = Number(url.searchParams.get("page") ?? 1);
+        return Response.json({
+          items: pages[page - 1]?.map((id) => ({ id })),
+          pagination: { total_count: 3, max_page: 2 },
+        });
+      }),
+    );
+
+    const orders = await listPaidPolarSubscriptionOrders("sub_1");
+
+    expect(orders.map((order) => order.id)).toEqual([
+      "order_1",
+      "order_2",
+      "order_3",
+    ]);
+    expect(requests).toHaveLength(2);
+    for (const { searchParams } of requests) {
+      expect(searchParams.getAll("subscription_id")).toEqual(["sub_1"]);
+      expect(searchParams.getAll("status")).toEqual([
+        "paid",
+        "refunded",
+        "partially_refunded",
+      ]);
+      expect(searchParams.getAll("sorting")).toEqual(["created_at"]);
+    }
+  });
+
+  it("fails as a whole when a later page fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            items: [{ id: "order_1" }],
+            pagination: { total_count: 2, max_page: 2 },
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({}, { status: 500 })),
+    );
+
+    await expect(listPaidPolarSubscriptionOrders("sub_1")).rejects.toThrow();
   });
 });
 

@@ -367,6 +367,85 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
       expect(await left(cuso.projectId)).toBe(0n);
     });
 
+    /** The month's grant, counting an upgrade's order as paid. */
+    function upgradedMonthGrant(
+      cuso: Awaited<ReturnType<typeof yearlyCuso>>,
+      upgradeOrderId: string,
+    ) {
+      const grant = monthGrant(cuso);
+      return {
+        ...grant,
+        subscription: {
+          ...grant.subscription,
+          upgradeOrderIds: [upgradeOrderId],
+        },
+      };
+    }
+
+    it("grants nothing when the return of an upgrade it counted commits first", async () => {
+      const cuso = await yearlyCuso();
+      const upgradeOrderId = `order-${randomUUID()}`;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked = () => {};
+      const holding = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      // The return's write of the upgrade's row, held while the month is due.
+      const returning = database().$transaction(async (tx) => {
+        await tx.polarOrder.create({
+          data: { polarOrderId: upgradeOrderId, refundedAt: new Date() },
+        });
+        locked();
+        await held;
+      });
+      await holding;
+      const granted = grantPolarCredits(
+        upgradedMonthGrant(cuso, upgradeOrderId),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      release();
+      await returning;
+
+      expect(await granted).toBe("refunded");
+      expect(await left(cuso.projectId)).toBe(0n);
+    });
+
+    it("makes the return of an upgrade wait for a month that counted it", async () => {
+      const cuso = await yearlyCuso();
+      const upgradeOrderId = `order-${randomUUID()}`;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked = () => {};
+      const holding = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const granted = grantPolarCredits(
+        upgradedMonthGrant(cuso, upgradeOrderId),
+        async () => {
+          locked();
+          await held;
+        },
+      );
+      await holding;
+      let returned = false;
+      const returning = refund(upgradeOrderId).then(() => {
+        returned = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(returned).toBe(false);
+      release();
+
+      expect(await granted).toBe("granted");
+      await returning;
+      // The month began while the upgrade was paid: it stays.
+      expect(await left(cuso.projectId)).toBe(grantFor(cuso).amount);
+    });
+
     it("grants nothing when the refund commits first", async () => {
       const cuso = await yearlyCuso();
       let release = () => {};

@@ -6,6 +6,7 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { listPaidPolarSubscriptionOrders } from "@/clients/polar.client";
 import {
   createNetworkScope,
+  type MainnetScope,
   sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -71,55 +72,92 @@ function startedMonths(
 }
 
 /**
- * The monthly credits the paid year still pays for: the plan's, unless an
- * upgrade's payment was refunded or disputed. Then the paid order's own
- * credits plus what each upgrade not returned added. Polar keeps the
- * subscription on the upgraded product, so only its orders tell them apart.
+ * The monthly credits the paid year still pays for, and the upgrade orders
+ * they count; null when the paid order itself was returned. Polar keeps a
+ * subscription on the upgraded product after it returned the upgrade's
+ * payment, so only the year's orders tell: the paid order's credits, plus what
+ * each upgrade not returned added, never more than the tier then in place.
+ * Throws when the orders do not reach the plan's tier: the next run retries.
  */
 async function paidMonthlyCredits(
   subscription: { polarSubscriptionId: string; paidOrderId: string },
   planCredits: number,
-): Promise<number> {
+): Promise<{ credits: number; upgradeOrderIds: string[] } | null> {
   const orders = await listPaidPolarSubscriptionOrders(
     subscription.polarSubscriptionId,
   );
   const paidIndex = orders.findIndex(
     (order) => order.id === subscription.paidOrderId,
   );
-  const upgrades = orders
-    .slice(paidIndex + 1)
-    .filter((order) => order.billing_reason === "subscription_update");
-  if (upgrades.length === 0) return planCredits;
-  // Core's record, not Polar's status: it holds disputes too.
-  const returned = new Set(
-    (
-      await prisma.polarOrder.findMany({
-        where: {
-          polarOrderId: { in: upgrades.map((order) => order.id) },
-          refundedAt: { not: null },
-        },
-        select: { polarOrderId: true },
-      })
-    ).map((order) => order.polarOrderId),
+  const [paidOrder, ...later] = paidIndex < 0 ? [] : orders.slice(paidIndex);
+  if (!paidOrder) {
+    throw new Error("Polar's orders for the paid year are incomplete");
+  }
+  const renewal = later.findIndex(
+    (order) => order.billing_reason === "subscription_cycle",
   );
-  if (returned.size === 0) return planCredits;
-  const paidOrder = orders[paidIndex];
-  if (!paidOrder) throw new Error("Polar does not list the paid order");
+  const upgrades = later
+    .slice(0, renewal < 0 ? undefined : renewal)
+    .filter((order) => order.billing_reason === "subscription_update");
+  // Core's record holds disputes, Polar's status a refund not delivered yet.
+  const recorded = await prisma.polarOrder.findMany({
+    where: {
+      polarOrderId: { in: [paidOrder, ...upgrades].map((order) => order.id) },
+      refundedAt: { not: null },
+    },
+    select: { polarOrderId: true },
+  });
+  const returned = new Set(recorded.map((order) => order.polarOrderId));
+  for (const order of [paidOrder, ...upgrades]) {
+    if (order.status !== "paid") returned.add(order.id);
+  }
+  if (returned.has(paidOrder.id)) return null;
 
   let tierCredits = creditsOfOrder(paidOrder);
   let paidCredits = tierCredits;
   for (const upgrade of upgrades) {
     const credits = creditsOfOrder(upgrade);
-    if (!returned.has(upgrade.id)) paidCredits += credits - tierCredits;
+    if (!returned.has(upgrade.id)) {
+      paidCredits += Math.max(0, credits - tierCredits);
+    }
+    // A downgrade at once ends what was paid above its tier.
+    paidCredits = Math.min(paidCredits, credits);
     tierCredits = credits;
   }
-  return Math.min(planCredits, paidCredits);
+  if (tierCredits < planCredits) {
+    throw new Error("Polar's orders for the paid year are incomplete");
+  }
+  return {
+    credits: Math.min(planCredits, paidCredits),
+    upgradeOrderIds: upgrades
+      .map((order) => order.id)
+      .filter((id) => !returned.has(id)),
+  };
 }
 
 function creditsOfOrder(order: {
   product: { metadata: Record<string, unknown> } | null;
 }): number {
   return cmoProductMetadataSchema.parse(order.product?.metadata).credits;
+}
+
+/** Those of the months that no bucket holds yet. */
+async function withoutBucket<Month extends { referenceId: string }>(
+  scope: MainnetScope,
+  months: Month[],
+): Promise<Month[]> {
+  if (months.length === 0) return [];
+  const creditBucketDb =
+    sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+  const buckets = await creditBucketDb.creditBucket.findMany({
+    where: {
+      referenceType: CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+      referenceId: { in: months.map((month) => month.referenceId) },
+    },
+    select: { referenceId: true },
+  });
+  const granted = new Set(buckets.map((bucket) => bucket.referenceId));
+  return months.filter((month) => !granted.has(month.referenceId));
 }
 
 /**
@@ -143,28 +181,37 @@ export async function grantStartedPolarYearlyMonths(
 ): Promise<void> {
   const paidOrderId = subscription.lastPaidOrderId;
   const scope = createNetworkScope("mainnet");
-  const months = startedMonths(
-    subscription.currentPeriodStart,
-    paidOrderId,
-    new Date(),
+  const months = await withoutBucket(
+    scope,
+    startedMonths(subscription.currentPeriodStart, paidOrderId, new Date()),
   );
   if (months.length === 0) return;
-  const credits = await paidMonthlyCredits(
+  const paid = await paidMonthlyCredits(
     { polarSubscriptionId: subscription.polarSubscriptionId, paidOrderId },
     plan.credits,
   );
+  if (!paid) return;
   for (const month of months) {
-    await grantPolarCredits({
+    const outcome = await grantPolarCredits({
       scope,
-      amount: convertCreditsToCents(credits),
+      amount: convertCreditsToCents(paid.credits),
       expiresAt: month.expiresAt,
       organizationId: subscription.organizationId,
       projectId: subscription.projectId,
       referenceId: month.referenceId,
       referenceNote: plan.name,
       referenceType: CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
-      subscription: { subscriptionRowId: subscription.id, paidOrderId },
+      subscription: {
+        subscriptionRowId: subscription.id,
+        paidOrderId,
+        upgradeOrderIds: paid.upgradeOrderIds,
+      },
     });
+    // Before the upgrade is charged: once the tier changed, the job would
+    // grant this month at the new one.
+    if (outcome === "refunded") {
+      throw new Error("A payment of the year was returned while it was read");
+    }
   }
 }
 
@@ -201,95 +248,106 @@ export async function syncPolarYearlyGrants(
       lastPaidOrderId: true,
     },
   });
-  const due = subscriptions.flatMap((subscription) => {
-    const { lastPaidOrderId: paidOrderId, projectId } = subscription;
-    if (!paidOrderId || !projectId) return [];
-    return startedMonths(subscription.currentPeriodStart, paidOrderId, now).map(
-      (month) => ({ ...subscription, ...month, paidOrderId, projectId }),
-    );
-  });
-  const result = { errors: 0, granted: 0, stoppedEarly: false };
-  if (due.length === 0) return result;
-
-  const referenceType = CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH;
   const scope = createNetworkScope("mainnet");
-  const creditBucketDb =
-    sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
-  const granted = new Set(
-    (
-      await creditBucketDb.creditBucket.findMany({
-        where: {
-          referenceType,
-          referenceId: { in: due.map((grant) => grant.referenceId) },
-        },
-        select: { referenceId: true },
-      })
-    ).map((bucket) => bucket.referenceId),
+  const missing = await withoutBucket(
+    scope,
+    subscriptions.flatMap((subscription) => {
+      const { lastPaidOrderId: paidOrderId, projectId } = subscription;
+      if (!paidOrderId || !projectId) return [];
+      return startedMonths(
+        subscription.currentPeriodStart,
+        paidOrderId,
+        now,
+      ).map((month) => ({ ...subscription, ...month, paidOrderId, projectId }));
+    }),
   );
-  const missing = due.filter((grant) => !granted.has(grant.referenceId));
+  const result = { errors: 0, granted: 0, stoppedEarly: false };
   if (missing.length === 0) return result;
 
   const { plans } = await getCmoCatalog();
-  for (const grant of missing) {
-    if (!shouldContinue()) {
-      result.stoppedEarly = true;
-      break;
-    }
-    // The tier the subscription is on now: an upgrade leaves the paid order.
-    const plan = plans.find((plan) => plan.productId === grant.polarProductId);
-    if (!plan) {
-      Sentry.captureMessage("CMO yearly grant skipped: unknown plan product", {
-        level: "error",
-        tags: { error_type: "polar_yearly_grant_skipped" },
-        extra: {
-          subscriptionRowId: grant.id,
-          polarProductId: grant.polarProductId,
-        },
-      });
-      result.errors += 1;
-      continue;
-    }
-    try {
-      const credits = await paidMonthlyCredits(grant, plan.credits);
-      const granted = await grantPolarCredits({
-        scope,
-        amount: convertCreditsToCents(credits),
-        expiresAt: grant.expiresAt,
-        organizationId: grant.organizationId,
-        projectId: grant.projectId,
-        referenceId: grant.referenceId,
-        referenceNote: plan.name,
-        referenceType,
-        subscription: {
-          subscriptionRowId: grant.id,
-          paidOrderId: grant.paidOrderId,
-        },
-      });
-      // Otherwise granted by a concurrent run, or the subscription ended
-      // or its order was refunded since it was read.
-      if (granted === "granted") result.granted += 1;
-    } catch (error) {
-      result.errors += 1;
-      // The polar-yearly-grants cron, after its response.
-      emitCoreError(
-        {
-          operation: "polar_yearly_grant_sync",
-          polarSubscription: { subscriptionRowId: grant.id },
-          creditGrant: {
-            referenceId: grant.referenceId,
-            paidOrderId: grant.paidOrderId,
-            projectId: grant.projectId,
-            credits: plan.credits,
-          },
-        },
-        {
-          message:
-            "Could not grant a CMO yearly subscription its month of credits",
-          why: "Reading the year's orders at Polar or writing the month's credit bucket failed",
-          fix: "The next polar-yearly-grants sync grants the month again; a subscriber loses no paid month.",
-          cause: error,
-        },
+  const bySubscription = [
+    ...Map.groupBy(missing, (grant) => grant.id).values(),
+  ];
+  // Each run starts at another subscription, so slow or failing ones do not
+  // use up every run before the rest get their months.
+  const start = Math.floor(Math.random() * bySubscription.length);
+  for (const grants of [
+    ...bySubscription.slice(start),
+    ...bySubscription.slice(0, start),
+  ]) {
+    // Polar is asked once per subscription, whatever the months it lacks.
+    let paid: Awaited<ReturnType<typeof paidMonthlyCredits>> | undefined;
+    for (const grant of grants) {
+      if (!shouldContinue()) {
+        result.stoppedEarly = true;
+        return result;
+      }
+      // The tier the subscription is on now: an upgrade leaves the paid order.
+      const plan = plans.find(
+        (plan) => plan.productId === grant.polarProductId,
       );
+      if (!plan) {
+        Sentry.captureMessage(
+          "CMO yearly grant skipped: unknown plan product",
+          {
+            level: "error",
+            tags: { error_type: "polar_yearly_grant_skipped" },
+            extra: {
+              subscriptionRowId: grant.id,
+              polarProductId: grant.polarProductId,
+            },
+          },
+        );
+        result.errors += 1;
+        break;
+      }
+      try {
+        paid ??= await paidMonthlyCredits(grant, plan.credits);
+        // The year's own payment was returned: its webhook ends the months.
+        if (!paid) break;
+        const granted = await grantPolarCredits({
+          scope,
+          amount: convertCreditsToCents(paid.credits),
+          expiresAt: grant.expiresAt,
+          organizationId: grant.organizationId,
+          projectId: grant.projectId,
+          referenceId: grant.referenceId,
+          referenceNote: plan.name,
+          referenceType: CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+          subscription: {
+            subscriptionRowId: grant.id,
+            paidOrderId: grant.paidOrderId,
+            upgradeOrderIds: paid.upgradeOrderIds,
+          },
+        });
+        // Otherwise granted by a concurrent run, or the subscription ended
+        // or a payment it counts was returned since it was read.
+        if (granted === "granted") result.granted += 1;
+      } catch (error) {
+        result.errors += 1;
+        // The polar-yearly-grants cron, after its response.
+        emitCoreError(
+          {
+            operation: "polar_yearly_grant_sync",
+            polarSubscription: { subscriptionRowId: grant.id },
+            creditGrant: {
+              referenceId: grant.referenceId,
+              paidOrderId: grant.paidOrderId,
+              projectId: grant.projectId,
+              credits: plan.credits,
+            },
+          },
+          {
+            message:
+              "Could not grant a CMO yearly subscription its month of credits",
+            why: "Reading the year's orders at Polar failed, they do not add up to the plan, or writing the month's credit bucket failed",
+            fix: "The next polar-yearly-grants sync grants the month again; a subscriber loses no paid month.",
+            cause: error,
+          },
+        );
+        // Without the orders no month of this subscription can be granted.
+        if (!paid) break;
+      }
     }
   }
   return result;

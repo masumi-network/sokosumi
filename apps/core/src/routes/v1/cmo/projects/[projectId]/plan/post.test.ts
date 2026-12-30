@@ -34,6 +34,7 @@ const m = vi.hoisted(() => ({
       updateMany: vi.fn(),
     },
     polarOrder: { findMany: vi.fn() },
+    creditBucket: { findMany: vi.fn() },
     member: { findFirst: vi.fn() },
     project: { findUnique: vi.fn() },
     sokoBot: { findFirst: vi.fn(), updateMany: vi.fn() },
@@ -485,14 +486,21 @@ describe("POST /v1/cmo/projects/{projectId}/plan", () => {
     "grants a yearly plan's started month at the $credits credits paid for before it upgrades",
     async ({ returned, credits }) => {
       m.listPaidPolarSubscriptionOrders.mockResolvedValue([
-        { id: "order_y1", product: plan("starter", "year", 10_000) },
+        {
+          id: "order_y1",
+          billing_reason: "subscription_create",
+          status: "paid",
+          product: plan("starter", "year", 10_000),
+        },
         {
           id: "order_up1",
           billing_reason: "subscription_update",
+          status: "paid",
           product: plan("growth", "year", 25_000),
         },
       ]);
       m.prisma.polarOrder.findMany.mockResolvedValue(returned);
+      m.prisma.creditBucket.findMany.mockResolvedValue([]);
       const DAY = 86_400_000;
       // Month 1 of the paid year began ten days ago; the grant job has not run.
       const periodStart = new Date(Date.now() - 40 * DAY);

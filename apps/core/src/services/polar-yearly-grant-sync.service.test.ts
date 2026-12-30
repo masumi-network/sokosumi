@@ -94,15 +94,21 @@ const MONTH_STARTS = [
 ];
 
 /** A paid order as Polar lists it, for the product's monthly credits. */
-function order(id: string, credits: string, billing_reason: string) {
+function order(
+  id: string,
+  credits: string,
+  billing_reason: string,
+  status = "paid",
+) {
   return {
     id,
     billing_reason,
+    status,
     product: { metadata: { kind: "plan", tier: "any", credits } },
   };
 }
 const BASE_ORDERS = ["order_y1", "order_y2", "order_other"].map((id) =>
-  order(id, "10000", "subscription_cycle"),
+  order(id, "25000", "subscription_cycle"),
 );
 
 /** Orders Core recorded as refunded or disputed. */
@@ -362,7 +368,7 @@ describe("syncPolarYearlyGrants", () => {
       "error",
       "Could not grant a CMO yearly subscription its month of credits",
       [
-        "Reading the year's orders at Polar or writing the month's credit bucket failed",
+        "Reading the year's orders at Polar failed, they do not add up to the plan, or writing the month's credit bucket failed",
       ],
       ["db down"],
     );
@@ -493,6 +499,117 @@ describe("syncPolarYearlyGrants", () => {
       },
     );
 
+    it.each(["refunded", "partially_refunded"])(
+      "does not count an upgrade Polar shows as %s before its webhook arrives",
+      async (status) => {
+        expect(
+          await monthOne(
+            "prod_growth_year",
+            [STARTER, { ...GROWTH, status }],
+            [],
+          ),
+        ).toBe(10_000);
+      },
+    );
+
+    it.each([
+      ["a returned upgrade", ["order_up1"], "prod_starter_year", [], 10_000],
+      ["a paid upgrade", [], "prod_starter_year", [], 10_000],
+      [
+        "a returned upgrade, then a paid one",
+        ["order_up1"],
+        "prod_growth_year",
+        [order("order_up3", "25000", "subscription_update")],
+        25_000,
+      ],
+      [
+        "a paid upgrade, then a returned one",
+        ["order_up3"],
+        "prod_growth_year",
+        [order("order_up3", "25000", "subscription_update")],
+        10_000,
+      ],
+    ])(
+      "grants what is paid for when a downgrade at once followed %s",
+      async (_name, returned, product, later, credits) => {
+        const DOWNGRADE = order("order_down", "10000", "subscription_update");
+        expect(
+          await monthOne(
+            product,
+            [STARTER, GROWTH, DOWNGRADE, ...later],
+            returned,
+          ),
+        ).toBe(credits);
+      },
+    );
+
+    it("does not count orders from the next renewal on", async () => {
+      expect(
+        await monthOne(
+          "prod_scale_year",
+          [
+            STARTER,
+            SCALE,
+            order("order_y2", "10000", "subscription_cycle"),
+            order("order_up3", "60000", "subscription_update"),
+          ],
+          ["order_up2"],
+        ),
+      ).toBe(10_000);
+    });
+
+    it("grants nothing, without an error, when Polar shows the paid order itself as refunded", async () => {
+      expect(
+        await monthOne(
+          "prod_growth_year",
+          [{ ...STARTER, status: "refunded" }, GROWTH],
+          [],
+        ),
+      ).toBe(0);
+    });
+
+    it.each([
+      ["no orders", []],
+      ["not the paid order", [GROWTH]],
+      ["not the upgrade the plan is on", [STARTER]],
+      [
+        "the plan's tier only after the next renewal",
+        [STARTER, order("order_y2", "25000", "subscription_cycle")],
+      ],
+    ])(
+      "grants nothing yet when Polar lists %s, and the month once it is complete",
+      async (_name, orders) => {
+        expectCoreLogWhys(
+          "error",
+          "Could not grant a CMO yearly subscription its month of credits",
+          [
+            "Reading the year's orders at Polar failed, they do not add up to the plan, or writing the month's credit bucket failed",
+          ],
+          ["Polar's orders for the paid year are incomplete"],
+        );
+        expect(await monthOne("prod_growth_year", orders, [])).toBe(0);
+        expect(await monthOne("prod_growth_year", [STARTER, GROWTH], [])).toBe(
+          25_000,
+        );
+      },
+    );
+
+    it("grants nothing when an upgrade's return commits after the orders were read, and the paid part at the next run", async () => {
+      // The grant writes and reads the row of every order it counted.
+      const lock = m.prisma.$queryRaw.getMockImplementation()!;
+      m.prisma.$queryRaw.mockImplementation(
+        async (strings: TemplateStringsArray, ...values: unknown[]) => {
+          const { sql, values: bound } = PrismaRaw.sql(strings, ...values);
+          if (!sql.includes("polar_order")) return lock(strings, ...values);
+          return [{ refundedAt: bound[0] === "order_up1" ? new Date() : null }];
+        },
+      );
+      expect(await monthOne("prod_growth_year", [STARTER, GROWTH], [])).toBe(0);
+      expect(
+        await monthOne("prod_growth_year", [STARTER, GROWTH], ["order_up1"]),
+      ).toBe(10_000);
+    });
+
     it("grants the renewed year in full: it was billed at the upgraded tier", async () => {
       expect(
         await monthOne(
@@ -512,7 +629,7 @@ describe("syncPolarYearlyGrants", () => {
         "error",
         "Could not grant a CMO yearly subscription its month of credits",
         [
-          "Reading the year's orders at Polar or writing the month's credit bucket failed",
+          "Reading the year's orders at Polar failed, they do not add up to the plan, or writing the month's credit bucket failed",
         ],
         ["polar down"],
       );
@@ -577,6 +694,42 @@ describe("syncPolarYearlyGrants", () => {
     });
     expect(m.captureMessage).toHaveBeenCalledTimes(1);
     expect([...buckets.keys()]).toEqual(["order_other:1"]);
+  });
+
+  it("reads a subscription's orders once for all its missing months", async () => {
+    vi.setSystemTime(new Date("2026-06-30T10:00:00.000Z"));
+
+    expect(await sync()).toMatchObject({ errors: 0, granted: 5 });
+    expect(m.listPaidPolarSubscriptionOrders).toHaveBeenCalledTimes(1);
+
+    expect(await sync()).toMatchObject({ errors: 0, granted: 0 });
+    expect(m.listPaidPolarSubscriptionOrders).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts at another subscription each run, so slow ones do not keep the rest from their months", async () => {
+    vi.setSystemTime(new Date("2026-02-28T10:00:00.000Z"));
+    subscriptions = ["order_y1", "order_y2", "order_other"].map(
+      (lastPaidOrderId, index) => ({
+        ...SUBSCRIPTION,
+        id: `0190a000-0000-7000-8000-0000000000a${index}`,
+        polarSubscriptionId: `sub_${index}`,
+        lastPaidOrderId,
+      }),
+    );
+    const read = [];
+    for (const start of [0, 0.34, 0.99]) {
+      vi.spyOn(Math, "random").mockReturnValueOnce(start);
+      m.listPaidPolarSubscriptionOrders.mockClear();
+      buckets.clear();
+      await sync();
+      read.push(m.listPaidPolarSubscriptionOrders.mock.calls.map(([id]) => id));
+    }
+
+    expect(read).toEqual([
+      ["sub_0", "sub_1", "sub_2"],
+      ["sub_1", "sub_2", "sub_0"],
+      ["sub_2", "sub_0", "sub_1"],
+    ]);
   });
 
   it("stops between grants when the run is told to", async () => {

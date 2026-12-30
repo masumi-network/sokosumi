@@ -57,6 +57,8 @@ const state = vi.hoisted(() => ({
   /** Polar: the event the next delivery verifies, and the revokes asked. */
   event: null as unknown,
   revoked: [] as string[],
+  /** Each subscription's paid orders, as Polar lists them. */
+  orders: new Map<string, unknown[]>(),
   /** The next Task wake throws after it ran, inside the grant's transaction. */
   wakeFailsAfter: false,
   /** Polar's answer to a plan change: the subscription as it is after it. */
@@ -165,7 +167,8 @@ const PRODUCTS = [
 ];
 vi.mock("@/clients/polar.client", () => ({
   verifyPolarWebhook: async () => ok(state.event),
-  listPaidPolarSubscriptionOrders: async () => [],
+  listPaidPolarSubscriptionOrders: async (id: string) =>
+    state.orders.get(id) ?? [],
   listPolarProducts: async () => PRODUCTS,
   revokePolarSubscription: async (id: string) => {
     state.revoked.push(id);
@@ -455,6 +458,16 @@ async function subscriptionRow(
   },
 ) {
   const polarSubscriptionId = label(`sub-${randomUUID()}`, "the subscription");
+  const polarProductId =
+    row.interval === "month" ? "prod_growth_month" : "prod_growth_year";
+  state.orders.set(polarSubscriptionId, [
+    {
+      id: row.lastPaidOrderId,
+      billing_reason: "subscription_create",
+      status: "paid",
+      product: PRODUCTS.find((product) => product.id === polarProductId),
+    },
+  ]);
   const created = await core.prisma.polarSubscription.create({
     data: {
       kind: "CMO",
@@ -462,8 +475,7 @@ async function subscriptionRow(
         row.projectId === undefined ? fixture.projectId : row.projectId,
       organizationId: fixture.organizationId,
       polarSubscriptionId,
-      polarProductId:
-        row.interval === "month" ? "prod_growth_month" : "prod_growth_year",
+      polarProductId,
       tier: "growth",
       interval: row.interval,
       status: "active",
