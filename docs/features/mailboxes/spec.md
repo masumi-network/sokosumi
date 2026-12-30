@@ -1,6 +1,6 @@
 # Mailboxes: spec
 
-Status: live. A **Mailbox** is a shared team email address on `cmo.xyz` that belongs to an Organization workspace. Its people read it, and some reply from it or write new emails. Resend keeps the mail, as for Cuso ([ADR 0094](../../adr/0094-cuso-email-threads-live-in-resend-inboxes.md)); Core keeps the address-to-inbox mapping, the roster, slim per-email rows, read state, who each thread is assigned to and whether it is done, the team's internal notes, and who writes which saved draft. Cuso's inbox and his **Email threads** are separate. Decisions: [ADR 0098](../../adr/0098-mailboxes-are-resend-inboxes-with-a-core-roster.md). Built in [tickets/](./tickets/). New emails: [compose plan](./compose-plan.md). Migration recovery: [migration.md](./migration.md).
+Status: live. A **Mailbox** is a shared team email address on `cmo.xyz` that belongs to an Organization workspace. Its people read it, and some reply from it or write new emails. Resend keeps the mail, as for Cuso ([ADR 0094](../../adr/0094-cuso-email-threads-live-in-resend-inboxes.md)); Core keeps the address-to-inbox mapping, the roster, slim per-email rows, read state, who each thread is assigned to and whether it is done, the team's internal notes, and who writes which saved draft. Cuso's inbox and his **Email threads** are separate. Decisions: [ADR 0098](../../adr/0098-mailboxes-are-resend-inboxes-with-a-core-roster.md). Migration recovery: [migration.md](./migration.md).
 
 ## Owner decisions
 
@@ -24,7 +24,7 @@ Status: live. A **Mailbox** is a shared team email address on `cmo.xyz` that bel
 17. People who may reply can move a thread to the archive, spam or trash, and back. Outside the inbox a thread leaves Open and stops counting as unread. Received mail brings it back from archive and trash, not from spam. Resend deletes a trashed thread for good after 30 days; there is no "delete forever". Readers never see a thread that holds only sent mail (2026-12-25).
 18. Replies and new emails are saved as drafts in Resend while someone writes them. An email has one reply draft and a draft has one writer; anyone who may reply can take it over or discard it, and readers see reply drafts. A draft stays until it is sent or discarded. Forwards are not saved (2026-12-25).
 
-Unread state has its own decisions in [ticket 08](./tickets/08-unread-state-and-badges.md).
+Unread state has its own decisions under [Unread](#unread).
 
 ## Who can do what
 
@@ -36,6 +36,8 @@ Unread state has its own decisions in [ticket 08](./tickets/08-unread-state-and-
 | Roster member, or any verified member of a shared Mailbox                           | Read; with **read and reply** (sharing gives it) reply, save drafts, assign, mark done, reopen and write internal notes |
 
 A person **reads** only when all hold: their own browser session (no impersonation), `MAILBOX_DOMAIN`, a verified email, the Mailbox is live (`ACTIVE`, Workspace not deleted) and in their active Workspace, a `Member` row in its Organization, and a roster row or `sharedWithEveryone`. Nothing is cached. Personal workspaces have no Mailboxes.
+
+Only verified members go on a roster. Managing never grants reading, but a manager may add themselves. The roster is kept while sharing is on and applies again when it is off.
 
 ## 1. Threats and the access design
 
@@ -124,6 +126,10 @@ A forward needs `MAILBOX_COMPOSE_ENABLED`, counts toward the limits of new email
 
 Off until `MAILBOX_COMPOSE_ENABLED=true`; the list's `canCompose` then says who may write, the same people who may reply. One or more plain `To` addresses, optional `Cc` and `Bcc`, 10 in all, a subject and plain text, from the Mailbox's address. Core commits a pending row, creates a Resend draft, saves its id in the row and sends that draft; every retry sends the same draft, and Resend refuses to send one twice. The row's thread is `draft:new`, since Resend returns no thread id; the sent event adds it to the email's own row. An unconfirmed new email needs "Send anyway" before the person's next one; it never blocks replies. A domain that takes no mail is refused, for people added to a reply too.
 
+The caps (T14) count in fixed clock hours and UTC days, so up to twice an hourly cap can go out around a full hour. A retry counts once per window. Reply caps are separate, so a full new-email cap never blocks a plain reply.
+
+**Accepted risk (owner).** Resend's [Acceptable Use Policy](https://resend.com/legal/acceptable-use) does not allow cold email. The account must stay under a 4% bounce rate and a 0.08% complaint rate or Resend may shut it down, and Cuso, notifications, billing mail and newsletters use it too.
+
 New emails from a Mailbox pause for 7 days after a spam report, or while its emails to 3 different addresses bounced for good in the last 7 days. An address counts once, by its latest bounce, and only a bounce Resend calls `Permanent` counts. Core counts this on every list and again right before a send, so nothing stores or lifts a pause. The send and the webhook lock the same Mailbox row, so a failure recorded first stops the send; the list's `composePause` names the reason and the end. Replies count. A reply to people already on the email is never paused; one with an added person is refused, naming them, until they are removed.
 
 `GET …/threads?folder=sent` lists the threads nobody has answered, only to those who may write; an answer moves a thread to the inbox.
@@ -170,6 +176,19 @@ Done is a time, not a flag. The client sends `doneThrough`, the id of the newest
 Unread counts only mail newer than `doneThrough`, for everyone. Reopening by hand brings back the unread mark for those who had not read it.
 
 `GET …/threads?view=` takes `open`, `mine` (assigned to the caller, done or not) and `done`; without it the list holds all threads. Resend cannot filter by Core's state, so Core reads pages of 100 and stops at 20 matches or after 3 pages. An answer can therefore be short or empty and still have a next cursor. Mine and Done share one cached first page, Open shares the inbox's; state is added after the cache, so a change shows on the next load.
+
+### Unread
+
+Owner decisions:
+
+- Counts are unread threads, not emails.
+- Only new mail is unread: nothing from before the person got access or before unread state shipped.
+- Only incoming mail makes a thread unread, not a teammate's reply. Auto-replies and bounces do not.
+- No mark-all-as-read.
+- The section's dot covers the active Workspace only, with no number.
+- No tab title changes.
+
+A thread is unread when a recorded inbound email that no loop guard caught is newer than the person's read mark, the start of their access and what the thread is done through; a thread outside the inbox never is. Opening the thread marks it read, never on prefetch. Counts stop at 100 per Mailbox and refresh every 60 seconds, on tab return and after reading, from Core's database alone.
 
 ### Mark unread
 
@@ -252,7 +271,7 @@ Every received email that no loop guard caught has a reply icon in its header, o
 
 ## Out of scope
 
-Personal Mailboxes; changing `To` on a reply, address suggestions, choosing the files of a forward, forwarding a whole thread or our own emails, rich text, adding files to a forward, attaching from Drive, downloading files we sent, saved drafts and their list in Web, saving a forward, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; search in notes or across Mailboxes, search filters, labels, editing an internal note, mentions or files in one, deleting someone else's; remote or `cid:` images; malware scanning; the Apple app.
+Personal Mailboxes; changing `To` on a reply, address suggestions, choosing the files of a forward, forwarding a whole thread or our own emails, rich text, adding files to a forward, attaching from Drive, downloading files we sent, saved drafts and their list in Web, saving a forward, following up an unanswered email, signatures; bulk send, templates; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; search in notes or across Mailboxes, search filters, labels, editing an internal note, mentions or files in one, deleting someone else's; remote or `cid:` images; malware scanning; the Apple app.
 
 ## Unverified against real Resend
 

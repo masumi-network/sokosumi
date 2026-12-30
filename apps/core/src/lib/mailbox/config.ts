@@ -48,7 +48,7 @@ export const MAILBOX_COMPOSE_PAUSE_REASONS = ["complained", "bounced"] as const;
 export type MailboxComposePauseReason =
   (typeof MAILBOX_COMPOSE_PAUSE_REASONS)[number];
 
-/** So many of one problem within the window stop a Mailbox's new emails (compose plan). */
+/** So many of one problem within the window stop a Mailbox's new emails (spec, New emails). */
 export const MAILBOX_COMPOSE_PAUSE: {
   windowMs: number;
   limits: Record<MailboxComposePauseReason, number>;
