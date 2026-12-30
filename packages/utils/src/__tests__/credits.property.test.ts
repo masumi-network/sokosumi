@@ -5,7 +5,6 @@ import {
   convertCentsToCredits,
   convertCreditsToCents,
   floorCentsToCreditHundredths,
-  floorToDecimals,
 } from "../credit";
 import {
   getCreditTopUpLookupKeyByCredits,
@@ -80,18 +79,6 @@ describe("credit conversion", () => {
           expect(held - shown < CENTS_PER_HUNDREDTH).toBe(true);
         },
       ),
-    );
-  });
-});
-
-describe("an amount cut to cents", () => {
-  it("keeps whole cents and never goes up", async () => {
-    await fc.assert(
-      fc.property(fc.integer({ min: 0, max: 10_000_000 }), (tenths) => {
-        expect(floorToDecimals(tenths / 1000, 2)).toBe(
-          Math.floor(tenths / 10) / 100,
-        );
-      }),
     );
   });
 });

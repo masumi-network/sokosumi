@@ -40,16 +40,6 @@ export function usdToCreditsRoundedUp(
   return new ExactDecimal(usd).mul(creditsPerUsd).ceil().toNumber();
 }
 
-/**
- * An amount cut to this many decimals, never up. `Math.floor(2.01 * 100) / 100`
- * is 2, because the float product lands just below 201.
- */
-export function floorToDecimals(amount: number, decimals: number): number {
-  return new ExactDecimal(amount)
-    .toDecimalPlaces(decimals, Decimal.ROUND_DOWN)
-    .toNumber();
-}
-
 const HUNDREDTH = BigInt(CREDITS_BASE / 100);
 
 /**

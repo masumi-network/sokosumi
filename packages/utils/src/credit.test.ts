@@ -4,7 +4,6 @@ import {
   convertCentsToCredits,
   convertCreditsToCents,
   floorCentsToCreditHundredths,
-  floorToDecimals,
   usdToCreditsRoundedUp,
 } from "./credit";
 
@@ -25,13 +24,6 @@ describe("usdToCreditsRoundedUp", () => {
     expect(usdToCreditsRoundedUp(0.07)).toBe(7);
     expect(usdToCreditsRoundedUp(0.0701)).toBe(8);
     expect(usdToCreditsRoundedUp(1.1, 50)).toBe(55);
-  });
-});
-
-describe("floorToDecimals", () => {
-  it("keeps a whole number of cents a float floor drops", () => {
-    expect(floorToDecimals(2.01, 2)).toBe(2.01);
-    expect(floorToDecimals(2.019, 2)).toBe(2.01);
   });
 });
 

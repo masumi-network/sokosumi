@@ -271,7 +271,6 @@ export {
   convertCentsToCredits,
   convertCreditsToCents,
   floorCentsToCreditHundredths,
-  floorToDecimals,
   usdToCreditsRoundedUp,
 } from "./credit.js";
 export {
