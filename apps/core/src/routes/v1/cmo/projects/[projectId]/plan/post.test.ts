@@ -330,7 +330,7 @@ describe("POST /v1/cmo/projects/{projectId}/plan", () => {
     expect(m.changePolarSubscriptionPlan).toHaveBeenCalledExactlyOnceWith({
       polarSubscriptionId: "sub_1",
       productId: "prod_scale_month",
-      upgradeFromCredits: 25_000,
+      upgradeFrom: { productId: "prod_growth_month", credits: 25_000 },
     });
   });
 
@@ -368,7 +368,7 @@ describe("POST /v1/cmo/projects/{projectId}/plan", () => {
     expect(m.changePolarSubscriptionPlan).toHaveBeenLastCalledWith({
       polarSubscriptionId: "sub_1",
       productId: "prod_scale_month",
-      upgradeFromCredits: 25_000,
+      upgradeFrom: { productId: "prod_growth_month", credits: 25_000 },
     });
   });
 
@@ -466,7 +466,7 @@ describe("POST /v1/cmo/projects/{projectId}/plan", () => {
     expect(m.changePolarSubscriptionPlan).toHaveBeenCalledExactlyOnceWith({
       polarSubscriptionId: "sub_1",
       productId: "prod_scale_year",
-      upgradeFromCredits: 25_000,
+      upgradeFrom: { productId: "prod_growth_year", credits: 25_000 },
     });
   });
 

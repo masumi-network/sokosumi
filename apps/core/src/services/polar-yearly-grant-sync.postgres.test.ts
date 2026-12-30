@@ -262,6 +262,8 @@ function plan(
             : [
                 {
                   proration: true,
+                  amount: -(TIERS[upgradeFrom]?.credits ?? 0),
+                  product_price_id: `price_${upgradeFrom}`,
                   start_timestamp: paidAt.toISOString(),
                   end_timestamp: null,
                 },
@@ -282,6 +284,7 @@ function plan(
               ? {}
               : {
                   upgradeFromCredits: TIERS[upgradeFrom]?.credits,
+                  upgradeFromPriceIds: `price_${upgradeFrom}`,
                   upgradeToProductId: plan.id,
                 },
         },
@@ -365,15 +368,29 @@ async function bucketsOf(orderId: string) {
   });
 }
 
-/** The months the job owes an order: started, and begun after it was paid. */
-function owedMonths(order: PaidOrder): number[] {
-  const months = [];
-  let startsAt = order.yearStartsAt;
-  for (let month = 1; month <= 11; month += 1) {
-    startsAt = getNextMonthlyPeriodEnd(startsAt, order.yearStartsAt);
-    if (startsAt > order.paidFrom && startsAt <= NOW) months.push(month);
+/**
+ * What a kept order owes by now, as month and credits: the rest of the month
+ * it was paid in (month 0, from its payment), then its full amount in each
+ * later month that has started.
+ */
+function owed(order: PaidOrder): [month: number, credits: number][] {
+  const { monthlyCredits, paidFrom, yearStartsAt } = order;
+  const grants: [number, number][] = [];
+  let startsAt = yearStartsAt;
+  for (let month = 0; month <= 11 && startsAt <= NOW; month += 1) {
+    const endsAt = getNextMonthlyPeriodEnd(startsAt, yearStartsAt);
+    if (startsAt > paidFrom) {
+      grants.push([month, monthlyCredits]);
+    } else if (paidFrom < endsAt) {
+      const left =
+        (endsAt.getTime() - paidFrom.getTime()) /
+        (endsAt.getTime() - startsAt.getTime());
+      const credits = Math.round(monthlyCredits * left);
+      if (credits > 0) grants.push([0, credits]);
+    }
+    startsAt = endsAt;
   }
-  return months;
+  return grants;
 }
 
 describe.skipIf(!db)("the yearly grant job against PostgreSQL", () => {
@@ -501,14 +518,14 @@ describe.skipIf(!db)("the yearly grant job against PostgreSQL", () => {
               );
               continue;
             }
+            const grants = buckets.toSorted((a, b) => a.month - b.month);
             expect(
-              buckets
-                .filter((bucket) => bucket.month > 0)
-                .toSorted((a, b) => a.month - b.month)
-                .map(({ month, spendable }) => [month, spendable]),
-            ).toEqual(
-              owedMonths(order).map((month) => [month, order.monthlyCredits]),
-            );
+              grants.map(({ granted, month }) => [month, granted]),
+            ).toEqual(owed(order));
+            // The job grants late months with a month to spend them.
+            for (const { granted, month, spendable } of grants) {
+              if (month > 0) expect(spendable).toBe(granted);
+            }
           }
           // The running year was returned and an upgrade of it kept: whichever
           // came last, an admin was told.

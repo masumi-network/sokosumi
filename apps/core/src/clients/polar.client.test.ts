@@ -659,14 +659,22 @@ describe("plan changes and the customer portal", () => {
 
   it("invoices an upgrade at once and keeps the checkout's metadata beside the old credits", async () => {
     const fetchMock = polarAnswers(
-      [200, { id: "sub_1", metadata: { projectId: "p1", kind: "plan" } }],
+      [
+        200,
+        {
+          id: "sub_1",
+          product_id: "prod_growth",
+          prices: [{ id: "price_growth" }],
+          metadata: { projectId: "p1", kind: "plan" },
+        },
+      ],
       [200, {}],
     );
 
     await changePolarSubscriptionPlan({
       polarSubscriptionId: "sub_1",
       productId: "prod_scale",
-      upgradeFromCredits: 25_000,
+      upgradeFrom: { productId: "prod_growth", credits: 25_000 },
     }).catch(() => undefined);
 
     expect((await requests(fetchMock))[1]).toEqual({
@@ -679,6 +687,7 @@ describe("plan changes and the customer portal", () => {
           projectId: "p1",
           kind: "plan",
           upgradeFromCredits: 25_000,
+          upgradeFromPriceIds: "price_growth",
           upgradeToProductId: "prod_scale",
         },
       },
@@ -687,17 +696,36 @@ describe("plan changes and the customer portal", () => {
 
   it("says so when the upgrade's payment fails", async () => {
     polarAnswers(
-      [200, { id: "sub_1", metadata: {} }],
+      [
+        200,
+        { id: "sub_1", product_id: "prod_growth", prices: [], metadata: {} },
+      ],
       [402, { error: "PaymentFailed", detail: "card declined" }],
     );
 
     const result = await changePolarSubscriptionPlan({
       polarSubscriptionId: "sub_1",
       productId: "prod_scale",
-      upgradeFromCredits: 25_000,
+      upgradeFrom: { productId: "prod_growth", credits: 25_000 },
     });
 
     expect(result._unsafeUnwrapErr()).toBe("payment_failed");
+  });
+
+  it("refuses an upgrade counted from a plan Polar no longer holds", async () => {
+    const fetchMock = polarAnswers([
+      200,
+      { id: "sub_1", product_id: "prod_starter", prices: [], metadata: {} },
+    ]);
+
+    const result = await changePolarSubscriptionPlan({
+      polarSubscriptionId: "sub_1",
+      productId: "prod_scale",
+      upgradeFrom: { productId: "prod_growth", credits: 25_000 },
+    });
+
+    expect(result._unsafeUnwrapErr()).toBe("not_changeable");
+    expect((await requests(fetchMock)).map((r) => r.method)).toEqual(["GET"]);
   });
 
   it("clears a scheduled change and nothing else", async () => {

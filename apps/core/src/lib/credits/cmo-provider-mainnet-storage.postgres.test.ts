@@ -859,7 +859,11 @@ describe.runIf(enabled)(
                   customer_cancellation_comment: null,
                   metadata:
                     opts.billingReason === "subscription_update"
-                      ? { upgradeFromCredits: "10000" }
+                      ? {
+                          upgradeFromCredits: "10000",
+                          upgradeFromPriceIds: "price_starter",
+                          upgradeToProductId: "prod_growth_month_28_3",
+                        }
                       : {},
                 },
             items: isTopUp
@@ -870,10 +874,18 @@ describe.runIf(enabled)(
                     created_at: start.toISOString(),
                     modified_at: null,
                     label: "Growth",
-                    amount: 10000,
                     tax_amount: 0,
-                    proration: false,
-                    product_price_id: "price_1",
+                    ...(opts.billingReason === "subscription_update"
+                      ? {
+                          amount: -10000,
+                          proration: true,
+                          product_price_id: "price_starter",
+                        }
+                      : {
+                          amount: 10000,
+                          proration: false,
+                          product_price_id: "price_1",
+                        }),
                     start_timestamp: start.toISOString(),
                     end_timestamp: end.toISOString(),
                   },

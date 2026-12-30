@@ -662,13 +662,38 @@ async function alertUpgradeWithoutYear(
 
 /**
  * What the upgrade wrote on the subscription: the old plan's monthly credits
- * and the product it moved to. An upgrade made by an older release has no
- * product.
+ * and prices, and the product it moved to.
  */
 const upgradeMetadataSchema = z.object({
   upgradeFromCredits: z.coerce.number().int().nonnegative(),
-  upgradeToProductId: z.string().optional(),
+  upgradeFromPriceIds: z.string().transform((ids) => ids.split(",")),
+  upgradeToProductId: z.string(),
 });
+
+/**
+ * When the order's newest plan change was made, if it moved the subscription
+ * off one of these prices. Polar credits the unused time at the old price, on
+ * a line that starts with the change; the order can also settle lines of
+ * earlier changes. Null when the order shows another old price, or none.
+ */
+function planChangedFrom(
+  priceIds: string[],
+  items: OrderPaidEvent["data"]["items"],
+): Date | null {
+  const lines = (items ?? []).flatMap((item) =>
+    item.proration && item.start_timestamp
+      ? [{ ...item, startsAt: Date.parse(item.start_timestamp) }]
+      : [],
+  );
+  const changedAt = Math.max(...lines.map((line) => line.startsAt));
+  const newest = lines.filter((line) => line.startsAt === changedAt);
+  const isOldPrice = (line: (typeof lines)[number]) =>
+    line.product_price_id !== null && priceIds.includes(line.product_price_id);
+  return newest.some(isOldPrice) &&
+    newest.every((line) => line.amount >= 0 || isOldPrice(line))
+    ? new Date(changedAt)
+    : null;
+}
 
 /**
  * `order.paid` for a `subscription_update`: an upgrade Polar invoiced at once
@@ -696,23 +721,22 @@ export async function handlePolarPlanChangePaid(
     reportUnusableEvent(event, "the product is not a CMO plan", extra);
     return;
   }
-  const upgrade = upgradeMetadataSchema.safeParse(subscription.metadata);
-  if (!upgrade.success) {
-    reportUnusableEvent(event, "the upgrade has no old plan credits", extra);
-    return;
-  }
   // The metadata stays on the subscription: after a change made by hand at
-  // Polar it describes an earlier upgrade.
-  const { upgradeFromCredits, upgradeToProductId = product.id } = upgrade.data;
-  if (upgradeToProductId !== product.id) {
+  // Polar it describes an earlier upgrade, even one to the same product.
+  const upgrade = upgradeMetadataSchema.safeParse(subscription.metadata);
+  const changedAt =
+    upgrade.success && upgrade.data.upgradeToProductId === product.id
+      ? planChangedFrom(upgrade.data.upgradeFromPriceIds, order.items)
+      : null;
+  if (!upgrade.success || !changedAt) {
     reportUnusableEvent(
       event,
-      "the upgrade's old plan credits belong to another change",
-      extra,
+      "the plan this paid upgrade replaced cannot be confirmed; grant its extra credits by hand, for a yearly plan every month",
+      { ...extra, items: order.items },
     );
     return;
   }
-  const addedCredits = plan.credits - upgradeFromCredits;
+  const addedCredits = plan.credits - upgrade.data.upgradeFromCredits;
   const paidAt = new Date(event.timestamp);
   const upserted = await upsertPolarSubscription({
     eventAt: paidAt,
@@ -733,12 +757,9 @@ export async function handlePolarPlanChangePaid(
   const orderedAt = new Date(order.created_at);
   let periodStart = new Date(subscription.current_period_start);
   if (plan.interval === "year") {
-    const line = order.items?.find(
-      (item) => item.proration && item.start_timestamp,
-    );
     // The year renewed before Polar wrote this event: the upgrade is the
     // year before's.
-    if (periodStart > new Date(line?.start_timestamp ?? orderedAt)) {
+    if (periodStart > changedAt) {
       periodStart = yearBefore(periodStart);
     }
     await recordYearlyOrder({

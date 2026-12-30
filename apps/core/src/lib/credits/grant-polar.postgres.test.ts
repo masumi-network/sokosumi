@@ -1410,7 +1410,15 @@ describe.skipIf(!enabled)(
             billing_reason: "subscription_update",
             created_at: new Date(now - 60_000).toISOString(),
             metadata: {},
-            items: [],
+            items: [
+              {
+                proration: true,
+                amount: -10_000,
+                product_price_id: "price_starter",
+                start_timestamp: new Date(now - 60_000).toISOString(),
+                end_timestamp: null,
+              },
+            ],
             customer: { id: "cus_1", external_id: fixture.organizationId },
             product: PRODUCTS[0],
             subscription: {
@@ -1422,7 +1430,11 @@ describe.skipIf(!enabled)(
               current_period_end: periodEnd.toISOString(),
               cancel_at_period_end: false,
               ended_at: null,
-              metadata: { upgradeFromCredits: "10000" },
+              metadata: {
+                upgradeFromCredits: "10000",
+                upgradeFromPriceIds: "price_starter",
+                upgradeToProductId: PRODUCTS[0]?.id,
+              },
             },
           },
         };

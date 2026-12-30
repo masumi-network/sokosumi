@@ -552,7 +552,18 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
             created_at: paidAt.toISOString(),
             billing_reason: order.billing_reason,
             metadata: {},
-            items: [],
+            items:
+              order.billing_reason === "subscription_update"
+                ? [
+                    {
+                      proration: true,
+                      amount: -10_000,
+                      product_price_id: "price_starter",
+                      start_timestamp: paidAt.toISOString(),
+                      end_timestamp: null,
+                    },
+                  ]
+                : [],
             customer: { id: "cus_1", external_id: ORGANIZATION },
             product,
             subscription: {
@@ -576,6 +587,7 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
               billing_reason: "subscription_update",
               metadata: {
                 upgradeFromCredits: 10_000,
+                upgradeFromPriceIds: "price_starter",
                 upgradeToProductId: GROWTH.id,
               },
             }),

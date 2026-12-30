@@ -230,7 +230,9 @@ async function changeClaimedPlan(
   const changed = await changePolarSubscriptionPlan({
     polarSubscriptionId: subscription.polarSubscriptionId,
     productId: target.productId,
-    ...(upgrade && { upgradeFromCredits: current.credits }),
+    ...(upgrade && {
+      upgradeFrom: { productId: current.productId, credits: current.credits },
+    }),
   });
   if (changed.isErr()) {
     if (changed.error === "payment_failed") {
