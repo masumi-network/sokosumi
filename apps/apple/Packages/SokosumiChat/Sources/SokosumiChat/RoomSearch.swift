@@ -14,8 +14,6 @@ public struct RoomSearchPresentation {
   /// The single status row above the hits, or nil when the hits speak for themselves.
   public let placeholder: Placeholder?
   public let results: [Components.Schemas.ChatRoomMessage]
-  /// The hits answer an earlier query while the one in the field is still debouncing or in flight.
-  public let isRefining: Bool
 }
 
 /// Room-scoped search results, separate from loaded transcript history.
@@ -75,9 +73,9 @@ public final class RoomSearch: ObservableObject {
   public func presentation(for liveQuery: String) -> RoomSearchPresentation {
     let liveQuery = liveQuery.trimmingCharacters(in: .whitespacesAndNewlines)
     // Web empties the list in the same keystroke that empties the field.
-    guard !liveQuery.isEmpty else { return RoomSearchPresentation(placeholder: .idle, results: [], isRefining: false) }
+    guard !liveQuery.isEmpty else { return RoomSearchPresentation(placeholder: .idle, results: []) }
     let isBusy = isLoading || liveQuery != query
-    guard results.isEmpty else { return RoomSearchPresentation(placeholder: nil, results: results, isRefining: isBusy) }
+    guard results.isEmpty else { return RoomSearchPresentation(placeholder: nil, results: results) }
     let placeholder: RoomSearchPresentation.Placeholder = if isBusy {
       .loading
     } else if let errorMessage {
@@ -85,7 +83,7 @@ public final class RoomSearch: ObservableObject {
     } else {
       .empty
     }
-    return RoomSearchPresentation(placeholder: placeholder, results: [], isRefining: false)
+    return RoomSearchPresentation(placeholder: placeholder, results: [])
   }
 
   public func search(query: String, roomId: String, client: Client, organizationSlug: String?) async {

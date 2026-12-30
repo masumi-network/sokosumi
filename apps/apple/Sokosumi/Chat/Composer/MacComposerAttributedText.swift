@@ -4,10 +4,6 @@
 
   /// Maps portable composing semantics to native appearance, without changing content.
   enum MacComposerAttributedText {
-    static func render(_ document: ComposerDocument) -> NSAttributedString {
-      styled(ComposerBlockText.attributedText(document))
-    }
-
     private static func referenceAttachment(name: String, font: NSFont) -> NSTextAttachment {
       let label = NSAttributedString(string: name, attributes: [
         .font: font, .foregroundColor: NSColor.labelColor

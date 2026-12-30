@@ -235,7 +235,6 @@ import SwiftUI
             ChatComposerView(userId: workspaces.currentUserId, draftScope: workspaces.draftScope(roomId: parent.roomId),
                              roomId: parent.roomId, parentMessageId: parent.id, pendingQuote: $pendingQuote, quoteFocusRequest: quoteFocusRequest,
                              onAccepted: { scroll.followLatest() })
-              .id(parent.id)
           }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -257,9 +256,6 @@ import SwiftUI
         // does not change the displayed count, so the bell would never appear.
         .task(id: [parent.id, String(liveThreadReplyCount(messages))]) {
           await workspaces.readThreadMuteIfNeeded()
-        }
-        .onChange(of: parent.id) { _, _ in pendingQuote = nil
-          jumpError = nil
         }
       } else {
         ProgressView("Loading replies…").frame(maxWidth: .infinity, maxHeight: .infinity)
