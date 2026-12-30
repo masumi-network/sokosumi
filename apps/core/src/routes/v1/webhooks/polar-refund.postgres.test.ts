@@ -1,6 +1,6 @@
 /**
- * Real-Postgres proof that a refunded Polar order writes off what is left of
- * the credits it granted, once (ADR 0068).
+ * Real-Postgres proof that a refunded or disputed Polar order writes off what
+ * is left of the credits it granted, once (ADR 0068).
  *
  *   RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… \
  *     pnpm --filter core test src/routes/v1/webhooks/polar-refund.postgres.test.ts
@@ -37,11 +37,13 @@ import { testSchemaNames } from "@/test/split-layout";
 import router from "./index";
 
 const m = vi.hoisted(() => ({
+  getPolarOrder: vi.fn(),
   listPolarProducts: vi.fn(),
   verifyPolarWebhook: vi.fn(),
 }));
 
 vi.mock("@/clients/polar.client", () => ({
+  getPolarOrder: m.getPolarOrder,
   listPolarProducts: m.listPolarProducts,
   verifyPolarWebhook: m.verifyPolarWebhook,
 }));
@@ -137,6 +139,20 @@ async function refund(orderId: string): Promise<number> {
     type: "order.refunded",
     timestamp: "2026-11-20T09:00:00.000Z",
     data: { id: orderId, metadata: {} },
+  });
+}
+
+/** Delivers a dispute of one CMO plan order. */
+async function dispute(orderId: string, status = "needs_response") {
+  m.getPolarOrder.mockResolvedValueOnce({
+    id: orderId,
+    metadata: {},
+    product: { metadata: { kind: "plan" } },
+  });
+  return await deliver({
+    type: status === "needs_response" ? "dispute.created" : "dispute.updated",
+    timestamp: "2026-11-20T09:00:00.000Z",
+    data: { id: `dispute-${orderId}`, order_id: orderId, status },
   });
 }
 
@@ -259,6 +275,27 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
     expect(await consumed(bucketId)).toEqual([25_000n]);
   });
 
+  it("writes the rest off when a dispute opens, and nothing more when it is lost or refunded", async () => {
+    const orderId = `order-${randomUUID()}`;
+    const bucketId = await grantMonth(orderId, 0, { spent: 7_000n });
+
+    expect(await dispute(orderId)).toBe(200);
+    expect(await consumed(bucketId)).toEqual([7_000n, 18_000n]);
+
+    expect(await dispute(orderId, "lost")).toBe(200);
+    expect(await refund(orderId)).toBe(200);
+    expect(await consumed(bucketId)).toEqual([7_000n, 18_000n]);
+  });
+
+  it("takes nothing when the only event is a won dispute", async () => {
+    const orderId = `order-${randomUUID()}`;
+    const bucketId = await grantMonth(orderId, 0);
+
+    expect(await dispute(orderId, "won")).toBe(200);
+
+    expect(await consumed(bucketId)).toEqual([]);
+  });
+
   it("acknowledges a refund for an order that granted nothing", async () => {
     expect(await refund(`order-${randomUUID()}`)).toBe(200);
   });
@@ -366,45 +403,51 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
       });
     });
 
-    it("grants nothing for an order whose refund Polar delivered before its payment", async () => {
-      const refundedFirst = `order-${randomUUID()}`;
-      expect(await refund(refundedFirst)).toBe(200);
+    it.each([
+      ["refund", refund],
+      ["dispute", dispute],
+    ])(
+      "grants nothing for an order whose %s Polar delivered before its payment",
+      async (_name, returned) => {
+        const refundedFirst = `order-${randomUUID()}`;
+        expect(await returned(refundedFirst)).toBe(200);
 
-      const status = await deliver({
-        type: "order.paid",
-        timestamp: new Date(Date.now() + 1000).toISOString(),
-        data: {
-          id: refundedFirst,
-          billing_reason: "subscription_cycle",
-          metadata: {},
-          items: [],
-          customer: { id: "cus_1", external_id: ORGANIZATION },
-          product: PRODUCT,
-          subscription: {
-            id: SUBSCRIPTION_ID,
-            status: "active",
-            product_id: PRODUCT.id,
-            recurring_interval: "year",
-            current_period_start: PERIOD_END.toISOString(),
-            current_period_end: new Date(
-              PERIOD_END.getTime() + 365 * DAY,
-            ).toISOString(),
-            cancel_at_period_end: false,
-            ended_at: null,
+        const status = await deliver({
+          type: "order.paid",
+          timestamp: new Date(Date.now() + 1000).toISOString(),
+          data: {
+            id: refundedFirst,
+            billing_reason: "subscription_cycle",
+            metadata: {},
+            items: [],
+            customer: { id: "cus_1", external_id: ORGANIZATION },
+            product: PRODUCT,
+            subscription: {
+              id: SUBSCRIPTION_ID,
+              status: "active",
+              product_id: PRODUCT.id,
+              recurring_interval: "year",
+              current_period_start: PERIOD_END.toISOString(),
+              current_period_end: new Date(
+                PERIOD_END.getTime() + 365 * DAY,
+              ).toISOString(),
+              cancel_at_period_end: false,
+              ended_at: null,
+            },
           },
-        },
-      });
+        });
 
-      expect(status).toBe(200);
-      expect(
-        await networkDatabase().creditBucket.count({
-          where: { referenceId: { startsWith: `${refundedFirst}:` } },
-        }),
-      ).toBe(0);
-      expect(await row()).toEqual({
-        lastPaidOrderId: refundedFirst,
-        lastPaidOrderRefundedAt: new Date("2026-11-20T09:00:00.000Z"),
-      });
-    });
+        expect(status).toBe(200);
+        expect(
+          await networkDatabase().creditBucket.count({
+            where: { referenceId: { startsWith: `${refundedFirst}:` } },
+          }),
+        ).toBe(0);
+        expect(await row()).toEqual({
+          lastPaidOrderId: refundedFirst,
+          lastPaidOrderRefundedAt: new Date("2026-11-20T09:00:00.000Z"),
+        });
+      },
+    );
   });
 });

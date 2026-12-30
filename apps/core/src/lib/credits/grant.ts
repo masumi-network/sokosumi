@@ -246,6 +246,33 @@ export function findStripeInvoiceGrant(
   });
 }
 
+/**
+ * The buckets an invoice granted, whoever owns them: read from the stored
+ * references, because the invoice's customer can belong to another owner now.
+ */
+export async function findStripeInvoiceBucketIds(
+  scope: NetworkScope,
+  invoiceId: string,
+): Promise<string[]> {
+  requireChargingNetwork(scope.network, "A Stripe invoice credit lookup");
+  const db = sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+  const endings = (["topup", "subscription"] as const).map(
+    (entry) => `:${invoiceId}:${entry}`,
+  );
+  const buckets = await db.creditBucket.findMany({
+    where: {
+      OR: endings.map((ending) => ({ referenceId: { endsWith: ending } })),
+    },
+    select: { id: true, referenceId: true },
+  });
+  // LIKE reads the `_` in an invoice id as any character.
+  return buckets
+    .filter(({ referenceId }) =>
+      endings.some((ending) => referenceId?.endsWith(ending)),
+    )
+    .map(({ id }) => id);
+}
+
 function findKeyedStripeGrant(
   db: NetworkDb,
   referenceId: string,

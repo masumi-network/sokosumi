@@ -35,6 +35,7 @@
     "src/lib/credits/cmo-provider-mainnet-storage.postgres.test.ts",
     "src/lib/credits/grant-plans.postgres.test.ts",
     "src/lib/credits/grant-polar.postgres.test.ts",
+    "src/lib/credits/grant-stripe.postgres.test.ts",
     "src/lib/credits/grant.postgres.test.ts",
     "src/lib/credits/preprod-policy.postgres.test.ts",
     "src/lib/credits/recorded-readers.postgres.test.ts",

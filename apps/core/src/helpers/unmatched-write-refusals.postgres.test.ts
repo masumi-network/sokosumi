@@ -41,6 +41,7 @@ vi.mock("@/clients/stripe.client", () => ({
     createUserCustomer: mocks.createUserCustomer,
     createOrganizationCustomer: mocks.createOrganizationCustomer,
     createAdminInvoice: mocks.createAdminInvoice,
+    isInvoicePaymentReturned: async () => false,
     getBaseCreditTopUpPrice: async () => ({ id: "price", currency: "eur" }),
     getAccountId: async () => "acct",
   },

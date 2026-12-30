@@ -414,6 +414,7 @@ export async function reverseAdOrder(order: Order, at: Date) {
   ]);
 }
 
+/** The ad money of a disputed order, after `takeBackPolarOrderCredits` recorded it. */
 export async function disputeAdOrder(orderId: string, at: Date) {
   const linked = await prisma.cmoAdPayment.findUnique({
     where: { polarOrderId: orderId },
@@ -433,12 +434,5 @@ export async function disputeAdOrder(orderId: string, at: Date) {
   if (order.id !== orderId) throw new Error("Polar dispute order mismatch");
   if (!isAdPurchase(order) && order.product?.metadata?.kind !== "ad-plan")
     return;
-  if (!isAdPurchase(order)) {
-    await prisma.polarOrder.upsert({
-      where: { polarOrderId: order.id },
-      create: { polarOrderId: order.id, refundedAt: at },
-      update: { refundedAt: at },
-    });
-  }
   await reverseAdOrder(order, at);
 }

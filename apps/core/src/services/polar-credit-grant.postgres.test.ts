@@ -27,7 +27,7 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { testSchemaNames } from "@/test/split-layout";
 import { grantPolarCredits } from "./polar-credit-grant.service";
-import { handlePolarOrderRefunded } from "./polar-subscription.service";
+import { takeBackPolarOrderCredits } from "./polar-subscription.service";
 
 const { sharedTable } = createSqlTables(sqlTableLayoutFromEnv(process.env));
 
@@ -339,11 +339,7 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
     }
 
     function refund(orderId: string) {
-      return handlePolarOrderRefunded({
-        type: "order.refunded",
-        timestamp: new Date().toISOString(),
-        data: { id: orderId, metadata: {} },
-      } as unknown as Parameters<typeof handlePolarOrderRefunded>[0]);
+      return takeBackPolarOrderCredits(orderId, new Date());
     }
 
     it("writes the month off when the grant commits while the refund reads", async () => {

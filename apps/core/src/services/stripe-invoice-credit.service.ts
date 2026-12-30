@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/node";
-import { CreditBucketReferenceType } from "@sokosumi/database";
+import { CreditBucketReferenceType, type Prisma } from "@sokosumi/database";
 import {
   getCreditExpiryDate,
   resolveOrganizationBillingPlan,
@@ -21,12 +21,15 @@ import {
 } from "@/helpers/prisma";
 import { isStripeResourceMissing } from "@/helpers/stripe-error";
 import {
+  findStripeInvoiceBucketIds,
   findStripeInvoiceGrant,
   grant,
   type StripeInvoiceGrant,
 } from "@/lib/credits/grant";
+import { writeOff } from "@/lib/credits/write-off";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import { getSubscriptionCatalog } from "@/services/subscription-catalog.service";
 import { markOutOfCreditsTasksAsToppedUp } from "@/services/task-topup.service";
 
@@ -560,6 +563,68 @@ function capturePermanentUnknownInvoiceCustomer(params: {
   );
 }
 
+/**
+ * Serializes an invoice's grant with the return of its payment, until the
+ * transaction ends. The grant reads the payment's state at Stripe under the
+ * lock, and Stripe sends a return event only after that state changed. So a
+ * return that gets the lock first shows in the grant's read, and one that gets
+ * it second finds the committed credits.
+ */
+async function lockInvoiceCredits(
+  tx: Prisma.TransactionClient,
+  invoiceId: string,
+): Promise<void> {
+  const key = `stripe_invoice_credits:${invoiceId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}::TEXT, 0))`;
+}
+
+/** The lock can wait for, and the grant holds it during, a read from Stripe. */
+const INVOICE_LOCK_TIMEOUT_MS = 20_000;
+
+/** Writes off what is left of the credits an invoice granted, once. */
+async function takeBackInvoiceCredits(invoiceId: string): Promise<void> {
+  const scope = createNetworkScope("mainnet");
+  const bucketIds = await findStripeInvoiceBucketIds(scope, invoiceId);
+  if (bucketIds.length === 0) return;
+  // Serializable: of two deliveries at the same time one fails, then runs
+  // again and finds nothing left.
+  await serializableTransaction(
+    (tx) => writeOff({ scope, tx, of: { bucketIds } }),
+    "The returned payment raced another write to the same credits",
+  );
+}
+
+/**
+ * A payment was refunded, in part too, or its dispute opened: what is left of
+ * the credits its invoice granted is written off, spent credits stay spent.
+ * One that arrives before `invoice.paid` finds no credits; that event then
+ * reads the payment's state itself and grants nothing.
+ */
+export async function handlePaymentReturned(
+  paymentIntentId: string,
+): Promise<void> {
+  const invoiceIds =
+    await stripeClient.getInvoiceIdsOfPaymentIntent(paymentIntentId);
+  for (const invoiceId of invoiceIds) {
+    // Only waits for a grant in flight. The write-off cannot run in here: its
+    // Serializable snapshot would be older than what that grant commits.
+    await prisma.$transaction((tx) => lockInvoiceCredits(tx, invoiceId), {
+      timeout: INVOICE_LOCK_TIMEOUT_MS,
+    });
+    await takeBackInvoiceCredits(invoiceId);
+  }
+}
+
+async function isPaymentReturned(invoice: {
+  id: string;
+  amount_paid: number;
+}): Promise<boolean> {
+  return (
+    invoice.amount_paid > 0 &&
+    (await stripeClient.isInvoicePaymentReturned(invoice.id))
+  );
+}
+
 export async function handleInvoicePaidEvent(
   invoice: Stripe.Invoice,
 ): Promise<void> {
@@ -723,7 +788,13 @@ export async function handleInvoicePaidEvent(
 
   const wallet = { userId, organizationId };
 
+  const paid = { id: invoiceId, amount_paid: invoice.amount_paid };
+
   if (creditGrants.length === 0) {
+    if (creditsLanded && (await isPaymentReturned(paid))) {
+      await takeBackInvoiceCredits(invoiceId);
+      creditsLanded = false;
+    }
     // Nothing to grant now, but a paid invoice still answers a failed payment.
     await notifyInvoicePaid(wallet, {
       invoiceId,
@@ -739,42 +810,56 @@ export async function handleInvoicePaidEvent(
   const scope = createNetworkScope("mainnet");
   let creditsGranted = false;
 
-  await prisma.$transaction(async (tx) => {
-    for (const item of creditGrants) {
-      const receipt = await grant({
-        kind: "stripe_invoice",
-        scope,
-        tx,
-        owner,
-        invoiceId,
-        entry: item.entry,
-        expiresAt: item.expiresAt,
-        referenceType: item.referenceType,
-        ...(item.entry === "topup" && { grantedByUserId }),
-        // A replay reads its existing reference without converting the amount.
-        get cents() {
-          return convertCreditsToCents(item.credits);
-        },
-        wakeTasks: false,
-      });
-      if (receipt.outcome === "granted") creditsGranted = true;
-      creditsLanded = true;
-    }
+  let returned = false;
 
-    if (creditsGranted) {
-      await markOutOfCreditsTasksAsToppedUp({
-        userId,
-        organizationId,
-        tx,
-      });
-    }
-  });
+  await prisma.$transaction(
+    async (tx) => {
+      await lockInvoiceCredits(tx, invoiceId);
+      // Before the grant: a returned payment never has credits to spend, and a
+      // failed read grants nothing until Stripe delivers the event again.
+      returned = await isPaymentReturned(paid);
+      if (returned) return;
+
+      for (const item of creditGrants) {
+        const receipt = await grant({
+          kind: "stripe_invoice",
+          scope,
+          tx,
+          owner,
+          invoiceId,
+          entry: item.entry,
+          expiresAt: item.expiresAt,
+          referenceType: item.referenceType,
+          ...(item.entry === "topup" && { grantedByUserId }),
+          // A replay reads its existing reference without converting the amount.
+          get cents() {
+            return convertCreditsToCents(item.credits);
+          },
+          wakeTasks: false,
+        });
+        if (receipt.outcome === "granted") creditsGranted = true;
+        creditsLanded = true;
+      }
+
+      if (creditsGranted) {
+        await markOutOfCreditsTasksAsToppedUp({
+          userId,
+          organizationId,
+          tx,
+        });
+      }
+    },
+    { timeout: INVOICE_LOCK_TIMEOUT_MS },
+  );
+
+  // An earlier delivery can have granted before the payment was returned.
+  if (returned) await takeBackInvoiceCredits(invoiceId);
 
   // After the commit, because the receipt publishes over realtime and a
   // grant that rolled back must not be announced.
   await notifyInvoicePaid(wallet, {
     invoiceId,
-    topUpCredits: oneTimeTopUpCredits,
-    creditsGranted: creditsLanded,
+    topUpCredits: returned ? 0 : oneTimeTopUpCredits,
+    creditsGranted: creditsLanded && !returned,
   });
 }

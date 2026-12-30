@@ -285,21 +285,24 @@ describe("handleStripeAuthWebhookOnEvent", () => {
     expect(notifySubscriptionEndingMock).not.toHaveBeenCalled();
   });
 
-  it.each(["invoice.paid", "customer.created"] as const)(
-    "routes %s through stripeWebhookService",
-    async (type) => {
-      const event = {
-        id: "evt_billing",
-        type,
-        data: { object: { id: "obj_123" } },
-      } as never;
+  it.each([
+    "invoice.paid",
+    "customer.created",
+    "charge.refunded",
+    "charge.dispute.created",
+    "charge.dispute.closed",
+  ] as const)("routes %s through stripeWebhookService", async (type) => {
+    const event = {
+      id: "evt_billing",
+      type,
+      data: { object: { id: "obj_123" } },
+    } as never;
 
-      await handleStripeAuthWebhookOnEvent(event);
+    await handleStripeAuthWebhookOnEvent(event);
 
-      expect(handleEventMock).toHaveBeenCalledWith(event);
-      expect(handleSubscriptionDeletedEventMock).not.toHaveBeenCalled();
-    },
-  );
+    expect(handleEventMock).toHaveBeenCalledWith(event);
+    expect(handleSubscriptionDeletedEventMock).not.toHaveBeenCalled();
+  });
 
   it("leaves an event it does not handle out of billing", async () => {
     await inRequest(() =>
