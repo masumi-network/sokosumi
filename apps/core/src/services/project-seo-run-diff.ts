@@ -475,16 +475,23 @@ function readsEveryUrl(
   payload: PublicSeoPayload,
   selectedUrls: ReadonlySet<string>,
 ) {
-  return readUrls(payload, selectedUrls).size === selectedUrls.size;
+  // A check of another kind is read by its page ids, which the caller tests.
+  return (
+    !PAGE_RULE_KINDS.has(payload.kind) ||
+    readUrls(payload, selectedUrls).size === selectedUrls.size
+  );
 }
 
-/** The selected pages a check read, by the rule of `readsEveryUrl`. */
+/** The selected pages a check read, by the rule of `readsEveryUrl`. A check of another kind read the pages it names. */
 function readUrls(
   payload: PublicSeoPayload,
   selectedUrls: ReadonlySet<string>,
 ): Set<string> {
   const urls = [...selectedUrls].map(normalizeSeoUrl);
-  if (!PAGE_RULE_KINDS.has(payload.kind)) return new Set(urls);
+  if (!PAGE_RULE_KINDS.has(payload.kind)) {
+    const named = new Set(payload.pageUrls.map(normalizeSeoUrl));
+    return new Set(urls.filter((url) => named.has(url)));
+  }
   if (!payload.checks.length) {
     // Such a check read a page only where it holds a usable rank or an issue finding for that page.
     const ranked = new Set(
@@ -508,6 +515,25 @@ function readUrls(
     ].map((row) => normalizeSeoUrl(row.pageUrl)),
   );
   return new Set(urls.filter((url) => read.has(url)));
+}
+
+/** Two checks compared on the selected pages both read. */
+function seoRunDiffPair(
+  previous: SeoRunDiffSource,
+  run: SeoRunDiffSource,
+  both: ReadonlySet<string>,
+  selectedCount: number,
+) {
+  const diff = compareSeoRuns(previous, run, (url) =>
+    both.has(normalizeSeoUrl(url)),
+  );
+  return {
+    previous,
+    diff:
+      diff.comparable && both.size < selectedCount
+        ? { ...diff, pages: { compared: both.size, selected: selectedCount } }
+        : diff,
+  };
 }
 
 /**
@@ -535,22 +561,28 @@ function seoRunDiffOf(
     // Not every selected page was read by both checks: compare the pages both read, with the latest earlier check
     // that shares one. The diff says how many pages it covers, so no page reads as fixed for being left out.
     const read = readUrls(run.payload, selectedUrls);
-    for (const previous of earlier) {
+    const sharing = earlier.flatMap((previous) => {
       const theirs = readUrls(previous.payload, selectedUrls);
       const both = new Set([...read].filter((url) => theirs.has(url)));
-      if (!both.size) continue;
-      const diff = compareSeoRuns(previous, run, (url) =>
-        both.has(normalizeSeoUrl(url)),
-      );
-      if (!diff.comparable) continue;
-      return {
-        previous,
-        diff: {
-          ...diff,
-          pages: { compared: both.size, selected: selectedUrls.size },
-        },
-      };
+      return both.size ? [{ previous, both }] : [];
+    });
+    // The same Market and rulebook first, as for a check of every page.
+    const ordered = [
+      ...sharing.filter(
+        ({ previous }) => !seoRunMismatch(previous.payload, run.payload),
+      ),
+      ...sharing.filter(({ previous }) =>
+        seoRunMismatch(previous.payload, run.payload),
+      ),
+    ];
+    let refused: ReturnType<typeof seoRunDiffPair> | undefined;
+    for (const { previous, both } of ordered) {
+      const pair = seoRunDiffPair(previous, run, both, selectedUrls.size);
+      if (pair.diff.comparable) return pair;
+      refused ??= pair;
     }
+    // The checks share a page and still do not compare: say why, not that they share no page.
+    if (refused) return refused;
     return {
       previous: earlier[0],
       diff: {

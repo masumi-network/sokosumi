@@ -97,6 +97,22 @@ it.each(["market", "rulebook", "pages"] as const)(
   },
 );
 
+it("says beside the open card's counts that they cover some of the selected pages", () => {
+  const value = diff({
+    pages: { compared: 1, selected: 12 },
+    fixed: [issue("A")],
+    fixedCount: 1,
+    numbers: { issues: { from: 2, to: 1 }, moves: [], moveCount: 0 },
+  });
+  show(value, <SeoRunDiffCard diff={value} />);
+  // Outside the closed fold, which repeats the line.
+  expect(
+    screen
+      .getAllByText(/^Compared on 1 of 12 selected pages/)[0]
+      .closest("details"),
+  ).toBeNull();
+});
+
 it("says how many selected pages a comparison of some pages covers, above its lists", () => {
   show(
     diff({

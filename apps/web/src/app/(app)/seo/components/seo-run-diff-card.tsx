@@ -91,8 +91,13 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
         </p>
       </div>
       <SeoRunDiffCounts lists={view.lists} />
-      {view.rulebookChange || view.notCheckedAgain || view.notCheckedBefore ? (
+      {view.pages ||
+      view.rulebookChange ||
+      view.notCheckedAgain ||
+      view.notCheckedBefore ? (
         <div className="text-muted-foreground space-y-1 text-xs">
+          {/* The counts cover only the pages both checks read: say so beside them, not only in the fold. */}
+          {view.pages ? <p>{t("runDiff.partialPages", view.pages)}</p> : null}
           {/* The counts cover only the rules both checks ran: say so beside them, not only in the fold. */}
           {view.rulebookChange ? (
             <p>{t("runDiff.rulebookChange", view.rulebookChange)}</p>

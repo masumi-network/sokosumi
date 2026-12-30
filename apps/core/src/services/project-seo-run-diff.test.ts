@@ -664,6 +664,68 @@ const lite = (position: number | null) =>
   payload({ kind: "audit_lite", keywords: [ranked(position)] });
 
 describe("withSeoRunDiffs edge cases", () => {
+  it("compares a check of another kind with the latest earlier check that names the same page", () => {
+    const ranks = (day: number, pageId: string, position: number) =>
+      source(
+        day,
+        payload({
+          kind: "rankings",
+          pageUrls: [URLS[pageId]],
+          keywords: [{ ...ranked(position), pageUrl: URLS[pageId] }],
+        }),
+        { kind: "rankings", pageIds: [pageId] },
+      );
+    // The newer check named another page only: it is no base, and it hides no rank move of this page.
+    const diff = diffOf(
+      [ranks(8, "page-1", 19), ranks(5, "page-2", 3), ranks(1, "page-1", 2)],
+      ["page-1", "page-2"],
+    );
+    expect(diff).toMatchObject({
+      from: "2026-11-01T09:00:00.000Z",
+      comparable: true,
+      pages: { compared: 1, selected: 2 },
+      numbers: { moveCount: 1 },
+    });
+    // No earlier check names the page: not compared.
+    expect(
+      diffOf(
+        [ranks(8, "page-1", 19), ranks(5, "page-2", 3)],
+        ["page-1", "page-2"],
+      ),
+    ).toMatchObject({ comparable: false, reason: "pages" });
+  });
+
+  it("gives the Market as the reason where two checks of some pages share a page", () => {
+    const of = (day: number, countryCode: string) =>
+      source(day, result([check("pass", { rowId: "A" })], { countryCode }));
+    const diff = diffOf([of(8, "DE"), of(1, "US")], ["page-1", "page-2"]);
+    expect(diff).toMatchObject({ comparable: false, reason: "market" });
+    expect(diff?.pages).toBeUndefined();
+  });
+
+  it("takes an earlier check of the same rulebook before a newer one of another, on the pages both read", () => {
+    const of = (day: number, rulebookVersion: string, fired: boolean) =>
+      source(
+        day,
+        result(
+          [fired ? failed({ rowId: "A" }) : check("pass", { rowId: "A" })],
+          {
+            rulebookVersion,
+          },
+        ),
+      );
+    expect(
+      diffOf(
+        [of(8, "r1", true), of(5, "r0", true), of(1, "r1", false)],
+        ["page-1", "page-2"],
+      ),
+    ).toMatchObject({
+      from: "2026-11-01T09:00:00.000Z",
+      comparable: true,
+      newCount: 1,
+    });
+  });
+
   it("compares the ranks of two checks of page rules that read rankings only", () => {
     const diff = diffOf([
       source(8, lite(8), { kind: "audit_lite" }),

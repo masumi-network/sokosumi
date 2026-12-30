@@ -266,7 +266,8 @@ function buildRunMarkerDetail(
   summary?: string,
 ): SeoChartMarkerDetail | undefined {
   const diff = run.runDiff;
-  if (!diff?.comparable) return undefined;
+  // A comparison of some of the pages holds no totals of the site: the chart leaves it out.
+  if (!diff?.comparable || diff.pages) return undefined;
   return {
     ...(summary ? { summary } : {}),
     fixed: diff.fixed.map((issue) => issue.title),
@@ -349,7 +350,7 @@ export function seoChartMarkers(
     }),
     ...runs.flatMap((run): SeoChartMarker[] => {
       const diff = run.runDiff;
-      if (!diff?.comparable || diff.fixedCount <= 0) return [];
+      if (!diff?.comparable || diff.pages || diff.fixedCount <= 0) return [];
       const label =
         diff.fixedCount === 1 && diff.fixed[0]?.title
           ? diff.fixed[0].title
