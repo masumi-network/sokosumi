@@ -17328,6 +17328,13 @@
         "scope": "Applies to {count, plural, one {# page} other {# pages}}: {name}"
       },
       "historyLimited": "Showing the latest {limit} checks and the latest {limit} syncs for these pages. Earlier history is not included.",
+      "github": {
+        "title": "Does your page match its intent?",
+        "body": "In CMO, approve one private GitHub file to compare your intended message with what crawlers see.",
+        "connect": "Connect GitHub",
+        "dismiss": "Dismiss GitHub suggestion",
+        "manage": "GitHub connection"
+      },
       "audits": {
         "searchTruncated": "Showing the top {count} matches. Refine your search to see more.",
         "archive": "Archive audit",

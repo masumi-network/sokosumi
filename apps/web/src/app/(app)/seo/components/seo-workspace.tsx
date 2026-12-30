@@ -108,7 +108,9 @@ function TabIcon({ tab }: { tab: SeoTab }) {
 export function SeoWorkspace({
   workspace,
   listProjectId = null,
+  githubSuggestion,
 }: {
+  githubSuggestion?: ReactNode;
   listProjectId?: string | null;
   workspace: ProjectSeoWorkspace;
 }) {
@@ -342,6 +344,7 @@ export function SeoWorkspace({
       <SeoWorkspaceHeader
         model={model}
         listProjectId={listProjectId}
+        githubSuggestion={githubSuggestion}
         versions={versions}
         unavailable={unavailable}
         pagePicker={Boolean(pagePicker)}

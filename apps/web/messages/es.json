@@ -17328,6 +17328,13 @@
         "scope": "Se aplica a {count, plural, one {# página} other {# páginas}}: {name}"
       },
       "historyLimited": "Se muestran las últimas {limit} comprobaciones y las últimas {limit} sincronizaciones de estas páginas. El historial anterior no se incluye.",
+      "github": {
+        "title": "¿Tu página refleja su intención?",
+        "body": "En CMO, aprueba un archivo privado de GitHub para comparar tu mensaje previsto con lo que ven los rastreadores.",
+        "connect": "Conectar GitHub",
+        "dismiss": "Descartar la sugerencia de GitHub",
+        "manage": "Conexión de GitHub"
+      },
       "audits": {
         "searchTruncated": "Se muestran las {count} mejores coincidencias. Afina tu búsqueda para ver más.",
         "archive": "Archivar auditoría",

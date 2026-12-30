@@ -40,6 +40,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SEO_MENU_ATTRIBUTE, SeoGithubMenuItem } from "./seo-github-suggestion";
 import { SeoReportFileSelection } from "./seo-report-files";
 import { defaultPlanReport, seoPlanReports } from "./seo-report-plan-model";
 import { MIN_PAGES_FOR_SELECTIONS } from "./seo-traffic-overview-model";
@@ -218,6 +219,7 @@ export function SeoWorkspaceMenu({
             variant="ghost"
             size="sm"
             title={t("manage")}
+            {...{ [SEO_MENU_ATTRIBUTE]: true }}
             className="max-md:min-h-10 max-md:min-w-10"
           >
             <MoreHorizontal className="size-4" />
@@ -325,6 +327,8 @@ export function SeoWorkspaceMenu({
               )}
             </>
           ) : null}
+          <DropdownMenuSeparator />
+          <SeoGithubMenuItem />
           {auditId ? (
             <>
               <DropdownMenuSeparator />

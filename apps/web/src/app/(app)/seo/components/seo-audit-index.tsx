@@ -51,6 +51,7 @@ import { SeoAuditForm } from "./seo-audit-form";
 import { SeoAuditOnboarding } from "./seo-audit-onboarding";
 import { seoAuditRowState } from "./seo-audit-status";
 import { SeoDate } from "./seo-date";
+import { SEO_MENU_ATTRIBUTE, SeoGithubMenuItem } from "./seo-github-suggestion";
 import { seoStarting } from "./seo-setup-model";
 import { SeoTooltip } from "./seo-shared";
 import { loadSeoWorkspace } from "./seo-workspace-entry";
@@ -86,6 +87,7 @@ export function SeoAuditIndex({
   query = "",
   truncated = false,
   searchField,
+  githubSuggestion,
 }: {
   audits: SeoAuditSummary[];
   nextCursor: string | null;
@@ -101,6 +103,8 @@ export function SeoAuditIndex({
   /** The search found more matches than the list shows. */
   truncated?: boolean;
   searchField?: React.ReactNode;
+  /** The GitHub connection suggestion, under the header. */
+  githubSuggestion?: React.ReactNode;
 }) {
   const t = useTranslations("App.Seo");
   const tSearch = useTranslations("App.PageSearch");
@@ -197,6 +201,7 @@ export function SeoAuditIndex({
                 size="icon"
                 variant="ghost"
                 aria-label={t("audits.listOptions")}
+                {...{ [SEO_MENU_ATTRIBUTE]: true }}
               >
                 <Ellipsis aria-hidden />
               </Button>
@@ -212,10 +217,12 @@ export function SeoAuditIndex({
                   {t(archived ? "audits.showActive" : "audits.showArchived")}
                 </Link>
               </DropdownMenuItem>
+              <SeoGithubMenuItem />
             </DropdownMenuContent>
           </DropdownMenu>
         }
       />
+      {githubSuggestion}
       {/* Above the list, where the reader refines the search. The region stays mounted so a new note is read out.
             The count is the server's page: a row the refresh drops does not change what the search left out. */}
       <p

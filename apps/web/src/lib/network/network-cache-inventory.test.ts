@@ -914,6 +914,8 @@ src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnectionStatus|query|
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/use-seo-console-exports.ts#useSeoConsoleExports/onSuccess|query-client|setQueryData|1
 src/app/(app)/seo/components/use-seo-console-exports.ts#useSeoConsoleExports|query|useQuery|1
+src/app/(app)/seo/components/use-seo-github-dismissal.ts#isDismissed|storage|getItem|1
+src/app/(app)/seo/components/use-seo-github-dismissal.ts#useSeoGithubDismissal/dismiss|storage|setItem|1
 src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles/mutationFn|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles/mutationFn|query-client|getQueriesData|1
 src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles/mutationFn|query-client|invalidateQueries|1

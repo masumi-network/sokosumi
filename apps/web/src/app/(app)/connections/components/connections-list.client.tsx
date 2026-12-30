@@ -54,6 +54,7 @@ import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
 import { cn } from "@/lib/utils";
 import { CliCard } from "./cli-card.client";
 import { McpCard } from "./mcp-card.client";
+import { useProviderSearch } from "./use-provider-search.client";
 
 const GROUP_SLUGS = [
   "calendar-mail",
@@ -104,7 +105,11 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
   const params = useSearchParams();
   const [data, setData] = useState(initial);
   const [filter, setFilter] = useState<Filter>("all");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useProviderSearch(
+    params.get("provider"),
+    data?.connections ?? [],
+    () => setFilter("all"),
+  );
   const [open, setOpen] = useState<Connection | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
