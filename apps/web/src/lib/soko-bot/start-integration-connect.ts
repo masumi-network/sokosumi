@@ -1,20 +1,23 @@
+import type { ConnectSokoBotIntegrationRequest } from "@sokosumi/core-client";
 import {
   type ActionError,
   toActionRejectionError,
 } from "@/lib/actions/errors/action-error";
 import { connectSokoBotIntegrationAction } from "@/lib/actions/soko-bot/action";
+import { sanitizeAuthRedirectPath } from "@/lib/auth/auth.utils";
 import { rememberComposioBotId } from "@/lib/composio/oauth-popup-protocol";
 import {
   INTEGRATION_RETURN_TO_PARAM,
   SOKO_BOT_ID_PARAM,
 } from "@/lib/soko-bot/bot-id-param";
-import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
+import { SOKO_BOT_ROUTE, sokoBotConsoleRoute } from "@/lib/soko-bot/constants";
 
 interface StartSokoBotConnectOptions {
   /** A shared bot; the caller's own bot when absent. */
   botId?: string | null;
   /** Same-origin path to land on after OAuth instead of the console. */
   returnTo?: string;
+  githubAccess?: ConnectSokoBotIntegrationRequest["githubAccess"];
 }
 
 /**
@@ -27,8 +30,27 @@ interface StartSokoBotConnectOptions {
  */
 export async function startSokoBotConnect(
   provider: string,
-  { botId, returnTo }: StartSokoBotConnectOptions = {},
+  { botId, returnTo, githubAccess }: StartSokoBotConnectOptions = {},
 ): Promise<ActionError | null> {
+  // Chat and Connections links must go through the choice before OAuth.
+  if (provider.trim().toLowerCase() === "github") {
+    if (!githubAccess) {
+      const choice = new URLSearchParams({ connect: "github" });
+      if (returnTo)
+        choice.set(
+          INTEGRATION_RETURN_TO_PARAM,
+          sanitizeAuthRedirectPath(returnTo, sokoBotConsoleRoute(botId)),
+        );
+      window.location.assign(`${sokoBotConsoleRoute(botId)}?${choice}`);
+      return null;
+    }
+    const choice = new URLSearchParams(window.location.search);
+    if (choice.get("connect") === "github") {
+      const next = choice.get(INTEGRATION_RETURN_TO_PARAM);
+      if (next)
+        returnTo ??= sanitizeAuthRedirectPath(next, sokoBotConsoleRoute(botId));
+    }
+  }
   const returnUrl = new URL(
     `${SOKO_BOT_ROUTE}/integrations/return`,
     window.location.origin,
@@ -41,6 +63,7 @@ export async function startSokoBotConnect(
   const result = await connectSokoBotIntegrationAction({
     provider,
     returnUrl: returnUrl.toString(),
+    ...(githubAccess ? { githubAccess } : {}),
     botId: botId ?? undefined,
   }).catch((error: unknown) => ({
     ok: false as const,

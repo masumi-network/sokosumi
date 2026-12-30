@@ -214,7 +214,13 @@ export const ROUTE_MESSAGE_PATHS = {
     "App.Projects.SocialPosts.toasts",
   ],
   competitors: ["App.Competitors"],
-  connections: ["App.Connections", "App.MCP"],
+  connections: [
+    "App.Connections",
+    "App.MCP",
+    "App.SokoBot.Integrations.githubCheckFailed",
+    "App.SokoBot.Integrations.githubReadOnly",
+    "App.SokoBot.Integrations.githubReadWrite",
+  ],
   contacts: [
     "App.Contacts",
     "App.Fundraising",

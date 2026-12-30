@@ -1,13 +1,16 @@
 import { z } from "zod";
 import type { ActionError } from "@/lib/actions/errors/action-error";
 import { COMPOSIO_MANAGED_RETURN_PATH } from "@/lib/composio/oauth-popup-protocol";
+import {
+  type SeoConnectionProvider,
+  seoConnectionProviderSchema,
+} from "./connection-provider";
 
 export const SEO_CONNECTION_CALLBACK_PATH = COMPOSIO_MANAGED_RETURN_PATH;
 export const SEO_CONNECTION_RETURN_PATH = "/seo/connections/return";
 export const SEO_CONNECTION_HANDOFF_PREFIX = "sokosumi:seo:callback:";
-const providerSchema = z.enum(["ga4", "search_console"]);
 export type SeoConnectionCallbackContext = {
-  provider: "ga4" | "search_console";
+  provider: SeoConnectionProvider;
   viewerId: string;
   organizationId: string | null;
   nonce: string | null;
@@ -30,7 +33,7 @@ export function seoConnectionReturnPath(params: URLSearchParams) {
 export function seoConnectionCallbackUrl(input: {
   origin: string;
   search: string;
-  provider: "ga4" | "search_console";
+  provider: SeoConnectionProvider;
   viewerId: string;
   organizationId: string | null;
   nonce: string;
@@ -53,7 +56,9 @@ export function seoConnectionCallbackUrl(input: {
 export function readSeoConnectionCallback(
   params: URLSearchParams,
 ): SeoConnectionCallbackContext | null {
-  const provider = providerSchema.safeParse(params.get("provider"));
+  const provider = seoConnectionProviderSchema.safeParse(
+    params.get("provider"),
+  );
   const viewer = z.string().min(1).max(200).safeParse(params.get("viewer"));
   if (!provider.success || !viewer.success) return null;
   const status = params.get("status")?.toLowerCase();
@@ -82,7 +87,7 @@ export function readSeoConnectionHandoff(
   try {
     const parsed = z
       .object({
-        provider: providerSchema,
+        provider: seoConnectionProviderSchema,
         viewerId: z.string().min(1).max(200),
         organizationId: z.string().max(200).nullable(),
         nonce: z.string().max(200).nullable(),

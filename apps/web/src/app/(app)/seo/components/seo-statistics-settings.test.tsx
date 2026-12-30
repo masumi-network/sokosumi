@@ -207,7 +207,9 @@ it("explains missing Search Console access in Traffic and settings when no prope
   expect(
     traffic.queryByRole("button", { name: "Choose a property" }),
   ).toBeNull();
-  await user.click(traffic.getByRole("button", { name: "Google connections" }));
+  await user.click(
+    traffic.getByRole("button", { name: "Analytics connections" }),
+  );
   const search = within(
     await screen.findByRole("region", { name: "Search Console" }),
   );

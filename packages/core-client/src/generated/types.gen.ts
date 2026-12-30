@@ -6346,6 +6346,7 @@ export type Connection = {
     category: string;
     categoryName: string;
     source: 'composio' | 'social' | 'seo' | 'ads';
+    githubAccess?: 'read_only' | 'read_write' | 'reconnect' | 'unavailable';
     status: 'connected' | 'needs_reconnect' | 'not_connected';
     via: string | null;
     owner: 'you' | 'team';
@@ -17843,6 +17844,57 @@ export type SeoSiteTrafficInput = {
     searchType: 'web' | 'image' | 'video' | 'news' | 'discover' | 'googleNews';
 };
 
+export type SavedSeoWebAnalytics = {
+    reports: Array<{
+        report: SeoWebAnalyticsReport;
+        readAt: Date;
+    }>;
+};
+
+export type SeoWebAnalyticsReport = {
+    provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+    siteId: string;
+    siteName: string;
+    from: string;
+    to: string;
+    totals: {
+        visitors: number | null;
+        visits: number | null;
+        pageviews: number | null;
+    } | null;
+    pages: Array<{
+        visitors: number | null;
+        visits: number | null;
+        pageviews: number | null;
+        host: string | null;
+        path: string;
+    }>;
+    sources: Array<{
+        visitors: number | null;
+        visits: number | null;
+        pageviews: number | null;
+        source: string | null;
+    }>;
+    sampled: boolean;
+    limited: boolean;
+};
+
+export type SeoWebAnalyticsSites = {
+    sites: Array<SeoWebAnalyticsSite>;
+};
+
+export type SeoWebAnalyticsSite = {
+    id: string;
+    name: string;
+    hosts: Array<string>;
+};
+
+export type ReadSeoWebAnalyticsRequest = {
+    siteId: string;
+    from: string;
+    to: string;
+};
+
 export type RecordProjectSeoPageChangeRequest = {
     pageIds: Array<string>;
     occurredAt: Date;
@@ -18131,7 +18183,7 @@ export type SetSeoAuditArchivedRequest = {
 };
 
 export type SeoConnectionStatus = {
-    provider: 'ga4' | 'search_console';
+    provider: 'ga4' | 'search_console' | 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
     name: string;
     status: 'not_connected' | 'pending' | 'connected' | 'needs_reconnect' | 'unavailable';
     source: 'native' | 'personal' | 'none';
@@ -22874,6 +22926,10 @@ export type ResolveSokoBotUncertainActionRequest = {
 
 export type SokoBotIntegrations = {
     configured: boolean;
+    githubApps?: Array<{
+        access: 'read_only' | 'read_write';
+        installUrl: string;
+    }>;
     integrations: Array<SokoBotIntegration>;
 };
 
@@ -22886,6 +22942,7 @@ export type SokoBotIntegration = {
     connectedAt: Date | null;
     lastIngestAt: Date | null;
     lastError: string | null;
+    githubAccess?: 'read_only' | 'read_write' | 'reconnect' | 'unavailable';
     lastErrorAt?: Date | null;
 };
 
@@ -22903,6 +22960,7 @@ export type ConnectSokoBotIntegrationResponse = {
 
 export type ConnectSokoBotIntegrationRequest = {
     returnUrl: string;
+    githubAccess?: 'read_only' | 'read_write';
 };
 
 export type FinalizeSokoBotIntegrationResponse = {
@@ -24421,6 +24479,27 @@ export type SeoTaskGoogleAnalyticsReport = {
     }>;
     limit: number;
     offset: number;
+};
+
+export type SeoTaskWebAnalyticsStatus = {
+    sources: Array<{
+        provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+        name: string;
+        siteName: string;
+        status: 'CONNECTED' | 'RECONNECT' | 'UNAVAILABLE';
+    }>;
+};
+
+export type SeoTaskWebAnalyticsRead = {
+    expectedOwnerId: string;
+    expectedOrganizationId: string | null;
+    provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+    from: string;
+    to: string;
+    /**
+     * Pages of this audit. Any other URL is refused.
+     */
+    pageUrls: Array<string>;
 };
 
 export type SendTaskToChatRequest = {
@@ -101842,6 +101921,431 @@ export type ReadProjectSiteTrafficResponses = {
 
 export type ReadProjectSiteTrafficResponse = ReadProjectSiteTrafficResponses[keyof ReadProjectSiteTrafficResponses];
 
+export type GetProjectWebAnalyticsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/seo/web-analytics';
+};
+
+export type GetProjectWebAnalyticsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Website or analytics site unavailable
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not connected, or the connection changed
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The saved key cannot read this data
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The analytics provider is rate limited
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Web analytics could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectWebAnalyticsError = GetProjectWebAnalyticsErrors[keyof GetProjectWebAnalyticsErrors];
+
+export type GetProjectWebAnalyticsResponses = {
+    /**
+     * This person's last report from each connected source
+     */
+    200: {
+        data: SavedSeoWebAnalytics;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectWebAnalyticsResponse = GetProjectWebAnalyticsResponses[keyof GetProjectWebAnalyticsResponses];
+
+export type ListProjectWebAnalyticsSitesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+        provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+    };
+    query?: never;
+    url: '/projects/{id}/seo/web-analytics/{provider}/sites';
+};
+
+export type ListProjectWebAnalyticsSitesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Website or analytics site unavailable
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not connected, or the connection changed
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The saved key cannot read this data
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The analytics provider is rate limited
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Web analytics could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListProjectWebAnalyticsSitesError = ListProjectWebAnalyticsSitesErrors[keyof ListProjectWebAnalyticsSitesErrors];
+
+export type ListProjectWebAnalyticsSitesResponses = {
+    /**
+     * Sites the saved key can read
+     */
+    200: {
+        data: SeoWebAnalyticsSites;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListProjectWebAnalyticsSitesResponse = ListProjectWebAnalyticsSitesResponses[keyof ListProjectWebAnalyticsSitesResponses];
+
+export type ReadProjectWebAnalyticsData = {
+    body: ReadSeoWebAnalyticsRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+        provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+    };
+    query?: never;
+    url: '/projects/{id}/seo/web-analytics/{provider}';
+};
+
+export type ReadProjectWebAnalyticsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Website or analytics site unavailable
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not connected, or the connection changed
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The saved key cannot read this data
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The analytics provider is rate limited
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Web analytics could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ReadProjectWebAnalyticsError = ReadProjectWebAnalyticsErrors[keyof ReadProjectWebAnalyticsErrors];
+
+export type ReadProjectWebAnalyticsResponses = {
+    /**
+     * The chosen site's traffic
+     */
+    200: {
+        data: SeoWebAnalyticsReport;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ReadProjectWebAnalyticsResponse = ReadProjectWebAnalyticsResponses[keyof ReadProjectWebAnalyticsResponses];
+
 export type RecordProjectSeoPageChangeData = {
     body: RecordProjectSeoPageChangeRequest;
     headers?: {
@@ -105396,6 +105900,431 @@ export type ReadAuditSiteTrafficResponses = {
 
 export type ReadAuditSiteTrafficResponse = ReadAuditSiteTrafficResponses[keyof ReadAuditSiteTrafficResponses];
 
+export type GetAuditWebAnalyticsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/seo/audits/{id}/web-analytics';
+};
+
+export type GetAuditWebAnalyticsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Website or analytics site unavailable
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not connected, or the connection changed
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The saved key cannot read this data
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The analytics provider is rate limited
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Web analytics could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetAuditWebAnalyticsError = GetAuditWebAnalyticsErrors[keyof GetAuditWebAnalyticsErrors];
+
+export type GetAuditWebAnalyticsResponses = {
+    /**
+     * This person's last report from each connected source
+     */
+    200: {
+        data: SavedSeoWebAnalytics;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetAuditWebAnalyticsResponse = GetAuditWebAnalyticsResponses[keyof GetAuditWebAnalyticsResponses];
+
+export type ListAuditWebAnalyticsSitesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+        provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+    };
+    query?: never;
+    url: '/seo/audits/{id}/web-analytics/{provider}/sites';
+};
+
+export type ListAuditWebAnalyticsSitesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Website or analytics site unavailable
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not connected, or the connection changed
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The saved key cannot read this data
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The analytics provider is rate limited
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Web analytics could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAuditWebAnalyticsSitesError = ListAuditWebAnalyticsSitesErrors[keyof ListAuditWebAnalyticsSitesErrors];
+
+export type ListAuditWebAnalyticsSitesResponses = {
+    /**
+     * Sites the saved key can read
+     */
+    200: {
+        data: SeoWebAnalyticsSites;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAuditWebAnalyticsSitesResponse = ListAuditWebAnalyticsSitesResponses[keyof ListAuditWebAnalyticsSitesResponses];
+
+export type ReadAuditWebAnalyticsData = {
+    body: ReadSeoWebAnalyticsRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+        provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+    };
+    query?: never;
+    url: '/seo/audits/{id}/web-analytics/{provider}';
+};
+
+export type ReadAuditWebAnalyticsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Website or analytics site unavailable
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not connected, or the connection changed
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The saved key cannot read this data
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The analytics provider is rate limited
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Web analytics could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ReadAuditWebAnalyticsError = ReadAuditWebAnalyticsErrors[keyof ReadAuditWebAnalyticsErrors];
+
+export type ReadAuditWebAnalyticsResponses = {
+    /**
+     * The chosen site's traffic
+     */
+    200: {
+        data: SeoWebAnalyticsReport;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ReadAuditWebAnalyticsResponse = ReadAuditWebAnalyticsResponses[keyof ReadAuditWebAnalyticsResponses];
+
 export type RecordSeoAuditPageChangeData = {
     body: RecordProjectSeoPageChangeRequest;
     headers?: {
@@ -106073,7 +107002,7 @@ export type DisconnectSeoConnectionData = {
         'X-Organization-Slug'?: string;
     };
     path: {
-        provider: 'ga4' | 'search_console';
+        provider: 'ga4' | 'search_console' | 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
     };
     query?: never;
     url: '/seo/connections/{provider}';
@@ -106214,7 +107143,7 @@ export type GetSeoConnectionData = {
         'X-Organization-Slug'?: string;
     };
     path: {
-        provider: 'ga4' | 'search_console';
+        provider: 'ga4' | 'search_console' | 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
     };
     query?: never;
     url: '/seo/connections/{provider}';
@@ -106355,7 +107284,7 @@ export type ConnectSeoConnectionData = {
         'X-Organization-Slug'?: string;
     };
     path: {
-        provider: 'ga4' | 'search_console';
+        provider: 'ga4' | 'search_console' | 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
     };
     query?: never;
     url: '/seo/connections/{provider}';
@@ -106496,7 +107425,7 @@ export type FinalizeSeoConnectionData = {
         'X-Organization-Slug'?: string;
     };
     path: {
-        provider: 'ga4' | 'search_console';
+        provider: 'ga4' | 'search_console' | 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
     };
     query?: never;
     url: '/seo/connections/{provider}/finalize';
@@ -136797,6 +137726,261 @@ export type PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses = {
 };
 
 export type PostTasksByIdIntegrationsGoogleAnalyticsReadsResponse = PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses[keyof PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses];
+
+export type GetTasksByIdIntegrationsWebAnalyticsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/integrations/web-analytics';
+};
+
+export type GetTasksByIdIntegrationsWebAnalyticsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetTasksByIdIntegrationsWebAnalyticsError = GetTasksByIdIntegrationsWebAnalyticsErrors[keyof GetTasksByIdIntegrationsWebAnalyticsErrors];
+
+export type GetTasksByIdIntegrationsWebAnalyticsResponses = {
+    /**
+     * Web analytics sources for the audit Task
+     */
+    200: {
+        data: SeoTaskWebAnalyticsStatus;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetTasksByIdIntegrationsWebAnalyticsResponse = GetTasksByIdIntegrationsWebAnalyticsResponses[keyof GetTasksByIdIntegrationsWebAnalyticsResponses];
+
+export type PostTasksByIdIntegrationsWebAnalyticsReadsData = {
+    body: SeoTaskWebAnalyticsRead;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/integrations/web-analytics/reads';
+};
+
+export type PostTasksByIdIntegrationsWebAnalyticsReadsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict. Branch on `kind`: task_context_changed, seo_web_analytics_not_connected, seo_web_analytics_reconnect or seo_web_analytics_unavailable.
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity. `kind` seo_web_analytics_refused means the provider refused the saved key.
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The Task budget or the provider limit is used
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Web analytics could not be read. Retry.
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdIntegrationsWebAnalyticsReadsError = PostTasksByIdIntegrationsWebAnalyticsReadsErrors[keyof PostTasksByIdIntegrationsWebAnalyticsReadsErrors];
+
+export type PostTasksByIdIntegrationsWebAnalyticsReadsResponses = {
+    /**
+     * One source's numbers for the named pages
+     */
+    200: {
+        data: SeoWebAnalyticsReport;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdIntegrationsWebAnalyticsReadsResponse = PostTasksByIdIntegrationsWebAnalyticsReadsResponses[keyof PostTasksByIdIntegrationsWebAnalyticsReadsResponses];
 
 export type DeleteTasksByIdShareData = {
     body?: never;

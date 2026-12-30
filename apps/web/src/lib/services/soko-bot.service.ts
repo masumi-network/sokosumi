@@ -4,6 +4,7 @@ import type {
   AddedSokoBotMcpServer,
   AddSokoBotMcpServerRequest,
   Connections,
+  ConnectSokoBotIntegrationRequest,
   CreateScopedSokoBotRequest,
   CreateSokoBotRequest,
   CreateSokoBotScheduleRequest,
@@ -246,12 +247,12 @@ export const sokoBotService = {
 
   async connectIntegration(
     provider: string,
-    returnUrl: string,
+    body: ConnectSokoBotIntegrationRequest,
     botId?: string,
   ): Promise<{ redirectUrl: string }> {
     const response = await coreClient.connectMySokoBotIntegration(
       provider,
-      { returnUrl },
+      body,
       botId,
     );
     return response.data;

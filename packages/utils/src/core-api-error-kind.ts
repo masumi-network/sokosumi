@@ -147,6 +147,11 @@ export const CORE_API_ERROR_KINDS = {
   SEO_GA4_UNAVAILABLE: "seo_ga4_unavailable",
   /** Google Analytics answered a Task read with more than Core forwards to the SEO worker. */
   SEO_GA4_RESPONSE_TOO_LARGE: "seo_ga4_response_too_large",
+  SEO_WEB_ANALYTICS_NOT_CONNECTED: "seo_web_analytics_not_connected",
+  SEO_WEB_ANALYTICS_RECONNECT: "seo_web_analytics_reconnect",
+  /** The provider refused the saved key: a missing permission, plan or site access. */
+  SEO_WEB_ANALYTICS_REFUSED: "seo_web_analytics_refused",
+  SEO_WEB_ANALYTICS_UNAVAILABLE: "seo_web_analytics_unavailable",
   SCHEDULE_RUN_STATE_CONFLICT: "schedule_run_state_conflict",
   SCHEDULE_RUN_TARGET_INVALID: "schedule_run_target_invalid",
   QUEUED_REQUIRES_RUN_AT: "queued_requires_run_at",

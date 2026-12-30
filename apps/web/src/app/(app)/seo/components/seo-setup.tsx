@@ -297,6 +297,15 @@ export function SeoSetupCard({
                   <SeoGoogleConnection
                     onSettings={() => model.openStatistics("search_console")}
                   />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className={cn(SEO_GHOST_EDGE_CLASS, "max-md:min-h-10")}
+                    onClick={() => model.openStatistics()}
+                  >
+                    {t("webAnalytics.connect")}
+                  </Button>
                   {setup.check === "waiting" && goalPage && !checking ? (
                     <SeoMarketPreview
                       model={model}

@@ -13042,6 +13042,17 @@
         "kindsMailCalendar": "Liest Posteingang und Kalender",
         "connectedNotRead": "Verbunden · wird gelesen, wenn ein Briefing oder Termin es braucht",
         "lastRead": "Verbunden · gelesen {when}",
+        "githubTitle": "GitHub-Zugriff",
+        "githubDescription": "Wähle aus, was dein Assistent mit Code, Issues und Pull Requests tun darf. Die aktuelle Verbindung bleibt bis zum Abschluss aktiv.",
+        "githubReadOnly": "Nur lesen",
+        "githubReadWrite": "Lesen und schreiben",
+        "githubRepositories": "Repositories auf GitHub auswählen (neuer Tab)",
+        "githubInstall": "Installiere oder konfiguriere die App und kehre dann zur Autorisierung zurück. Der Zugriff gilt für alle Installationen dieser App, die du nutzen kannst. Öffentliche Repositories können weiterhin lesbar sein.",
+        "githubCancel": "Abbrechen",
+        "githubAuthorize": "Weiter zur Autorisierung",
+        "githubUnavailable": "Der GitHub-Zugriff ist nicht eingerichtet. Bitte den Administrator, die GitHub App einzurichten.",
+        "githubReconnect": "Erneut verbinden und Repository-Zugriff wählen",
+        "githubCheckFailed": "GitHub-Zugriff konnte nicht geprüft werden",
         "connectedTools": "Verbunden",
         "manage": "Verwalten",
         "manageInConnections": "In Verbindungen verwalten"
@@ -15670,7 +15681,7 @@
         "compactSaved": "Briefing: {objective}",
         "indexHelp": "Sagt dem Audit, ob diese Seite bei Google erscheinen soll. Deine Website ändert sich dadurch nicht."
       },
-      "manageStatistics": "Google-Verbindungen",
+      "manageStatistics": "Analytics-Verbindungen",
       "syncStatistics": "Statistiken synchronisieren",
       "all": "Alle",
       "url": "Seiten-URL",
@@ -17104,8 +17115,8 @@
         }
       },
       "statistics": {
-        "title": "Google-Verbindungen",
-        "description": "Verbinde deine Google-Quellen. Statistiken für die ausgewählten Seiten werden automatisch geladen.",
+        "title": "Analytics-Verbindungen",
+        "description": "Verbinde die Quellen, die dieses Audit lesen kann. Google-Statistiken für die ausgewählten Seiten werden automatisch geladen.",
         "provider": "Quelle",
         "ga4": "Google Analytics",
         "search_console": "Search Console",
@@ -17119,8 +17130,8 @@
         "propertiesLoading": "Deine Google-Properties werden geladen…",
         "propertiesFailed": "Properties konnten nicht geladen werden. Versuche es erneut.",
         "noProperties": "Google ist verbunden, aber für dieses Konto ist keine Property verfügbar. Prüfe den Zugriff bei Google oder verbinde ein anderes Konto.",
-        "ownerOnly": "Sokosumi liest die Statistiken über dein Google-Konto.",
-        "shared": "Gespeicherte Statistiken werden in diesem Audit mit deiner Organisation geteilt. Dein Google-Konto bleibt unter deiner Kontrolle.",
+        "ownerOnly": "Sokosumi liest die Statistiken über deine verbundenen Konten.",
+        "shared": "Gespeicherte Statistiken werden in diesem Audit mit deiner Organisation geteilt. Deine Konten bleiben unter deiner Kontrolle.",
         "synced": "Statistiken synchronisiert",
         "readsSearch": "Liest die letzten {days} Tage der Google-Suchdaten.",
         "readsOrganic": "Liest die letzten {days} Tage des Traffics aus der organischen Suche.",
@@ -17132,7 +17143,10 @@
           "search_console": "Suchanfragen, Klicks und Positionen in der Google-Suche",
           "ga4": "Besuche und Seitenaufrufe auf deiner Website"
         },
-        "propertyNotMatching": "Keine Search Console-Property deckt alle ausgewählten Seiten auf {sites} ab. Prüfe die Zugriffsrechte dieses Google-Kontos oder wähle Seiten aus einer einzigen Property."
+        "propertyNotMatching": "Keine Search Console-Property deckt alle ausgewählten Seiten auf {sites} ab. Prüfe die Zugriffsrechte dieses Google-Kontos oder wähle Seiten aus einer einzigen Property.",
+        "plausible": "Plausible",
+        "vercel_analytics": "Vercel Web Analytics",
+        "cloudflare_analytics": "Cloudflare Web Analytics"
       },
       "metrics": {
         "page_views": "Seitenaufrufe",
@@ -17420,12 +17434,25 @@
         "connectShort": "Verbinden",
         "connectedShort": "Verbunden",
         "googleAccount": "Google-Konto",
-        "noneConnected": "Noch keine Quelle verbunden",
+        "noneConnected": "Noch keine Google-Quelle verbunden",
         "options": "Optionen für das Google-Konto",
         "settings": "Statistik-Einstellungen",
         "switchFor": "Konto wechseln: {provider}",
         "notConnected": "Nicht verbunden",
-        "connectedNoData": "Verbunden, aber dieses Konto hat keine Property für diese Seiten"
+        "connectedNoData": "Verbunden, aber dieses Konto hat keine Property für diese Seiten",
+        "keySource": {
+          "activationPending": "Der Schlüssel ist noch nicht bereit. Wiederhole die Prüfung gleich noch einmal.",
+          "approvalEnded": "Diese Verbindung kann nicht mehr abgeschlossen werden. Starte eine neue.",
+          "callbackDone": "Die Quelle ist verbunden. Kehre zum Audit zurück und wähle eine Website.",
+          "callbackWorking": "Dein Schlüssel wird geprüft",
+          "checking": "Verbindung wird geprüft…",
+          "consentFailed": "Der Schlüssel wurde nicht gespeichert. Kehre zum Audit zurück und versuche es erneut.",
+          "needsReconnect": "{provider} akzeptiert den gespeicherten Schlüssel nicht mehr. Verbinde die Quelle mit einem neuen Schlüssel.",
+          "notReadyYet": "Der Schlüssel wird noch gespeichert. Versuche es gleich noch einmal.",
+          "pending": "Die Verbindung ist noch nicht abgeschlossen. Wenn du den Schlüssel eingegeben hast, wiederhole die Prüfung.",
+          "signInRequired": "Melde dich erneut an und verbinde dann die Quelle noch einmal.",
+          "waiting": "Gib den Schlüssel im geöffneten Fenster ein. Wenn du das Fenster geschlossen hast, starte die Verbindung neu."
+        }
       },
       "unavailableTitle": "SEO in diesem Workspace nicht verfügbar",
       "unavailableBody": "Dieses Audit oder diese Auswahl ist in diesem Workspace nicht verfügbar. Prüfe, welcher Workspace geöffnet ist, oder öffne die Audit-Liste.",
@@ -18423,7 +18450,7 @@
         "fix": {
           "connect_search_console": "Search Console verbinden",
           "connect_ga4": "Google Analytics verbinden",
-          "sync": "Google-Verbindungen",
+          "sync": "Analytics-Verbindungen",
           "run_check": "Prüfung starten"
         }
       },
@@ -18957,7 +18984,43 @@
         "showMore": "{count, plural, one {# weiteren Befund anzeigen} other {# weitere Befunde anzeigen}}"
       },
       "reportLanguage": "Audit-Befunde sind auf Englisch. Suchbegriffe und Seitenauszüge stehen im Original.",
-      "scopeEditHelp": "Neue Prüfungen und neue Zeitpläne nutzen diese Änderung. Bestehende Zeitpläne und frühere Berichte behalten ihre Seiten."
+      "scopeEditHelp": "Neue Prüfungen und neue Zeitpläne nutzen diese Änderung. Bestehende Zeitpläne und frühere Berichte behalten ihre Seiten.",
+      "webAnalytics": {
+        "title": "Weitere Analytics-Quellen",
+        "help": "Wähle eine oder mehrere. Neue vollständige Audits lesen die gewählte Website für ihre eigenen Seiten. Der Bericht kann diese Zahlen allen zeigen, die ihn öffnen können.",
+        "measures": {
+          "plausible": "Besucher, Besuche und Seitenaufrufe",
+          "vercel_analytics": "Besucher und Seitenaufrufe eines Vercel-Projekts",
+          "cloudflare_analytics": "Besuche und Seitenaufrufe, aus einer Stichprobe geschätzt"
+        },
+        "key": {
+          "plausible": "Du brauchst einen Stats-API-Schlüssel aus deinen Plausible-Kontoeinstellungen. Du gibst ihn in einem Composio-Fenster ein; Sokosumi speichert ihn nicht.",
+          "vercel_analytics": "Du brauchst ein Vercel-Zugriffstoken für das Team, dem das Projekt gehört. Du gibst es in einem Composio-Fenster ein; Sokosumi speichert es nicht.",
+          "cloudflare_analytics": "Du brauchst ein Cloudflare-API-Token mit den Berechtigungen Account Analytics Read und Account Settings Read. Du gibst es in einem Composio-Fenster ein; Sokosumi speichert es nicht."
+        },
+        "refused": {
+          "plausible": "Plausible hat diesen Schlüssel abgelehnt. Prüfe, ob es ein Stats-API-Schlüssel ist und dein Tarif die Stats API enthält.",
+          "vercel_analytics": "Vercel hat dieses Token abgelehnt. Prüfe, ob es für das Team gilt und Web Analytics für das Projekt aktiv ist.",
+          "cloudflare_analytics": "Cloudflare hat dieses Token abgelehnt. Prüfe, ob es Account Analytics Read und Account Settings Read hat."
+        },
+        "site": "Website",
+        "chooseSite": "Website auswählen",
+        "sitesLoading": "Deine Websites werden geladen…",
+        "noSites": "Dieser Schlüssel kann keine Website lesen. Trenne die Quelle und verbinde sie mit einem anderen Schlüssel.",
+        "reading": "Die letzten 90 Tage werden gelesen…",
+        "failed": "Diese Quelle konnte nicht gelesen werden. Versuche es erneut.",
+        "visitors": "Besucher",
+        "visits": "Besuche",
+        "pageviews": "Seitenaufrufe",
+        "notMeasured": "Nicht gemessen",
+        "sampled": "Aus einer Stichprobe geschätzt",
+        "details": "Top-Seiten und Quellen",
+        "pages": "Seitenaufrufe pro Seite",
+        "sources": "Traffic pro Quelle",
+        "direct": "Direkt oder unbekannt",
+        "disconnectBody": "Sokosumi entfernt den gespeicherten Schlüssel. Neue Audits lesen diese Quelle nicht mehr. Fertige Audits behalten ihre Zahlen.",
+        "connect": "Weitere Analytics-Quellen verbinden"
+      }
     },
     "AdDataConsent": {
       "title": "Anzeigendaten",

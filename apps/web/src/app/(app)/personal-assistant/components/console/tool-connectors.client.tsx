@@ -8,6 +8,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { useContext, useMemo, useRef, useState } from "react";
+import { GithubAccessDialog } from "@/app/personal-assistant/components/github-access-dialog";
 import { LoadErrorState } from "@/components/common/load-error-state";
 import { PageListSearchContext } from "@/components/page-list-search";
 import { PageSearchField } from "@/components/page-search-field";
@@ -137,7 +138,8 @@ export function ToolConnectors({
   const t = useTranslations("App.SokoBot.Integrations");
   const format = useFormatter();
   const now = useNow({ updateInterval: 60_000 });
-  const { busy, connect, disconnect } = useIntegrationActions();
+  const { busy, connect, disconnect, githubOpen, setGithubOpen } =
+    useIntegrationActions();
   // A connect link's search obeys the same limit as a typed one.
   const linkedQuery = (focusProvider ?? "").slice(0, SEARCH_MAX_LENGTH);
   const [localQuery, setLocalQuery] = useState(linkedQuery);
@@ -213,6 +215,14 @@ export function ToolConnectors({
 
   return (
     <div className="space-y-3">
+      {githubOpen && !readOnly && (
+        <GithubAccessDialog
+          apps={integrations.githubApps}
+          busy={busy === "github"}
+          onClose={() => setGithubOpen(false)}
+          onConnect={(access) => connect("github", access)}
+        />
+      )}
       {!pageSearch && !readOnly && (
         <PageSearchField
           maxLength={SEARCH_MAX_LENGTH}
@@ -398,7 +408,12 @@ function ConnectorAction({
       </Button>
     );
   }
-  if (status === "PENDING" || (integration && needsReconnect(integration))) {
+  if (
+    status === "PENDING" ||
+    (integration &&
+      needsReconnect(integration) &&
+      integration.githubAccess !== "reconnect")
+  ) {
     return (
       <Button
         type="button"

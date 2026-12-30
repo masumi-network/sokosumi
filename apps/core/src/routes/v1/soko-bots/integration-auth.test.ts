@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 
+import { mountSokoBotIntegrationByIdRoutes } from "./by-id/integrations";
 import { mountSokoBotIntegrationAuthRoutes } from "./integration-auth";
+import mountConnect from "./me/integrations/[provider]/connect/post";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
@@ -13,7 +15,8 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   return { ...actual, authMiddleware: stubAuthMiddleware };
 });
 
-const { completeMock, finalizeMock } = vi.hoisted(() => ({
+const { completeMock, finalizeMock, connectMock } = vi.hoisted(() => ({
+  connectMock: vi.fn(),
   completeMock: vi.fn(),
   finalizeMock: vi.fn(),
 }));
@@ -24,6 +27,7 @@ vi.mock("@/services/soko-bot-integration-auth.service", () => ({
 
 vi.mock("@/services/soko-bot-integration-connection.service", () => ({
   finalizeSokoBotIntegration: finalizeMock,
+  connectSokoBotIntegration: connectMock,
 }));
 
 const USER_ID = "owner_1";
@@ -47,6 +51,8 @@ function createApp() {
     return await next();
   });
   mountSokoBotIntegrationAuthRoutes(app);
+  mountConnect(app);
+  mountSokoBotIntegrationByIdRoutes(app);
   return app;
 }
 
@@ -57,6 +63,52 @@ function post(body: unknown) {
     body: JSON.stringify(body),
   });
 }
+
+describe.each(["me", "01960001-0001-7001-8001-000000000011"])(
+  "GitHub consent for %s",
+  (target) => {
+    const returnUrl = "https://app.example/return";
+    function connect(githubAccess: string) {
+      return createApp().request(
+        `http://localhost/${target}/integrations/github/connect`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            returnUrl,
+            githubAccess,
+            authConfigId: "broad",
+            userId: "another",
+            provider: "gmail",
+          }),
+        },
+      );
+    }
+
+    it("passes the permission choice without client-supplied identity or auth config", async () => {
+      connectMock.mockResolvedValue({
+        redirectUrl: "https://connect.example/oauth",
+      });
+      expect((await connect("read_write")).status).toBe(200);
+      expect(connectMock).toHaveBeenLastCalledWith({
+        userId: USER_ID,
+        workspaceId: WORKSPACE_ID,
+        provider: "github",
+        returnUrl,
+        githubAccess: "read_write",
+        ...(target === "me"
+          ? {}
+          : { selector: { kind: "id", sokoBotId: target } }),
+      });
+    });
+
+    it("rejects unsupported access levels", async () => {
+      connectMock.mockClear();
+      expect((await connect("admin")).status).toBe(422);
+      expect(connectMock).not.toHaveBeenCalled();
+    });
+  },
+);
 
 describe("Soko Bot integration callback verifier", () => {
   beforeEach(() => {

@@ -722,6 +722,21 @@
       "cli": "seo project-sync-statistics",
       "mcp": "seo_project_sync_statistics"
     },
+    "GET /projects/{id}/seo/web-analytics": {
+      "cli": false,
+      "mcp": false,
+      "reason": "First-party app only (requireFirstPartyUserAuthContext): API keys and MCP tokens get 403."
+    },
+    "GET /projects/{id}/seo/web-analytics/{provider}/sites": {
+      "cli": false,
+      "mcp": false,
+      "reason": "First-party app only (requireFirstPartyUserAuthContext): API keys and MCP tokens get 403."
+    },
+    "POST /projects/{id}/seo/web-analytics/{provider}": {
+      "cli": false,
+      "mcp": false,
+      "reason": "First-party app only (requireFirstPartyUserAuthContext): API keys and MCP tokens get 403."
+    },
     "POST /projects/{id}/seo/statistics/traffic": {
       "cli": false,
       "mcp": false,

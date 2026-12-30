@@ -10,6 +10,7 @@ import type {
   GetProjectSeoWorkspaceData,
   ImportProjectSeoAuditRequest,
   ListSeoAuditsData,
+  ReadSeoWebAnalyticsRequest,
   RecordProjectSeoPageChangeRequest,
   RequestProjectSeoAnalysisRequest,
   SaveProjectSeoBrandTermsRequest,
@@ -35,20 +36,26 @@ import {
   createSeoAuditMonitor,
   createSeoAuditScope,
   getAuditConsoleExports,
+  getAuditWebAnalytics,
   getProjectConsoleExports,
   getProjectSeoWorkspace,
+  getProjectWebAnalytics,
   getSeoAuditWorkspace,
   getSeoAuditWorkspaceMapping,
   importAuditConsoleExport,
   importProjectConsoleExport,
   importProjectSeoAudit,
   importSeoAuditReport,
+  listAuditWebAnalyticsSites,
   listProjectSeoStatisticsProperties,
+  listProjectWebAnalyticsSites,
   listSeoAuditStatisticsProperties,
   listSeoAudits,
   type RequestSeoCrawlNext,
   readAuditSiteTraffic,
+  readAuditWebAnalytics,
   readProjectSiteTraffic,
+  readProjectWebAnalytics,
   recordProjectSeoPageChange,
   recordSeoAuditPageChange,
   requestProjectSeoAnalysis,
@@ -74,6 +81,7 @@ import {
 import { withUnauthorizedCoreRedirect } from "@/lib/auth/handle-unauthorized-core-error";
 import { createCoreGeneratedClient } from "@/lib/clients/core.client";
 import { executeCoreOperation } from "@/lib/clients/core.request";
+import type { SeoKeyProvider } from "@/lib/seo/connection-provider";
 import type { SeoOwner } from "@/lib/seo/owner";
 
 export type SeoWorkspaceQuery = NonNullable<
@@ -81,6 +89,50 @@ export type SeoWorkspaceQuery = NonNullable<
 >;
 
 export const seoServiceNoRedirect = {
+  async savedWebAnalytics(owner: SeoOwner) {
+    const response = await executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? getAuditWebAnalytics
+          : getProjectWebAnalytics)({ client, path: { id: owner.id } }),
+      "Failed to load web analytics",
+    );
+    return response.data;
+  },
+  async webAnalyticsSites(owner: SeoOwner, provider: SeoKeyProvider) {
+    const response = await executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? listAuditWebAnalyticsSites
+          : listProjectWebAnalyticsSites)({
+          client,
+          path: { id: owner.id, provider },
+        }),
+      "Failed to list web analytics sites",
+    );
+    return response.data;
+  },
+  async readWebAnalytics(
+    owner: SeoOwner,
+    provider: SeoKeyProvider,
+    body: ReadSeoWebAnalyticsRequest,
+  ) {
+    const response = await executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? readAuditWebAnalytics
+          : readProjectWebAnalytics)({
+          client,
+          path: { id: owner.id, provider },
+          body,
+        }),
+      "Failed to read web analytics",
+    );
+    return response.data;
+  },
   async siteTraffic(owner: SeoOwner, body: SeoSiteTrafficInput) {
     const response = await executeCoreOperation(
       createCoreGeneratedClient,

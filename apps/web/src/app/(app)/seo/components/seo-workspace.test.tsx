@@ -713,7 +713,7 @@ describe("SEO workspace integration", () => {
       screen.getAllByRole("button", { name: "Set up statistics" })[0],
     );
     expect(
-      await screen.findByRole("dialog", { name: "Google connections" }),
+      await screen.findByRole("dialog", { name: "Analytics connections" }),
     ).toBeVisible();
   });
 
@@ -7910,7 +7910,7 @@ describe("SEO workspace integration", () => {
     await openStatisticsSetup(userEvent);
     // No account yet: each source asks for its account. The property fields follow the approval.
     const dialog = await screen.findByRole("dialog", {
-      name: "Google connections",
+      name: "Analytics connections",
     });
     for (const name of ["Connect Search Console", "Connect Google Analytics"])
       expect(await within(dialog).findByRole("button", { name })).toBeVisible();
@@ -7922,7 +7922,7 @@ describe("SEO workspace integration", () => {
     ).toBeNull();
     expect(
       within(dialog).getByText(
-        "Saved statistics are shared within this audit in your organization. Your Google account stays under your control.",
+        "Saved statistics are shared within this audit in your organization. Your accounts stay under your control.",
       ),
     ).toBeVisible();
   });

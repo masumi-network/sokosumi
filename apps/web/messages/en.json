@@ -13042,6 +13042,17 @@
         "kindsMailCalendar": "Reads your inbox and calendar",
         "connectedNotRead": "Connected · read when a briefing or meeting needs it",
         "lastRead": "Connected · read {when}",
+        "githubTitle": "GitHub access",
+        "githubDescription": "Choose what your assistant can do with code, issues and pull requests. Your current connection stays active until you finish.",
+        "githubReadOnly": "Read only",
+        "githubReadWrite": "Read and write",
+        "githubRepositories": "Choose repositories on GitHub (new tab)",
+        "githubInstall": "Install or configure the app, then return here to authorize it. Access covers all installations of this app that you can use. Public repositories may still be readable.",
+        "githubCancel": "Cancel",
+        "githubAuthorize": "Continue to authorization",
+        "githubUnavailable": "GitHub access is not configured. Ask your administrator to set up the GitHub App.",
+        "githubReconnect": "Reconnect to choose repository access",
+        "githubCheckFailed": "Could not verify GitHub access",
         "connectedTools": "Connected",
         "manage": "Manage",
         "manageInConnections": "Manage in connections"
@@ -15670,7 +15681,7 @@
         "compactSaved": "Brief: {objective}",
         "indexHelp": "Tells the audit whether this page should appear in Google. It does not change your site."
       },
-      "manageStatistics": "Google connections",
+      "manageStatistics": "Analytics connections",
       "syncStatistics": "Sync statistics",
       "all": "All",
       "url": "Page URL",
@@ -17104,8 +17115,8 @@
         }
       },
       "statistics": {
-        "title": "Google connections",
-        "description": "Connect your Google sources. Statistics for the selected pages load automatically.",
+        "title": "Analytics connections",
+        "description": "Connect the sources this audit can read. Google statistics for the selected pages load automatically.",
         "provider": "Source",
         "ga4": "Google Analytics",
         "search_console": "Search Console",
@@ -17119,8 +17130,8 @@
         "propertiesLoading": "Loading your Google properties…",
         "propertiesFailed": "Failed to load properties. Try again.",
         "noProperties": "Google is connected, but this account has no available properties. Check its access in Google or connect a different account.",
-        "ownerOnly": "Sokosumi uses your Google account to read statistics.",
-        "shared": "Saved statistics are shared within this audit in your organization. Your Google account stays under your control.",
+        "ownerOnly": "Sokosumi uses your connected accounts to read statistics.",
+        "shared": "Saved statistics are shared within this audit in your organization. Your accounts stay under your control.",
         "synced": "Statistics synced",
         "readsSearch": "Reads the last {days} days of Google search data.",
         "readsOrganic": "Reads the last {days} days of organic search traffic.",
@@ -17132,7 +17143,10 @@
           "search_console": "Searches, clicks and positions in Google Search",
           "ga4": "Visits and page views on your site"
         },
-        "propertyNotMatching": "No Search Console property covers all selected pages on {sites}. Check this Google account’s property access or select pages from one property."
+        "propertyNotMatching": "No Search Console property covers all selected pages on {sites}. Check this Google account’s property access or select pages from one property.",
+        "plausible": "Plausible",
+        "vercel_analytics": "Vercel Web Analytics",
+        "cloudflare_analytics": "Cloudflare Web Analytics"
       },
       "metrics": {
         "page_views": "Page views",
@@ -17420,12 +17434,25 @@
         "connectShort": "Connect",
         "connectedShort": "Connected",
         "googleAccount": "Google account",
-        "noneConnected": "No source connected yet",
+        "noneConnected": "No Google source connected yet",
         "options": "Google account options",
         "settings": "Statistics settings",
         "switchFor": "Switch account: {provider}",
         "notConnected": "Not connected",
-        "connectedNoData": "Connected, but this account has no property for these pages"
+        "connectedNoData": "Connected, but this account has no property for these pages",
+        "keySource": {
+          "activationPending": "The key is not ready yet. Retry the verification in a moment.",
+          "approvalEnded": "This connection can no longer finish. Start a new one.",
+          "callbackDone": "The source is connected. Return to the audit and choose a site.",
+          "callbackWorking": "Verifying your key",
+          "checking": "Checking the connection…",
+          "consentFailed": "The key was not saved. Return to the audit and try again.",
+          "needsReconnect": "{provider} no longer accepts the saved key. Reconnect with a new key.",
+          "notReadyYet": "The key is still being saved. Retry in a moment.",
+          "pending": "The connection is not finished yet. If you entered the key, retry the verification.",
+          "signInRequired": "Sign in again, then connect the source again.",
+          "waiting": "Enter the key in the window that opened. If you closed that window, start a new connection."
+        }
       },
       "unavailableTitle": "SEO unavailable in this workspace",
       "unavailableBody": "This audit or selection is unavailable in this workspace. Check which workspace is open or return to the audit list.",
@@ -18423,7 +18450,7 @@
         "fix": {
           "connect_search_console": "Connect Search Console",
           "connect_ga4": "Connect Google Analytics",
-          "sync": "Google connections",
+          "sync": "Analytics connections",
           "run_check": "Run a check"
         }
       },
@@ -18957,7 +18984,43 @@
         "showMore": "{count, plural, one {Show # more finding} other {Show # more findings}}"
       },
       "reportLanguage": "Audit findings are in English. Search terms and page excerpts retain their original wording.",
-      "scopeEditHelp": "New checks and new schedules use this change. Existing schedules and past reports keep their pages."
+      "scopeEditHelp": "New checks and new schedules use this change. Existing schedules and past reports keep their pages.",
+      "webAnalytics": {
+        "title": "Other analytics",
+        "help": "Choose one or more. New full audits read the site you choose for their own pages, and the report can show those numbers to everyone who can open it.",
+        "measures": {
+          "plausible": "Visitors, visits and page views",
+          "vercel_analytics": "Visitors and page views of a Vercel project",
+          "cloudflare_analytics": "Visits and page views, estimated from a sample"
+        },
+        "key": {
+          "plausible": "You need a Stats API key from your Plausible account settings. You enter it in a Composio window; Sokosumi does not store it.",
+          "vercel_analytics": "You need a Vercel access token for the team that owns the project. You enter it in a Composio window; Sokosumi does not store it.",
+          "cloudflare_analytics": "You need a Cloudflare API token with the permissions Account Analytics Read and Account Settings Read. You enter it in a Composio window; Sokosumi does not store it."
+        },
+        "refused": {
+          "plausible": "Plausible refused this key. Check that it is a Stats API key and that your plan includes the Stats API.",
+          "vercel_analytics": "Vercel refused this token. Check that it covers the team and that Web Analytics is on for the project.",
+          "cloudflare_analytics": "Cloudflare refused this token. Check that it has Account Analytics Read and Account Settings Read."
+        },
+        "site": "Site",
+        "chooseSite": "Choose a site",
+        "sitesLoading": "Loading your sites…",
+        "noSites": "This key can read no site. Disconnect the source, then connect it with another key.",
+        "reading": "Reading the last 90 days…",
+        "failed": "Could not read this source. Try again.",
+        "visitors": "Visitors",
+        "visits": "Visits",
+        "pageviews": "Page views",
+        "notMeasured": "Not measured",
+        "sampled": "Estimated from a sample",
+        "details": "Top pages and sources",
+        "pages": "Page views by page",
+        "sources": "Traffic by source",
+        "direct": "Direct or unknown",
+        "disconnectBody": "Sokosumi removes the saved key. New audits no longer read this source. Audits that are finished keep their numbers.",
+        "connect": "Connect other analytics"
+      }
     },
     "AdDataConsent": {
       "title": "Ad data",

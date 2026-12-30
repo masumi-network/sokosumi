@@ -21,6 +21,12 @@ import {
   runEvalIntegrationTool,
 } from "@/services/evals/eval-integration-world";
 
+import {
+  GithubToolRefusedError,
+  githubToolPolicy,
+  isGithubReadTool,
+} from "./soko-bot-github.service";
+
 /** The account and its actual Composio execution identity, independent of UI. */
 export interface ComposioIntegrationAccount {
   provider: SokoBotIntegrationProvider;
@@ -222,15 +228,25 @@ export async function listIntegrationTools(
   if (refusal) throw new SokoBotIntegrationError(refusal);
   if (inEvalWorld(integration))
     return listEvalIntegrationTools(integration.provider.id, options);
+  const github =
+    integration.provider.id === "github"
+      ? await githubToolPolicy(integration.composioAccountId)
+      : undefined;
   const composio = await requireComposio();
   const query = options.query?.trim() || undefined;
   const pinnedSlugs = pinnedReadToolSlugs(integration.provider.id, query);
-  const search = (words?: string) =>
-    composio.tools.getRawComposioTools({
-      toolkits: [integration.provider.id],
-      search: words,
-      limit: options.limit,
-    });
+  const search = async (words?: string) => {
+    const tools = await composio.tools.getRawComposioTools(
+      github && !words
+        ? { tools: github.tools }
+        : {
+            toolkits: [integration.provider.id],
+            search: words,
+            limit: github ? 100 : options.limit,
+          },
+    );
+    return github ? tools.filter((tool) => github.allows(tool.slug)) : tools;
+  };
   const [pinned, exact] = await withComposio("list tools", () =>
     Promise.all([
       pinnedSlugs.length
@@ -258,7 +274,10 @@ export async function listIntegrationTools(
   const first = pinnedSlugs.flatMap(
     (slug) =>
       pinned.find(
-        (tool) => tool.slug === slug && tool.tags?.includes(READ_ONLY_TAG),
+        (tool) =>
+          tool.slug === slug &&
+          (!github || github.allows(slug)) &&
+          tool.tags?.includes(READ_ONLY_TAG),
       ) ?? [],
   );
   const tools = [
@@ -270,7 +289,9 @@ export async function listIntegrationTools(
     name: tool.name,
     description: tool.description ?? null,
     inputSchema: tool.inputParameters ?? null,
-    readOnly: tool.tags?.includes(READ_ONLY_TAG) ?? false,
+    readOnly:
+      (!github || isGithubReadTool(tool.slug)) &&
+      (tool.tags?.includes(READ_ONLY_TAG) ?? false),
   }));
 }
 
@@ -329,6 +350,15 @@ export async function readIntegrationTool(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const slug = integrationToolSlug(integration, tool);
+  if (
+    integration.provider.id === "github" &&
+    !isGithubReadTool(slug) &&
+    !inEvalWorld(integration)
+  ) {
+    throw new GithubToolRefusedError(
+      "Only listed GitHub read tools can run through read_integration_tool.",
+    );
+  }
   const readOnly = inEvalWorld(integration)
     ? evalWorldTool(() =>
         isEvalIntegrationToolReadOnly(integration.provider.id, slug),
@@ -545,6 +575,15 @@ export async function executeIntegrationTool(
         runEvalIntegrationTool(integration.provider.id, slug, normalizedArgs),
       ),
     );
+  if (integration.provider.id === "github") {
+    const github = await githubToolPolicy(integration.composioAccountId);
+    if (!github.allows(slug))
+      throw new GithubToolRefusedError(
+        github.access === "read_only"
+          ? "GitHub is read-only. Use only the listed read tools. Ask the owner to reconnect for writes."
+          : "This GitHub action is outside the allowed repository tools. Do not retry it.",
+      );
+  }
   const mode = integrationFixtureMode();
   const key = fixtureKey(slug, normalizedArgs);
   const file = path.join(fixtureDir(), `${key}.json`);

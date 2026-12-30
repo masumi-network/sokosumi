@@ -81,6 +81,7 @@ import {
   resolveSiteIndexAction,
   sameSiteIndexLink,
 } from "./seo-site-search-console";
+import { auditTrafficAccess } from "./seo-web-analytics.service";
 import { createTaskForActor } from "./task-domain.service";
 
 async function requireSeoTaskProject(
@@ -266,6 +267,8 @@ export async function requestProjectSeoAnalysisInTransaction(
     searchConsoleAccess?: AuditSearchConsoleProof | null;
     /** Optional GA4 grant. Absent means the audit reads no Google Analytics. */
     analyticsAccess?: AuditGoogleAnalyticsProof;
+    /** False for a monitor no person approved, such as a CMO one. */
+    ownerWebAnalytics?: boolean;
     pages?: AuditPage[];
     frozenScopeVersion?: number;
     monitor?: SeoMonitorPlan;
@@ -398,6 +401,11 @@ export async function requestProjectSeoAnalysisInTransaction(
     },
     tx,
   );
+  // The owner's own web analytics choices.
+  const trafficAccess =
+    input.kind === "audit_full" && options.ownerWebAnalytics !== false
+      ? await auditTrafficAccess(actor, tx)
+      : undefined;
   const request: Prisma.InputJsonObject = {
     ...packet,
     ...(experiment && { experimentAssignment: experiment.assignment }),
@@ -408,6 +416,7 @@ export async function requestProjectSeoAnalysisInTransaction(
       options.analyticsAccess && {
         analyticsAccess: { ...options.analyticsAccess },
       }),
+    ...(trafficAccess?.length && { trafficAccess }),
     ...((input.fullAuditPrice || input.lightAudit) && {
       fullAuditBillingContext: fullAuditBillingContext(task),
     }),
