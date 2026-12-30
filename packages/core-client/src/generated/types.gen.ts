@@ -10211,6 +10211,10 @@ export type UpdateOrganizationSubscriptionSeats = {
      * Desired purchased seat count
      */
     seats: number;
+    /**
+     * The purchased seat count shown when `seats` was chosen. The change is refused when the subscription no longer has it
+     */
+    expectedCurrentSeats: number;
 };
 
 export type TeamStandup = {
@@ -55140,7 +55144,7 @@ export type ClaimCouponErrors = {
         };
     };
     /**
-     * Forbidden
+     * Forbidden - You must be an owner or admin of the organization
      */
     403: {
         error: string;
@@ -78596,7 +78600,7 @@ export type PutOrganizationsByIdSubscriptionSeatsErrors = {
         };
     };
     /**
-     * Conflict - Another seat change is running, or the count has just changed
+     * Conflict - Another seat change is running, or the count is no longer the expected one
      */
     409: {
         error: string;

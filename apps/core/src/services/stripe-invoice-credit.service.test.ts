@@ -19,6 +19,7 @@ const updateNotificationsMock = vi.fn();
 const resolveOrganizationBillingPlanMock = vi.fn();
 const retrieveCustomerMock = vi.fn();
 const isInvoicePaymentReturnedMock = vi.fn();
+const listInvoiceLinesMock = vi.fn();
 const captureExceptionMock = vi.fn();
 const userUpdateMock = vi.fn();
 const organizationUpdateMock = vi.fn();
@@ -54,6 +55,7 @@ vi.mock("@/clients/stripe.client", () => ({
   stripeClient: {
     isInvoicePaymentReturned: (...args: unknown[]) =>
       isInvoicePaymentReturnedMock(...args),
+    listInvoiceLines: (...args: unknown[]) => listInvoiceLinesMock(...args),
     retrieveCustomer: (...args: unknown[]) => retrieveCustomerMock(...args),
   },
 }));
@@ -706,6 +708,34 @@ describe("handleInvoicePaidEvent", () => {
       .calls[0][0] as CreatedTransactionCall;
     // 7229 / 2500 of a seat at this catalog's 1750 credits per seat.
     expect(createCall.data.amount).toBe(convertCreditsToCents(5060));
+  });
+
+  it("counts a proration that is only on the invoice's second page of lines", async () => {
+    mockSubscriptionCatalog();
+    const invoice = createInvoice({
+      amountPaid: 3750,
+      billingReason: "subscription_update",
+      id: "in_long",
+      lines: [
+        { amount: 5000, productId: "prod_starter", quantity: 2 },
+        { amount: -1250, productId: "prod_starter", quantity: 1 },
+      ],
+    });
+    listInvoiceLinesMock.mockResolvedValue(invoice.lines.data);
+
+    const { handleInvoicePaidEvent } = await import(
+      "./stripe-invoice-credit.service"
+    );
+    await handleInvoicePaidEvent({
+      ...invoice,
+      lines: { data: invoice.lines.data.slice(0, 1), has_more: true },
+    } as never);
+
+    expect(listInvoiceLinesMock).toHaveBeenCalledExactlyOnceWith("in_long");
+    const createCall = createTransactionMock.mock
+      .calls[0][0] as CreatedTransactionCall;
+    // 3750 / 2500 of a seat at this catalog's 1750 credits per seat.
+    expect(createCall.data.amount).toBe(convertCreditsToCents(2625));
   });
 
   it("grants nothing for a reduction invoice that adds to the balance", async () => {

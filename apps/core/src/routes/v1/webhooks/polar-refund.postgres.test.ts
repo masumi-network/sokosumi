@@ -37,15 +37,22 @@ import { testSchemaNames } from "@/test/split-layout";
 import router from "./index";
 
 const m = vi.hoisted(() => ({
+  captureMessage: vi.fn(),
+  getPolarDispute: vi.fn(),
   getPolarOrder: vi.fn(),
   listPolarProducts: vi.fn(),
   verifyPolarWebhook: vi.fn(),
 }));
 
 vi.mock("@/clients/polar.client", () => ({
+  getPolarDispute: m.getPolarDispute,
   getPolarOrder: m.getPolarOrder,
   listPolarProducts: m.listPolarProducts,
   verifyPolarWebhook: m.verifyPolarWebhook,
+}));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureMessage: m.captureMessage,
 }));
 vi.mock("@/lib/auth", () => ({
   auth: { api: { getSession: vi.fn(), verifyApiKey: vi.fn() } },
@@ -116,7 +123,13 @@ async function grantMonth(
       data: {
         amount: -spent * CREDIT,
         organizationId: ORGANIZATION,
-        creditConsumptions: { create: { amount: spent * CREDIT, bucketId } },
+        creditConsumptions: {
+          create: {
+            amount: spent * CREDIT,
+            bucketId,
+            createdAt: new Date(Date.now() - 3_600_000),
+          },
+        },
       },
     });
   }
@@ -143,7 +156,12 @@ async function refund(orderId: string): Promise<number> {
 }
 
 /** Delivers a dispute of one CMO plan order. */
-async function dispute(orderId: string, status = "needs_response") {
+async function dispute(
+  orderId: string,
+  status = "needs_response",
+  { openedAt = new Date(), statusNow = status } = {},
+) {
+  m.getPolarDispute.mockResolvedValueOnce({ status: statusNow });
   m.getPolarOrder.mockResolvedValueOnce({
     id: orderId,
     metadata: {},
@@ -152,7 +170,12 @@ async function dispute(orderId: string, status = "needs_response") {
   return await deliver({
     type: status === "needs_response" ? "dispute.created" : "dispute.updated",
     timestamp: "2026-11-20T09:00:00.000Z",
-    data: { id: `dispute-${orderId}`, order_id: orderId, status },
+    data: {
+      id: `dispute-${orderId}`,
+      created_at: openedAt.toISOString(),
+      order_id: orderId,
+      status,
+    },
   });
 }
 
@@ -287,6 +310,33 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
     expect(await consumed(bucketId)).toEqual([7_000n, 18_000n]);
   });
 
+  it("takes nothing when the opening arrives after the win", async () => {
+    const orderId = `order-${randomUUID()}`;
+    const bucketId = await grantMonth(orderId, 0);
+
+    expect(await dispute(orderId, "won")).toBe(200);
+    expect(await dispute(orderId, "needs_response", { statusNow: "won" })).toBe(
+      200,
+    );
+
+    expect(await consumed(bucketId)).toEqual([]);
+  });
+
+  it("alerts with what a won dispute took, not with what was spent or written off before", async () => {
+    const orderId = `order-${randomUUID()}`;
+    await grantMonth(orderId, 0, { spent: 7_000n });
+    const openedAt = new Date();
+    expect(await dispute(orderId, "needs_response", { openedAt })).toBe(200);
+    m.captureMessage.mockClear();
+
+    expect(await dispute(orderId, "won", { openedAt })).toBe(200);
+
+    expect(m.captureMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("18000 credits were taken"),
+      expect.anything(),
+    );
+  });
+
   it("takes nothing when the only event is a won dispute", async () => {
     const orderId = `order-${randomUUID()}`;
     const bucketId = await grantMonth(orderId, 0);
@@ -405,7 +455,7 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
 
     it.each([
       ["refund", refund],
-      ["dispute", dispute],
+      ["dispute", (orderId: string) => dispute(orderId)],
     ])(
       "grants nothing for an order whose %s Polar delivered before its payment",
       async (_name, returned) => {

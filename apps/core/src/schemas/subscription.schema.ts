@@ -59,6 +59,11 @@ export const updateOrganizationSubscriptionSeatsSchema = z
       description: "Desired purchased seat count",
       example: 3,
     }),
+    expectedCurrentSeats: z.number().int().min(1).openapi({
+      description:
+        "The purchased seat count shown when `seats` was chosen. The change is refused when the subscription no longer has it",
+      example: 2,
+    }),
   })
   .openapi("UpdateOrganizationSubscriptionSeats");
 

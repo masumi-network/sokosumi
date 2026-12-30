@@ -127,8 +127,11 @@ const base = baseFile(
 async function loadCore() {
   const { default: db } = await import("@/lib/db/prisma");
   const { createNetworkScope } = await import("@/lib/db/network-scope");
-  const { handleInvoicePaidEvent: deliver, handlePaymentReturned: takeBack } =
-    await import("@/services/stripe-invoice-credit.service");
+  const {
+    getCreditsTakenForPayment: takenCredits,
+    handleInvoicePaidEvent: deliver,
+    handlePaymentReturned: takeBack,
+  } = await import("@/services/stripe-invoice-credit.service");
   const { invoiceAdminService: admin } = await import(
     "@/services/invoice-admin.service"
   );
@@ -137,9 +140,13 @@ async function loadCore() {
     ledger: createNetworkScope("mainnet").networkDb,
     deliver,
     takeBack,
+    takenCredits,
     admin,
   };
 }
+/** 10^10 ledger units are one credit. */
+const CREDIT = 10_000_000_000n;
+const PAYMENT = { chargeId: "ch_1", paymentIntentId: "pi_1" };
 let core: Awaited<ReturnType<typeof loadCore>>;
 let copy: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
 const enabled =
@@ -645,8 +652,8 @@ describe.runIf(enabled)(
           const [period, topUp] = await taken(f);
 
           state.invoice = data;
-          await Promise.all([core.takeBack("pi_1"), core.takeBack("pi_1")]);
-          await core.takeBack("pi_1");
+          await Promise.all([core.takeBack(PAYMENT), core.takeBack(PAYMENT)]);
+          await core.takeBack(PAYMENT);
 
           expect(await taken(f)).toEqual([
             { left: 0n, taken: [period.left] },
@@ -679,7 +686,7 @@ describe.runIf(enabled)(
         state.receipts = [];
         state.readReturned = async () => true;
 
-        await core.takeBack("pi_1");
+        await core.takeBack(PAYMENT);
         await core.deliver(data);
         // Stripe delivers the payment again.
         await core.deliver(data);
@@ -737,7 +744,7 @@ describe.runIf(enabled)(
         const delivery = core.deliver(data);
         await read.promise;
         let settled = false;
-        const takeBack = core.takeBack("pi_1").then(() => {
+        const takeBack = core.takeBack(PAYMENT).then(() => {
           settled = true;
         });
         const client = new Client({ connectionString: copy.url });
@@ -779,11 +786,68 @@ describe.runIf(enabled)(
         });
 
         state.invoice = data;
-        await core.takeBack("pi_1");
+        await core.takeBack(PAYMENT);
 
         expect(await taken(f)).toEqual([
           { left: 0n, taken: [expect.any(BigInt)] },
         ]);
+      });
+
+      it("counts only what the return took, not what was spent meanwhile", async () => {
+        const f = await fixture("returned-counted", false);
+        const data = invoice(f, "recurring");
+        state.invoice = data;
+        await core.deliver(data);
+        const bucket = await core.ledger.creditBucket.findFirstOrThrow({
+          where: { referenceId: { contains: `:in_${f.name}` } },
+        });
+        const opened = new Date();
+        const event = await core.db.taskEvent.create({
+          data: { taskId: f.taskId, status: "RUNNING", network: "mainnet" },
+          select: { id: true },
+        });
+        await core.ledger.transaction.create({
+          data: {
+            amount: -CREDIT,
+            userId: f.userId,
+            taskEventCharges: {
+              create: { taskEventId: event.id, network: "mainnet" },
+            },
+            creditConsumptions: {
+              create: { amount: CREDIT, bucketId: bucket.id },
+            },
+          },
+        });
+        expect(await core.takenCredits(PAYMENT, opened)).toBe(0);
+
+        await core.takeBack(PAYMENT);
+
+        expect(await core.takenCredits(PAYMENT, opened)).toBe(
+          Number(bucket.amount / CREDIT) - 1,
+        );
+        expect(await core.takenCredits(PAYMENT, new Date())).toBe(0);
+      });
+
+      it("admin mark-paid reports a returned payment, granted before or not", async () => {
+        for (const granted of [true, false]) {
+          const f = await fixture(`returned-admin-${granted}`, false);
+          const data = {
+            ...invoice(f, "one-time"),
+            created: Math.floor(Date.now() / 1000),
+          } as Stripe.Invoice;
+          state.invoice = data;
+          state.readReturned = async () => false;
+          if (granted) await core.deliver(data);
+          state.readReturned = async () => true;
+
+          await expect(
+            core.admin.markInvoicePaid(`in_${f.name}`),
+          ).rejects.toThrow("was returned");
+
+          expect((await taken(f)).map(({ left }) => left)).toEqual(
+            granted ? [0n] : [],
+          );
+        }
       });
 
       it("keeps the current billing link when an old customer's payment returns", async () => {
@@ -797,7 +861,7 @@ describe.runIf(enabled)(
         state.customerMetadata = { customerType: "user", userId: f.userId };
 
         state.invoice = data;
-        await core.takeBack("pi_1");
+        await core.takeBack(PAYMENT);
 
         expect(await taken(f)).toEqual([
           { left: 0n, taken: [expect.any(BigInt)] },

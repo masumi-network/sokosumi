@@ -11,6 +11,7 @@ import {
   createPolarCheckout,
   createPolarCustomerPortalUrl,
   ensurePolarOrganizationCustomer,
+  getPolarDispute,
   listPolarProducts,
   revokePolarSubscription,
   updatePolarCustomerBilling,
@@ -726,5 +727,25 @@ describe("plan changes and the customer portal", () => {
         returnUrl: "https://app.cmo.xyz/",
       }),
     ).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+describe("getPolarDispute", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [403, null],
+    [404, "rejects"],
+  ])("answers a %i from Polar with %s", async (status, outcome) => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ error: "Refused", detail: "Refused" }, { status }),
+    );
+
+    const read = getPolarDispute("dispute_1");
+
+    if (outcome === null) expect(await read).toBeNull();
+    else await expect(read).rejects.toThrow();
   });
 });

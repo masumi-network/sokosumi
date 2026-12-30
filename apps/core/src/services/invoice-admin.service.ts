@@ -12,7 +12,10 @@ import { findStripeInvoiceGrant } from "@/lib/credits/grant";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { stripeCustomerBillingService } from "@/services/stripe-customer-billing.service";
-import { handleInvoicePaidEvent } from "@/services/stripe-invoice-credit.service";
+import {
+  handleInvoicePaidEvent,
+  isPaymentReturned,
+} from "@/services/stripe-invoice-credit.service";
 
 /** Core owns admin one-time credit invoice issuance. */
 
@@ -422,6 +425,18 @@ async function grantCreditsForPaidInvoice(
   }
 
   await handleInvoicePaidEvent(paidInvoice);
+
+  // The grant refuses a returned payment and takes back what it had given.
+  if (
+    await isPaymentReturned({
+      id: paidInvoice.id,
+      amount_paid: paidInvoice.amount_paid,
+    })
+  ) {
+    throw new InvoiceValidationError(
+      "The payment for this invoice was returned, so it grants no credits.",
+    );
+  }
 
   // handleInvoicePaidEvent can return early without granting (no line
   // items, nothing grantable for the billing reason), leaving the invoice

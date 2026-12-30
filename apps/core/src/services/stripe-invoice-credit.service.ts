@@ -26,7 +26,7 @@ import {
   grant,
   type StripeInvoiceGrant,
 } from "@/lib/credits/grant";
-import { writeOff } from "@/lib/credits/write-off";
+import { sumWrittenOffCredits, writeOff } from "@/lib/credits/write-off";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -594,6 +594,39 @@ async function takeBackInvoiceCredits(invoiceId: string): Promise<void> {
   );
 }
 
+/** A charge that a refund or dispute event names. */
+interface StripeChargeRef {
+  chargeId: string;
+  /** Null for a payment made by a direct charge. */
+  paymentIntentId: string | null;
+}
+
+async function findInvoiceIdsOfPayment({
+  chargeId,
+  paymentIntentId,
+}: StripeChargeRef): Promise<string[]> {
+  return paymentIntentId
+    ? await stripeClient.getInvoiceIdsOfPaymentIntent(paymentIntentId)
+    : await stripeClient.getInvoiceIdsOfCharge(chargeId);
+}
+
+/** The credits a payment's return took from what its invoices granted. */
+export async function getCreditsTakenForPayment(
+  payment: StripeChargeRef,
+  since: Date,
+): Promise<number> {
+  const scope = createNetworkScope("mainnet");
+  const invoiceIds = await findInvoiceIdsOfPayment(payment);
+  const bucketIds = await Promise.all(
+    invoiceIds.map((invoiceId) => findStripeInvoiceBucketIds(scope, invoiceId)),
+  );
+  return await sumWrittenOffCredits({
+    scope,
+    bucketIds: bucketIds.flat(),
+    since,
+  });
+}
+
 /**
  * A payment was refunded, in part too, or its dispute opened: what is left of
  * the credits its invoice granted is written off, spent credits stay spent.
@@ -601,10 +634,9 @@ async function takeBackInvoiceCredits(invoiceId: string): Promise<void> {
  * reads the payment's state itself and grants nothing.
  */
 export async function handlePaymentReturned(
-  paymentIntentId: string,
+  payment: StripeChargeRef,
 ): Promise<void> {
-  const invoiceIds =
-    await stripeClient.getInvoiceIdsOfPaymentIntent(paymentIntentId);
+  const invoiceIds = await findInvoiceIdsOfPayment(payment);
   for (const invoiceId of invoiceIds) {
     // Only waits for a grant in flight. The write-off cannot run in here: its
     // Serializable snapshot would be older than what that grant commits.
@@ -615,7 +647,7 @@ export async function handlePaymentReturned(
   }
 }
 
-async function isPaymentReturned(invoice: {
+export async function isPaymentReturned(invoice: {
   id: string;
   amount_paid: number;
 }): Promise<boolean> {
@@ -686,7 +718,9 @@ export async function handleInvoicePaidEvent(
     env.STRIPE_PRO_SUBSCRIPTION_PRODUCT_ID,
   ]);
 
-  const lineItems = invoice.lines?.data;
+  const lineItems = invoice.lines?.has_more
+    ? await stripeClient.listInvoiceLines(invoiceId)
+    : invoice.lines?.data;
   if (!lineItems || lineItems.length === 0) {
     return;
   }

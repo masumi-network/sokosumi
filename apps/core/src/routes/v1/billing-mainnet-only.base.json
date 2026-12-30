@@ -2801,7 +2801,12 @@
         "vary": "Origin"
       },
       "bodyText": "{\"data\":{\"seats\":3,\"scheduledReduction\":null},\"meta\":{\"timestamp\":\"<TS>\"}}",
-      "providers": [],
+      "providers": [
+        {
+          "provider": "stripeClient.retrieveSubscriptionWithItems",
+          "args": ["sub_stripe_28_2"]
+        }
+      ],
       "statements": [
         {
           "text": "SELECT \"shared\".\"session\".\"id\", \"shared\".\"session\".\"expiresAt\", \"shared\".\"session\".\"token\", \"shared\".\"session\".\"createdAt\", \"shared\".\"session\".\"updatedAt\", \"shared\".\"session\".\"ipAddress\", \"shared\".\"session\".\"userAgent\", \"shared\".\"session\".\"userId\", \"shared\".\"session\".\"impersonatedBy\", \"shared\".\"session\".\"activeOrganizationId\" FROM \"shared\".\"session\" WHERE \"shared\".\"session\".\"token\" = $1 LIMIT $2 OFFSET $3",
@@ -2852,6 +2857,104 @@
             "<TS>",
             "<TS>",
             "0"
+          ]
+        },
+        {
+          "text": "BEGIN",
+          "values": []
+        },
+        {
+          "text": "SELECT \"shared\".\"Lock\".\"id\" FROM \"shared\".\"Lock\" WHERE (\"shared\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+          "values": [
+            "organization-seats:11111111-1111-4111-8111-111111111105",
+            "0"
+          ]
+        },
+        {
+          "text": "INSERT INTO \"shared\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"shared\".\"Lock\".\"id\"",
+          "values": [
+            "<UUID>",
+            "<TS>",
+            "<TS>",
+            "organization-seats:11111111-1111-4111-8111-111111111105",
+            false
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"Lock\".\"id\", \"shared\".\"Lock\".\"createdAt\", \"shared\".\"Lock\".\"updatedAt\", \"shared\".\"Lock\".\"key\", \"shared\".\"Lock\".\"isLocked\", \"shared\".\"Lock\".\"lockedAt\", \"shared\".\"Lock\".\"lockedBy\" FROM \"shared\".\"Lock\" WHERE \"shared\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+          "values": ["<UUID>", "1", "0"]
+        },
+        {
+          "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND (\"shared\".\"Lock\".\"isLocked\" = $6 OR (\"shared\".\"Lock\".\"isLocked\" = $7 AND \"shared\".\"Lock\".\"lockedAt\" IS NULL) OR (\"shared\".\"Lock\".\"isLocked\" = $8 AND \"shared\".\"Lock\".\"lockedAt\" < $9)))",
+          "values": [
+            true,
+            "test-instance-id:<UUID>",
+            "<TS>",
+            "<TS>",
+            "organization-seats:11111111-1111-4111-8111-111111111105",
+            false,
+            true,
+            true,
+            "<TS>"
+          ]
+        },
+        {
+          "text": "COMMIT",
+          "values": []
+        },
+        {
+          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["11111111-1111-4111-8111-111111111105", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\", \"shared\".\"member\".\"organizationId\", \"shared\".\"member\".\"role\", \"shared\".\"member\".\"seatAssignedAt\", \"shared\".\"member\".\"createdAt\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "values": [
+            "11111111-1111-4111-8111-111111111102",
+            "11111111-1111-4111-8111-111111111105",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"enterprise_contract\".\"id\", \"shared\".\"enterprise_contract\".\"createdAt\", \"shared\".\"enterprise_contract\".\"updatedAt\", \"shared\".\"enterprise_contract\".\"organizationId\", \"shared\".\"enterprise_contract\".\"status\"::text, \"shared\".\"enterprise_contract\".\"periodCount\", \"shared\".\"enterprise_contract\".\"activatedAt\", \"shared\".\"enterprise_contract\".\"canceledAt\", \"shared\".\"enterprise_contract\".\"seats\", \"shared\".\"enterprise_contract\".\"centsPerMonth\", \"shared\".\"enterprise_contract\".\"oneTimeCents\", \"shared\".\"enterprise_contract\".\"oneTimeExpiresAt\", \"shared\".\"enterprise_contract\".\"paymentReference\", \"shared\".\"enterprise_contract\".\"notes\", \"shared\".\"enterprise_contract\".\"externalReference\" FROM \"shared\".\"enterprise_contract\" WHERE (\"shared\".\"enterprise_contract\".\"organizationId\" = $1 AND \"shared\".\"enterprise_contract\".\"status\" = CAST($2::text AS \"shared\".\"EnterpriseContractStatus\") AND \"shared\".\"enterprise_contract\".\"activatedAt\" IS NOT NULL) ORDER BY \"shared\".\"enterprise_contract\".\"updatedAt\" DESC LIMIT $3 OFFSET $4",
+          "values": ["11111111-1111-4111-8111-111111111105", "active", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"id\" DESC OFFSET $8",
+          "values": [
+            "11111111-1111-4111-8111-111111111105",
+            "active",
+            "trialing",
+            "past_due",
+            "unpaid",
+            "<TS>",
+            "<TS>",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"id\" DESC OFFSET $8",
+          "values": [
+            "11111111-1111-4111-8111-111111111105",
+            "active",
+            "trialing",
+            "past_due",
+            "unpaid",
+            "<TS>",
+            "<TS>",
+            "0"
+          ]
+        },
+        {
+          "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
+          "values": [
+            false,
+            null,
+            null,
+            "<TS>",
+            "organization-seats:11111111-1111-4111-8111-111111111105",
+            true,
+            "test-instance-id:<UUID>"
           ]
         }
       ]

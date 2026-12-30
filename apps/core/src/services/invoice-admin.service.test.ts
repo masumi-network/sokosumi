@@ -18,6 +18,7 @@ const getAccountIdMock = vi.fn();
 const searchInvoicesMock = vi.fn();
 
 const handleInvoicePaidEventMock = vi.fn();
+const isPaymentReturnedMock = vi.fn();
 const creditBucketFindFirstMock = vi.fn();
 const organizationUpdateMock = vi.fn();
 const userUpdateMock = vi.fn();
@@ -99,6 +100,7 @@ vi.mock("@/lib/db/prisma", () => ({
 vi.mock("@/services/stripe-invoice-credit.service", () => ({
   handleInvoicePaidEvent: (...args: unknown[]) =>
     handleInvoicePaidEventMock(...args),
+  isPaymentReturned: (...args: unknown[]) => isPaymentReturnedMock(...args),
 }));
 
 vi.mock("@/services/stripe-customer-billing.service", () => ({
@@ -772,6 +774,32 @@ describe("invoiceAdminService.markInvoicePaid", () => {
     expect(payInvoiceOutOfBandMock).toHaveBeenCalledWith("in_1");
     expect(handleInvoicePaidEventMock).toHaveBeenCalledTimes(1);
     expect(summary?.status).toBe("paid");
+  });
+
+  it("reports a returned payment even when its earlier grant exists", async () => {
+    getInvoiceMock.mockResolvedValue({
+      id: "in_1",
+      metadata: { grant_source: "admin_one_time_credit", credits: "10" },
+      customer: "cus_user",
+      status: "paid",
+      currency: "usd",
+      amount_due: 1000,
+      amount_paid: 1000,
+    });
+    getUserByStripeCustomerIdMock.mockResolvedValue({
+      id: "user_1",
+      name: "Ada",
+    });
+    creditBucketFindFirstMock.mockResolvedValue({ id: "cb_1" });
+    isPaymentReturnedMock.mockResolvedValueOnce(true);
+
+    await expect(invoiceAdminService.markInvoicePaid("in_1")).rejects.toThrow(
+      "was returned, so it grants no credits",
+    );
+    expect(isPaymentReturnedMock).toHaveBeenCalledExactlyOnceWith({
+      id: "in_1",
+      amount_paid: 1000,
+    });
   });
 
   it("rejects an invoice that is not an admin invoice", async () => {

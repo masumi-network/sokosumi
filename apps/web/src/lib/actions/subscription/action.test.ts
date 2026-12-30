@@ -64,6 +64,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 0,
@@ -86,6 +87,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 9,
@@ -98,6 +100,7 @@ describe("subscription actions", () => {
     expect(updateOrganizationSubscriptionSeatsMock).toHaveBeenCalledWith(
       "org-1",
       9,
+      3,
     );
     expect(invalidatePrivateSidebarChromeMock).toHaveBeenCalledWith({
       userId: "user-1",
@@ -157,6 +160,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 9,
@@ -183,6 +187,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -215,6 +220,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 3,
@@ -245,6 +251,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -274,6 +281,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -302,6 +310,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -330,6 +339,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -358,6 +368,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -386,6 +397,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -418,6 +430,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,

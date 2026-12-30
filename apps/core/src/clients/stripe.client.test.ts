@@ -3,32 +3,44 @@ import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 
 const {
   stripeConstructorMock,
+  stripeChargesRetrieveMock,
   stripeCheckoutSessionsCreateMock,
   stripeCheckoutSessionsRetrieveMock,
   stripeCouponsRetrieveMock,
   stripeCustomersCreateMock,
   stripeCustomersDelMock,
   stripeCustomersRetrieveMock,
+  stripeDisputesListMock,
+  stripeDisputesRetrieveMock,
   stripeInvoiceItemsCreateMock,
   stripeInvoicePaymentsListMock,
   stripeInvoicesCreateMock,
   stripeInvoicesCreatePreviewMock,
   stripeInvoicesFinalizeMock,
+  stripeInvoicesListLineItemsMock,
+  stripeInvoicesListMock,
+  stripePaymentIntentsRetrieveMock,
   stripePricesListMock,
   stripeSubscriptionsUpdateMock,
 } = vi.hoisted(() => ({
   stripeConstructorMock: vi.fn(),
+  stripeChargesRetrieveMock: vi.fn(),
   stripeCheckoutSessionsCreateMock: vi.fn(),
   stripeCheckoutSessionsRetrieveMock: vi.fn(),
   stripeCouponsRetrieveMock: vi.fn(),
   stripeCustomersCreateMock: vi.fn(),
   stripeCustomersDelMock: vi.fn(),
   stripeCustomersRetrieveMock: vi.fn(),
+  stripeDisputesListMock: vi.fn(),
+  stripeDisputesRetrieveMock: vi.fn(),
   stripeInvoiceItemsCreateMock: vi.fn(),
   stripeInvoicePaymentsListMock: vi.fn(),
   stripeInvoicesCreateMock: vi.fn(),
   stripeInvoicesCreatePreviewMock: vi.fn(),
   stripeInvoicesFinalizeMock: vi.fn(),
+  stripeInvoicesListLineItemsMock: vi.fn(),
+  stripeInvoicesListMock: vi.fn(),
+  stripePaymentIntentsRetrieveMock: vi.fn(),
   stripePricesListMock: vi.fn(),
   stripeSubscriptionsUpdateMock: vi.fn(),
 }));
@@ -39,6 +51,20 @@ vi.mock("stripe", () => ({
       create: (...args: unknown[]) => stripeCustomersCreateMock(...args),
       del: (...args: unknown[]) => stripeCustomersDelMock(...args),
       retrieve: (...args: unknown[]) => stripeCustomersRetrieveMock(...args),
+    };
+
+    charges = {
+      retrieve: (...args: unknown[]) => stripeChargesRetrieveMock(...args),
+    };
+
+    disputes = {
+      list: (...args: unknown[]) => stripeDisputesListMock(...args),
+      retrieve: (...args: unknown[]) => stripeDisputesRetrieveMock(...args),
+    };
+
+    paymentIntents = {
+      retrieve: (...args: unknown[]) =>
+        stripePaymentIntentsRetrieveMock(...args),
     };
 
     coupons = {
@@ -72,6 +98,9 @@ vi.mock("stripe", () => ({
         stripeInvoicesCreatePreviewMock(...args),
       finalizeInvoice: (...args: unknown[]) =>
         stripeInvoicesFinalizeMock(...args),
+      list: (...args: unknown[]) => stripeInvoicesListMock(...args),
+      listLineItems: (...args: unknown[]) =>
+        stripeInvoicesListLineItemsMock(...args),
     };
 
     subscriptions = {
@@ -108,7 +137,7 @@ describe("stripeClient", () => {
   });
 
   /** The SDK's list answer: its iterator reads every page, `data` the first. */
-  function invoicePaymentPages(...pages: unknown[][]) {
+  function stripePages(...pages: unknown[][]) {
     return {
       data: pages[0],
       async *[Symbol.asyncIterator]() {
@@ -119,7 +148,7 @@ describe("stripeClient", () => {
 
   it("finds the invoices a payment intent paid, on every page", async () => {
     stripeInvoicePaymentsListMock.mockReturnValue(
-      invoicePaymentPages(
+      stripePages(
         [
           { amount_paid: 500, invoice: "in_1" },
           { amount_paid: 0, invoice: "in_nothing_paid" },
@@ -144,22 +173,17 @@ describe("stripeClient", () => {
   it.each([
     ["untouched", 1000, { amount_refunded: 0, disputed: false }, false],
     ["partly refunded", 1000, { amount_refunded: 1, disputed: false }, true],
-    ["disputed", 1000, { amount_refunded: 0, disputed: true }, true],
     ["for nothing", 0, { amount_refunded: 1, disputed: true }, false],
     ["not paid", null, { amount_refunded: 1, disputed: true }, false],
   ])(
     "reads a payment on the second page that is %s",
     async (_name, amount_paid, charge, returned) => {
       stripeInvoicePaymentsListMock.mockReturnValue(
-        invoicePaymentPages(
+        stripePages(
           [
             {
               amount_paid: 1000,
               payment: { type: "payment_record", payment_record: "pr_1" },
-            },
-            {
-              amount_paid: 1000,
-              payment: { type: "payment_intent", payment_intent: null },
             },
           ],
           [
@@ -182,10 +206,164 @@ describe("stripeClient", () => {
         invoice: "in_1",
         status: "paid",
         limit: 100,
-        expand: ["data.payment.payment_intent.latest_charge"],
+        expand: [
+          "data.payment.payment_intent.latest_charge",
+          "data.payment.charge",
+        ],
       });
     },
   );
+
+  const REFUNDED = { id: "ch_1", amount_refunded: 1, disputed: false };
+
+  it.each([
+    [
+      "an unexpanded payment intent",
+      { type: "payment_intent", payment_intent: "pi_1" },
+    ],
+    [
+      "an unexpanded charge of its payment intent",
+      { type: "payment_intent", payment_intent: { latest_charge: "ch_1" } },
+    ],
+    ["a direct charge", { type: "charge", charge: REFUNDED }],
+    ["an unexpanded direct charge", { type: "charge", charge: "ch_1" }],
+  ])("reads the return of a payment with %s", async (_name, payment) => {
+    stripeInvoicePaymentsListMock.mockReturnValue(
+      stripePages([{ amount_paid: 1000, payment }]),
+    );
+    stripePaymentIntentsRetrieveMock.mockResolvedValue({
+      latest_charge: REFUNDED,
+    });
+    stripeChargesRetrieveMock.mockResolvedValue(REFUNDED);
+    const { stripeClient } = await import("./stripe.client");
+
+    expect(await stripeClient.isInvoicePaymentReturned("in_1")).toBe(true);
+  });
+
+  it.each([
+    { type: "payment_intent", payment_intent: null },
+    { type: "payment_intent", payment_intent: { latest_charge: null } },
+    { type: "charge" },
+  ])("throws when it cannot read the charge of %o", async (payment) => {
+    stripeInvoicePaymentsListMock.mockReturnValue(
+      stripePages([{ amount_paid: 1000, payment }]),
+    );
+    const { stripeClient } = await import("./stripe.client");
+
+    await expect(stripeClient.isInvoicePaymentReturned("in_1")).rejects.toThrow(
+      "Stripe shows no charge",
+    );
+  });
+
+  it.each([
+    [["needs_response"], true],
+    [["lost"], true],
+    [["won"], false],
+    [["warning_closed"], false],
+    [["won", "under_review"], true],
+    [[], true],
+  ])(
+    "reads a payment with disputes %j as returned: %s",
+    async (statuses, returned) => {
+      stripeInvoicePaymentsListMock.mockReturnValue(
+        stripePages([
+          {
+            amount_paid: 1000,
+            payment: {
+              type: "charge",
+              charge: { id: "ch_1", amount_refunded: 0, disputed: true },
+            },
+          },
+        ]),
+      );
+      stripeDisputesListMock.mockResolvedValue({
+        data: statuses.map((status) => ({ status })),
+      });
+      const { stripeClient } = await import("./stripe.client");
+
+      expect(await stripeClient.isInvoicePaymentReturned("in_1")).toBe(
+        returned,
+      );
+      expect(stripeDisputesListMock).toHaveBeenCalledWith({
+        charge: "ch_1",
+        limit: 100,
+      });
+    },
+  );
+
+  it("reads whether a dispute is won by now", async () => {
+    stripeDisputesRetrieveMock
+      .mockResolvedValueOnce({ status: "won" })
+      .mockResolvedValueOnce({ status: "needs_response" });
+    const { stripeClient } = await import("./stripe.client");
+
+    expect(await stripeClient.isDisputeWon("dp_1")).toBe(true);
+    expect(await stripeClient.isDisputeWon("dp_1")).toBe(false);
+  });
+
+  it("finds the invoice a direct charge paid among the customer's paid ones", async () => {
+    const paidBy = (charge: string | { id: string }, amount_paid = 500) => ({
+      amount_paid,
+      payment: { type: "charge", charge },
+    });
+    stripeChargesRetrieveMock.mockResolvedValue({
+      created: 1_800_000_000,
+      customer: "cus_1",
+      payment_intent: null,
+    });
+    stripeInvoicesListMock.mockReturnValue(
+      stripePages(
+        [
+          {
+            id: "in_other",
+            payments: { data: [paidBy("ch_2")], has_more: false },
+          },
+          {
+            id: "in_unpaid_part",
+            payments: { data: [paidBy("ch_1", 0)], has_more: false },
+          },
+        ],
+        [
+          {
+            id: "in_1",
+            payments: { data: [paidBy({ id: "ch_1" })], has_more: false },
+          },
+          {
+            id: "in_many",
+            payments: { data: [paidBy("ch_2")], has_more: true },
+          },
+        ],
+      ),
+    );
+    stripeInvoicePaymentsListMock.mockReturnValue(
+      stripePages([paidBy("ch_2")], [paidBy("ch_1")]),
+    );
+    const { stripeClient } = await import("./stripe.client");
+
+    expect(await stripeClient.getInvoiceIdsOfCharge("ch_1")).toEqual([
+      "in_1",
+      "in_many",
+    ]);
+    expect(stripeInvoicesListMock).toHaveBeenCalledWith({
+      customer: "cus_1",
+      status: "paid",
+      created: { lte: 1_800_000_000 },
+      limit: 100,
+      expand: ["data.payments"],
+    });
+  });
+
+  it("reads every page of an invoice's lines", async () => {
+    stripeInvoicesListLineItemsMock.mockReturnValue(
+      stripePages([{ id: "il_1" }], [{ id: "il_2" }]),
+    );
+    const { stripeClient } = await import("./stripe.client");
+
+    expect(await stripeClient.listInvoiceLines("in_1")).toEqual([
+      { id: "il_1" },
+      { id: "il_2" },
+    ]);
+  });
 
   it("creates a user customer with user metadata and idempotency", async () => {
     const { stripeClient } = await import("./stripe.client");

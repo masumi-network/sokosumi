@@ -160,6 +160,7 @@ describe("OrganizationSeatsCard", () => {
 
     await waitFor(() => {
       expect(updateMock).toHaveBeenCalledWith({
+        expectedCurrentSeats: 3,
         organizationId: "org-1",
         seats: 5,
       });
@@ -297,6 +298,7 @@ describe("OrganizationSeatsCard", () => {
 
     await waitFor(() =>
       expect(updateMock).toHaveBeenCalledWith({
+        expectedCurrentSeats: 3,
         organizationId: "org-1",
         seats: 3,
       }),
@@ -469,6 +471,36 @@ describe("OrganizationSeatsCard", () => {
       screen.getByRole("button", { name: "seatsCard.addIdleCta" }),
     ).toBeDisabled();
     expect(screen.getByRole("spinbutton")).toHaveValue(5);
+  });
+
+  it("closes an open dialog when a renewal applies the pending reduction", async () => {
+    const card = (currentSeats: number, pending: boolean) => (
+      <TestQueryProvider>
+        <OrganizationSeatsCard
+          assignedCount={1}
+          currentSeats={currentSeats}
+          onError={vi.fn()}
+          organizationId="org-1"
+          scheduledCancelDate={null}
+          scheduledReduction={
+            pending
+              ? { effectiveAt: new Date("2026-04-01T00:00:00.000Z"), seats: 3 }
+              : null
+          }
+        />
+      </TestQueryProvider>
+    );
+    const { rerender } = render(card(6, true));
+    await setSeats("4");
+    await userEvent.click(screen.getByRole("button", { name: REMOVE_TWO }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+
+    rerender(card(3, false));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("spinbutton")).toHaveValue(3);
   });
 
   it("reports a failed update and closes the dialog", async () => {

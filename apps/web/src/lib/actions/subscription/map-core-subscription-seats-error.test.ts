@@ -54,7 +54,8 @@ describe("toSubscriptionSeatsActionError", () => {
       ),
       expected: {
         code: CommonErrorCode.BAD_INPUT,
-        message: "Another seat change was in progress. Try again.",
+        message:
+          "The seat count is changing or has just changed. Check it and try again.",
       },
     },
     {
@@ -65,7 +66,8 @@ describe("toSubscriptionSeatsActionError", () => {
       ),
       expected: {
         code: CommonErrorCode.BAD_INPUT,
-        message: "Another seat change was in progress. Try again.",
+        message:
+          "The seat count is changing or has just changed. Check it and try again.",
       },
     },
     {

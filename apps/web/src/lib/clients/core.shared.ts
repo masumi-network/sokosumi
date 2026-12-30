@@ -3990,11 +3990,13 @@ export function createCoreClient(getClient: GetCoreClient) {
    * subscription. Core enforces that the caller is an organization owner or
    * admin, blocks self-serve changes while an enterprise contract is active,
    * and requires at least 1 purchased seat. Added seats are invoiced right
-   * away; removed seats end at the next renewal.
+   * away; removed seats end at the next renewal. Core refuses the change when
+   * the subscription no longer has `expectedCurrentSeats`, the count shown.
    */
   async function updateOrganizationSubscriptionSeats(
     organizationId: string,
     seats: number,
+    expectedCurrentSeats: number,
   ) {
     return executeCoreOperation(
       getClient,
@@ -4002,7 +4004,7 @@ export function createCoreClient(getClient: GetCoreClient) {
         corePutOrganizationsByIdSubscriptionSeats({
           client,
           path: { id: organizationId },
-          body: { seats },
+          body: { expectedCurrentSeats, seats },
         }),
       "Failed to update organization subscription seats",
     );

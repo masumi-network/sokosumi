@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 
-import { verifyPolarWebhook } from "@/clients/polar.client";
+import { getPolarDispute, verifyPolarWebhook } from "@/clients/polar.client";
 import { alertDisputeWon } from "@/helpers/dispute-won-alert";
 import { forbidden, serviceUnavailable } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -15,6 +15,7 @@ import {
 import { handlePolarTopUpPaid } from "@/services/cmo-top-up.service";
 import { reportPolarEventToGa4 } from "@/services/ga4-measurement.service";
 import {
+  getTakenForPolarOrder,
   handlePolarOrderPaid,
   handlePolarPlanChangePaid,
   handlePolarSubscriptionEvent,
@@ -88,10 +89,17 @@ app.openapi(route, async (c) => {
     event.type === "dispute.created" ||
     event.type === "dispute.updated"
   ) {
-    const { id, order_id: orderId, status } = event.data;
+    const { created_at: openedAt, id, order_id: orderId, status } = event.data;
     if (status === "won") {
-      alertDisputeWon("polar", id, { polarOrderId: orderId });
-    } else {
+      alertDisputeWon(
+        "polar",
+        id,
+        await getTakenForPolarOrder(orderId, new Date(openedAt)),
+        { polarOrderId: orderId },
+      );
+      // Polar can deliver the opening after the win, and nothing gives credits
+      // back then.
+    } else if ((await getPolarDispute(id))?.status !== "won") {
       const at = new Date(event.timestamp);
       await takeBackPolarOrderCredits(orderId, at);
       await disputeAdOrder(orderId, at);

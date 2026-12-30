@@ -1,4 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { MemberRole } from "@sokosumi/database";
 
 import { badRequest, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -30,7 +31,7 @@ const route = createRoute({
   path: "/{couponId}/claim",
   operationId: "claimCoupon",
   description:
-    "Claim a coupon by creating or reusing a customer-scoped Stripe promotion code.",
+    "Claim a coupon by creating or reusing a customer-scoped Stripe promotion code. For an organization, only its owners and admins may do this.",
   tags: ["Coupons"],
   request: {
     params,
@@ -59,7 +60,9 @@ const route = createRoute({
     ),
     400: jsonErrorResponse("Bad Request"),
     401: jsonErrorResponse("Unauthorized"),
-    403: jsonErrorResponse("Forbidden"),
+    403: jsonErrorResponse(
+      "Forbidden - You must be an owner or admin of the organization",
+    ),
     404: jsonErrorResponse("Not Found"),
     500: jsonErrorResponse("Internal Server Error"),
   },
@@ -80,6 +83,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         id: organizationId,
         userId: userContext.userId,
         tx: prisma,
+        allowedRoles: [MemberRole.OWNER, MemberRole.ADMIN],
       });
     }
 

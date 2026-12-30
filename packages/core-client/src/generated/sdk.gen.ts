@@ -2692,7 +2692,7 @@ export const getCouponDetails = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
- * Claim a coupon by creating or reusing a customer-scoped Stripe promotion code.
+ * Claim a coupon by creating or reusing a customer-scoped Stripe promotion code. For an organization, only its owners and admins may do this.
  */
 export const claimCoupon = <ThrowOnError extends boolean = false>(options: Options<ClaimCouponData, ThrowOnError>): RequestResult<ClaimCouponResponses, ClaimCouponErrors, ThrowOnError> => (options.client ?? client).post<ClaimCouponResponses, ClaimCouponErrors, ThrowOnError>({
     responseTransformer: claimCouponResponseTransformer,
@@ -4997,7 +4997,7 @@ export const getOrganizationsByIdSubscriptionSeats = <ThrowOnError extends boole
 });
 
 /**
- * Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this, from a browser session. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count. One change runs at a time: another at the same moment, or a count that differs from Stripe's, answers 409.
+ * Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this, from a browser session. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count. `expectedCurrentSeats` is the count the person saw when choosing `seats`: if the subscription no longer has it, nothing changes and the answer is 409. One change runs at a time: another at the same moment, or a count that differs from Stripe's, also answers 409.
  */
 export const putOrganizationsByIdSubscriptionSeats = <ThrowOnError extends boolean = false>(options: Options<PutOrganizationsByIdSubscriptionSeatsData, ThrowOnError>): RequestResult<PutOrganizationsByIdSubscriptionSeatsResponses, PutOrganizationsByIdSubscriptionSeatsErrors, ThrowOnError> => (options.client ?? client).put<PutOrganizationsByIdSubscriptionSeatsResponses, PutOrganizationsByIdSubscriptionSeatsErrors, ThrowOnError>({
     responseTransformer: putOrganizationsByIdSubscriptionSeatsResponseTransformer,

@@ -32,7 +32,7 @@ const route = createRoute({
   method: "put",
   path: "/{id}/subscription/seats",
   description:
-    "Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this, from a browser session. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count. One change runs at a time: another at the same moment, or a count that differs from Stripe's, answers 409.",
+    "Change the purchased seat count on an organization's active subscription. Only organization owners and admins may do this, from a browser session. For Stripe-backed subscriptions, adding seats is invoiced right away (`proration_behavior: always_invoice`) and cancels any pending reduction. Removing seats schedules the lower count for the next renewal without a refund: `seats` stays the same until then and `scheduledReduction` holds the new count. Sending the current count cancels a pending reduction. Local free subscriptions return the stored seat count without changing it. Purchased seats must be at least 1 and may be lower than the current assigned or member count. `expectedCurrentSeats` is the count the person saw when choosing `seats`: if the subscription no longer has it, nothing changes and the answer is 409. One change runs at a time: another at the same moment, or a count that differs from Stripe's, also answers 409.",
   tags: ["Organizations"],
   request: {
     params: organizationParamsSchema,
@@ -71,7 +71,7 @@ const route = createRoute({
     ),
     404: jsonErrorResponse("Not Found - Organization not found"),
     409: jsonErrorResponse(
-      "Conflict - Another seat change is running, or the count has just changed",
+      "Conflict - Another seat change is running, or the count is no longer the expected one",
     ),
     500: jsonErrorResponse("Internal Server Error"),
   },
@@ -156,21 +156,25 @@ type SeatSubscription = Awaited<
 >["subscription"];
 
 async function changeSeats(
-  params: { organizationId: string; userId: string; seats: number },
+  params: {
+    expectedCurrentSeats: number;
+    organizationId: string;
+    seats: number;
+    userId: string;
+  },
   before: SeatSubscription,
   keepLock: () => Promise<void>,
 ): Promise<z.input<typeof organizationSubscriptionSeatsSchema>> {
   const { seats } = params;
-  // Read again: another change or a renewal may have finished before this one
-  // got the lock. The new count was chosen from `before`, so it could now mean
-  // a charge instead of a reduction.
+  // Read again: another change or a renewal may have finished since the person
+  // saw the count. The new count was chosen from that one, so it could now
+  // mean a charge instead of a reduction.
   const { subscription } = await resolveSubscriptionForSeatChange(params);
   if (
     !subscription.stripeSubscriptionId ||
     subscription.id !== before.id ||
     subscription.stripeSubscriptionId !== before.stripeSubscriptionId ||
-    resolvePurchasedSeats(subscription.seats) !==
-      resolvePurchasedSeats(before.seats)
+    resolvePurchasedSeats(subscription.seats) !== params.expectedCurrentSeats
   ) {
     throw seatChangeConflict();
   }
@@ -245,7 +249,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       c.var.authContext,
       id,
     );
-    const { seats } = c.req.valid("json");
+    const { expectedCurrentSeats, seats } = c.req.valid("json");
 
     const { subscription } = await resolveSubscriptionForSeatChange({
       organizationId: id,
@@ -262,24 +266,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       );
     }
 
-    const currentSeats = resolvePurchasedSeats(subscription.seats);
-
-    if (
-      !subscription.stripeSubscriptionId ||
-      (currentSeats === seats && !subscription.stripeScheduleId)
-    ) {
+    if (!subscription.stripeSubscriptionId) {
       return ok(
         c,
         organizationSubscriptionSeatsSchema.parse({
           scheduledReduction: null,
-          seats: currentSeats,
+          seats: resolvePurchasedSeats(subscription.seats),
         }),
       );
     }
 
     const changed = await withSeatChangeLock(id, (keepLock) =>
       changeSeats(
-        { organizationId: id, userId, seats },
+        { expectedCurrentSeats, organizationId: id, seats, userId },
         subscription,
         keepLock,
       ),
