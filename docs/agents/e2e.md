@@ -113,17 +113,15 @@ E2E_BASE_URL=https://<preview-host> pnpm --filter web e2e
 
 - `E2E_BASE_URL` is required. `e2e/base-url.ts` accepts only `localhost`, `127.0.0.1`, `*.preview.sokosumi.com` and `*.vercel.app`, and refuses everything else, including production and the retired Preprod hosts.
 - Deploy a preview first (`/deploy mainnet` on the PR, see [delivery](./delivery.md)). Do not start local Sokosumi services for this.
-- Each case signs up a new user per size with a disposable mail.tm inbox. Files run one at a time (`fileParallelism: false`) because mail.tm rate-limits bursts.
 - Screenshots go to `apps/web/e2e/results/` (gitignored).
 
 ## Rules for all journeys
 
 - In `*.test.ts`, import tests and hooks from `vitest`. Vitest cannot collect `node:test` cases.
-- Use `waitForSetup` after setup or login. It accepts the same origin at `/` or `/chat`. Assert the destination screen in the journey. For an explicit Home navigation, check the exact URL with a predicate.
-- Use `openSignUp`, or `rejectNonEssentialCookies` on other entry routes, for fresh visits. A saved choice or absent banner lets the journey proceed. A visible banner must dismiss successfully.
+- Use `rejectNonEssentialCookies` for fresh visits. A saved choice or absent banner lets the journey proceed. A visible banner must dismiss successfully.
 - Give each case a fresh browser context. With a saved session, give uploads a unique name per case.
 - Scope wizard actions to their dialog and match “Next” exactly: Next.js dev tools also expose a button containing “Next”.
 - `scripts/ci/__tests__/web-e2e.test.ts` guards runner imports, one-line sleeps and `force: true` actions in specs and Browser Mode tests, and exact-root waits written as a template or concatenation, directly or through one simple `const`. It matches names within a file and cannot distinguish scopes or follow aliases, helper calls, reassignments or computed URLs. Review those manually.
-- Public pages only, or new disposable test users you create for the run (`e2e/mailbox.ts` makes one throwaway inbox per user; it stores nothing). Never a real account, real customer data or production.
+- Public pages only, or new disposable test users you create for the run. Never a real account, real customer data or production.
 - Never commit or log credentials.
 - Test at public seams: the URL, what the user sees, and the console. Do not reach into app internals.

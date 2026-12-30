@@ -77,14 +77,6 @@ const PROPER_PHRASES = [
   "AI Overview",
   // Example organization name in a placeholder.
   "My Organization",
-  // Example brands in the Ads and Newsletter no-project backdrops.
-  "Atelier Lune",
-  "Harbor Yoga",
-  "The Launch Log",
-  "Mia at Northwind",
-  "Field Notes Studio",
-  "Field Notes",
-  "Studio Weekly",
   "Advanced Web Ranking",
   // SEO page recovery providers.
   "Bright Data",
