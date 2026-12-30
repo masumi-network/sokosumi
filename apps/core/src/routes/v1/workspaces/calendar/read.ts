@@ -91,7 +91,7 @@ const READERS: Record<CalendarType, CalendarReader> = {
 export async function getCalendarAccessWhere(
   authContext: AuthenticationContext,
   workspaceId: string,
-): Promise<CalendarAccessWhere | undefined> {
+): Promise<CalendarAccessWhere> {
   const userContext = resolveUserContext(authContext);
   if (userContext) {
     await requireAssignedOrganizationSeat(
@@ -120,15 +120,12 @@ export async function getCalendarAccessWhere(
     };
   }
 
-  if (authContext.actor !== "coworker") {
-    if (authContext.actor === "user") {
-      return {
-        taskSql: buildHumanTaskVisibilitySql(authContext.userId),
-        scheduleReader: { kind: "user", userId: authContext.userId },
-        task: buildHumanTaskVisibilityWhere(authContext.userId),
-      };
-    }
-    return undefined;
+  if (authContext.actor === "user") {
+    return {
+      taskSql: buildHumanTaskVisibilitySql(authContext.userId),
+      scheduleReader: { kind: "user", userId: authContext.userId },
+      task: buildHumanTaskVisibilityWhere(authContext.userId),
+    };
   }
 
   await requireCoworkerCapability(authContext.coworkerId, "tasks");

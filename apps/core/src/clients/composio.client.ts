@@ -986,9 +986,7 @@ function joinedName(first: unknown, last: unknown): string | null {
 }
 
 /** Name from userinfo (`name`, `given_name`) or the /v2/me profile. */
-export function linkedInDisplayName(
-  profile: Record<string, unknown>,
-): string | null {
+function linkedInDisplayName(profile: Record<string, unknown>): string | null {
   return (
     identityString(profile.name) ??
     joinedName(profile.given_name, profile.family_name) ??
@@ -1111,7 +1109,7 @@ function socialIdentity(
 }
 
 /** The Pages a Facebook login manages, each as the identity it would connect. */
-export function facebookPages(
+function facebookPages(
   payload: Record<string, unknown>,
 ): ConnectedSocialIdentity[] {
   const pages = Array.isArray(payload.data)

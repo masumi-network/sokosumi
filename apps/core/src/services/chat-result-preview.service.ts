@@ -36,7 +36,7 @@ import { digestJob, plainExcerpt } from "@/helpers/job-digest";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { mapTaskTags } from "@/helpers/task-tags";
-import { buildHumanParentTaskVisibilityWhere } from "@/helpers/task-visibility";
+import { buildHumanTaskVisibilityWhere } from "@/helpers/task-visibility";
 import { sokoBotFace } from "@/lib/cuso-face";
 import {
   createNetworkScope,
@@ -547,7 +547,7 @@ export async function preloadChatResultHydration(
                 // can read now (where the Task is, not where it was).
                 where: {
                   id: { in: savedParentIds },
-                  ...buildHumanParentTaskVisibilityWhere(viewerUserId),
+                  ...buildHumanTaskVisibilityWhere(viewerUserId),
                   workspace: {
                     OR: [
                       { userId: viewerUserId },

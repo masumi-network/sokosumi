@@ -86,11 +86,6 @@ export async function readPlans(
   return plans;
 }
 
-/** Forget every parsed plan (tests). */
-export function clearMarketingPlanCache() {
-  planCache.clear();
-}
-
 /**
  * The approved Marketing strategy's pieces that are not Social posts (ADR
  * 0062), at the plan's date and time in the Project's time zone. A plan
