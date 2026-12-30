@@ -40,6 +40,7 @@ const m = vi.hoisted(() => ({
   captureMessage: vi.fn(),
   getPolarDispute: vi.fn(),
   getPolarOrder: vi.fn(),
+  listPaidPolarSubscriptionOrders: vi.fn(),
   listPolarProducts: vi.fn(),
   verifyPolarWebhook: vi.fn(),
 }));
@@ -47,6 +48,7 @@ const m = vi.hoisted(() => ({
 vi.mock("@/clients/polar.client", () => ({
   getPolarDispute: m.getPolarDispute,
   getPolarOrder: m.getPolarOrder,
+  listPaidPolarSubscriptionOrders: m.listPaidPolarSubscriptionOrders,
   listPolarProducts: m.listPolarProducts,
   verifyPolarWebhook: m.verifyPolarWebhook,
 }));
@@ -382,6 +384,7 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
     }
 
     beforeEach(() => {
+      m.listPaidPolarSubscriptionOrders.mockResolvedValue([]);
       m.listPolarProducts.mockResolvedValue([PRODUCT]);
     });
 
@@ -497,6 +500,138 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
           lastPaidOrderId: refundedFirst,
           lastPaidOrderRefundedAt: new Date("2026-11-20T09:00:00.000Z"),
         });
+      },
+    );
+  });
+
+  describe("a returned upgrade of a yearly plan", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    // Paid 40 days ago: month 1 is due and not granted.
+    const PERIOD_START = new Date(Date.now() - 40 * DAY);
+    const PERIOD_END = new Date(PERIOD_START.getTime() + 365 * DAY);
+
+    function yearly(tier: string, credits: string) {
+      return {
+        id: `prod_${tier}_year`,
+        name: `${tier} yearly`,
+        is_recurring: true,
+        recurring_interval: "year",
+        recurring_interval_count: 1,
+        metadata: { kind: "plan", tier, credits },
+        prices: [
+          {
+            amount_type: "fixed",
+            is_archived: false,
+            price_amount: 100,
+            price_currency: "usd",
+          },
+        ],
+      };
+    }
+    // The catalog is cached for the process: Growth keeps the id used above.
+    const STARTER = yearly("starter", "10000");
+    const GROWTH = yearly("growth", "25000");
+
+    /** Month 1 of a Starter year upgraded to Growth, in whole credits. */
+    async function monthOneAfter(
+      deliveries: ((
+        upgradeOrder: string,
+        payUpgrade: () => Promise<number>,
+      ) => Promise<number>)[],
+    ) {
+      const paidOrder = `order-${randomUUID()}`;
+      const upgradeOrder = `order-${randomUUID()}`;
+      const subscriptionId = `sub-${randomUUID()}`;
+      await database().polarSubscription.deleteMany({
+        where: { projectId: PROJECT },
+      });
+      await database().polarSubscription.create({
+        data: {
+          kind: "CMO",
+          projectId: PROJECT,
+          organizationId: ORGANIZATION,
+          polarSubscriptionId: subscriptionId,
+          polarProductId: GROWTH.id,
+          tier: "growth",
+          interval: "year",
+          status: "active",
+          currentPeriodStart: PERIOD_START,
+          currentPeriodEnd: PERIOD_END,
+          lastPaidOrderId: paidOrder,
+          lastPaidAt: PERIOD_START,
+          polarEventAt: PERIOD_START,
+        },
+      });
+      m.listPolarProducts.mockResolvedValue([STARTER, GROWTH]);
+      // Other files' subscriptions may share the database.
+      m.listPaidPolarSubscriptionOrders.mockImplementation(
+        async (id: string) =>
+          id === subscriptionId
+            ? [
+                {
+                  id: paidOrder,
+                  billing_reason: "subscription_create",
+                  product: STARTER,
+                },
+                {
+                  id: upgradeOrder,
+                  billing_reason: "subscription_update",
+                  product: GROWTH,
+                },
+              ]
+            : [],
+      );
+      const payUpgrade = () =>
+        deliver({
+          type: "order.paid",
+          timestamp: new Date().toISOString(),
+          data: {
+            id: upgradeOrder,
+            created_at: new Date().toISOString(),
+            billing_reason: "subscription_update",
+            metadata: {},
+            items: [],
+            customer: { id: "cus_1", external_id: ORGANIZATION },
+            product: GROWTH,
+            subscription: {
+              id: subscriptionId,
+              status: "active",
+              product_id: GROWTH.id,
+              recurring_interval: "year",
+              current_period_start: PERIOD_START.toISOString(),
+              current_period_end: PERIOD_END.toISOString(),
+              cancel_at_period_end: false,
+              ended_at: null,
+              metadata: { upgradeFromCredits: 10_000 },
+            },
+          },
+        });
+      for (const delivery of deliveries) {
+        expect(await delivery(upgradeOrder, payUpgrade)).toBe(200);
+      }
+
+      await syncPolarYearlyGrants(() => true);
+
+      const month = await networkDatabase().creditBucket.findFirstOrThrow({
+        where: { referenceId: `${paidOrder}:1` },
+        select: { amount: true },
+      });
+      return Number(month.amount / CREDIT);
+    }
+
+    const pay = (_order: string, payUpgrade: () => Promise<number>) =>
+      payUpgrade();
+
+    it.each([
+      ["a paid upgrade", [pay], 25_000],
+      ["a refunded upgrade", [pay, refund], 10_000],
+      ["a disputed upgrade", [pay, (id: string) => dispute(id)], 10_000],
+      ["a refund before the upgrade's payment", [refund, pay], 10_000],
+      ["a won dispute", [pay, (id: string) => dispute(id, "won")], 25_000],
+    ])(
+      "grants the next month as paid for after %s",
+      async (_name, deliveries, credits) => {
+        expect(await monthOneAfter(deliveries)).toBe(credits);
       },
     );
   });

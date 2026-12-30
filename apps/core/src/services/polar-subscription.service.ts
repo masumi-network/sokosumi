@@ -12,6 +12,7 @@ import { waitUntil } from "@vercel/functions";
 import { err, ok, type Result } from "neverthrow";
 import { z } from "zod";
 import {
+  getPolarOrder,
   type PolarWebhookEvent,
   revokePolarSubscription,
 } from "@/clients/polar.client";
@@ -698,25 +699,37 @@ export async function getTakenForPolarOrder(
   since: Date,
 ): Promise<DisputeTaken> {
   const scope = createNetworkScope("mainnet");
-  const [creditsAtMost, stoppedYears, reversedAds] = await Promise.all([
-    findPolarOrderBucketIds(scope, orderId, prisma).then((bucketIds) =>
-      sumWrittenOffCredits({ scope, bucketIds, since }),
-    ),
-    prisma.polarSubscription.count({
-      where: {
-        lastPaidOrderId: orderId,
-        lastPaidOrderRefundedAt: { not: null },
-        interval: "year",
-      },
-    }),
-    prisma.cmoAdPayment.count({
-      where: { polarOrderId: orderId, reversedAt: { not: null } },
-    }),
-  ]);
+  const [creditsAtMost, stoppedYears, reversedAds, returned] =
+    await Promise.all([
+      findPolarOrderBucketIds(scope, orderId, prisma).then((bucketIds) =>
+        sumWrittenOffCredits({ scope, bucketIds, since }),
+      ),
+      prisma.polarSubscription.count({
+        where: {
+          lastPaidOrderId: orderId,
+          lastPaidOrderRefundedAt: { not: null },
+          interval: "year",
+        },
+      }),
+      prisma.cmoAdPayment.count({
+        where: { polarOrderId: orderId, reversedAt: { not: null } },
+      }),
+      prisma.polarOrder.findUnique({
+        where: { polarOrderId: orderId },
+        select: { refundedAt: true },
+      }),
+    ]);
+  const order = returned?.refundedAt ? await getPolarOrder(orderId) : null;
+  const yearlyUpgrade =
+    order?.billing_reason === "subscription_update" &&
+    order.subscription?.recurring_interval === "year";
   return {
     creditsAtMost,
     stopped: [
       ...(stoppedYears > 0 ? ["the plan's later monthly credits"] : []),
+      ...(yearlyUpgrade
+        ? ["the upgrade's part of the plan's later monthly credits"]
+        : []),
       ...(reversedAds > 0 ? ["the order's ad money"] : []),
     ],
   };
@@ -728,8 +741,10 @@ export async function getTakenForPolarOrder(
  * returned money and the balance agree. Credits already spent stay spent.
  * Polar sends a refund event for a partial refund too; the rest goes all the
  * same. A returned last paid order is marked refunded on its subscription, so
- * a yearly plan grants no more months of it. The return is recorded by order
- * first, so a payment Polar delivers after it grants nothing.
+ * a yearly plan grants no more months of it; a returned upgrade's later
+ * months fall back to what is still paid for (`paidMonthlyCredits`). The
+ * return is recorded by order first, so a payment Polar delivers after it
+ * grants nothing.
  */
 export async function takeBackPolarOrderCredits(
   orderId: string,

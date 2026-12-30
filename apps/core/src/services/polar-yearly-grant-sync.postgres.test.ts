@@ -34,6 +34,7 @@ import { syncPolarYearlyGrants } from "./polar-yearly-grant-sync.service";
 const m = vi.hoisted(() => ({ listPolarProducts: vi.fn() }));
 
 vi.mock("@/clients/polar.client", () => ({
+  listPaidPolarSubscriptionOrders: async () => [],
   listPolarProducts: m.listPolarProducts,
 }));
 

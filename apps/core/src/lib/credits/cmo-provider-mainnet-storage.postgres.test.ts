@@ -206,6 +206,7 @@ vi.mock("@/clients/polar.client", async (importOriginal) => {
         },
       ];
     },
+    listPaidPolarSubscriptionOrders: async () => [],
     revokePolarSubscription: async (id: string) => {
       hoisted.providerCalls.push(`polar.revoke:${id}`);
     },

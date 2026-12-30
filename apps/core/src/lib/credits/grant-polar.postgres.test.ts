@@ -165,6 +165,7 @@ const PRODUCTS = [
 ];
 vi.mock("@/clients/polar.client", () => ({
   verifyPolarWebhook: async () => ok(state.event),
+  listPaidPolarSubscriptionOrders: async () => [],
   listPolarProducts: async () => PRODUCTS,
   revokePolarSubscription: async (id: string) => {
     state.revoked.push(id);

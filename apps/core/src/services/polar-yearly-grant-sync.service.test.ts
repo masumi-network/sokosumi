@@ -8,11 +8,13 @@ import { syncPolarYearlyGrants } from "./polar-yearly-grant-sync.service";
 const CENTS_PER_CREDIT = 10_000_000_000n;
 
 const m = vi.hoisted(() => ({
+  listPaidPolarSubscriptionOrders: vi.fn(),
   listPolarProducts: vi.fn(),
   captureMessage: vi.fn(),
   prisma: {
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
+    polarOrder: { findMany: vi.fn() },
     polarSubscription: { findMany: vi.fn() },
     creditBucket: { findMany: vi.fn() },
     sokoBot: { findFirst: vi.fn(), updateMany: vi.fn() },
@@ -22,6 +24,7 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock("@/clients/polar.client", () => ({
+  listPaidPolarSubscriptionOrders: m.listPaidPolarSubscriptionOrders,
   listPolarProducts: m.listPolarProducts,
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: m.prisma }));
@@ -62,6 +65,7 @@ const SUBSCRIPTION = {
   id: "0190a000-0000-7000-8000-0000000000aa",
   projectId: PROJECT_ID,
   organizationId: ORGANIZATION_ID,
+  polarSubscriptionId: "sub_1",
   polarProductId: "prod_growth_year",
   interval: "year",
   status: "active",
@@ -89,6 +93,20 @@ const MONTH_STARTS = [
   "2027-01-31T10:00:00.000Z",
 ];
 
+/** A paid order as Polar lists it, for the product's monthly credits. */
+function order(id: string, credits: string, billing_reason: string) {
+  return {
+    id,
+    billing_reason,
+    product: { metadata: { kind: "plan", tier: "any", credits } },
+  };
+}
+const BASE_ORDERS = ["order_y1", "order_y2", "order_other"].map((id) =>
+  order(id, "10000", "subscription_cycle"),
+);
+
+/** Orders Core recorded as refunded or disputed. */
+let returnedOrders: string[];
 let subscriptions: (typeof SUBSCRIPTION | Record<string, unknown>)[];
 /** The grants written so far, by the bucket's unique reference id. */
 let buckets: Map<string, { amount: bigint; expiresAt: Date; note: string }>;
@@ -117,7 +135,15 @@ beforeEach(() => {
   m.listPolarProducts.mockResolvedValue([
     yearlyProduct("prod_starter_year", "Starter yearly", "starter", "10000"),
     yearlyProduct("prod_growth_year", "Growth yearly", "growth", "25000"),
+    yearlyProduct("prod_scale_year", "Scale yearly", "scale", "50000"),
   ]);
+  returnedOrders = [];
+  m.listPaidPolarSubscriptionOrders.mockResolvedValue(BASE_ORDERS);
+  m.prisma.polarOrder.findMany.mockImplementation(async ({ where }) =>
+    where.polarOrderId.in
+      .filter((id: string) => returnedOrders.includes(id))
+      .map((polarOrderId: string) => ({ polarOrderId })),
+  );
   m.prisma.$transaction.mockImplementation((run) => run(m.prisma));
   // The grant locks its subscription row by id; the Cuso is live.
   m.prisma.$queryRaw.mockImplementation(
@@ -335,7 +361,9 @@ describe("syncPolarYearlyGrants", () => {
     const errors = expectCoreLogWhys(
       "error",
       "Could not grant a CMO yearly subscription its month of credits",
-      ["Writing the month's credit bucket failed"],
+      [
+        "Reading the year's orders at Polar or writing the month's credit bucket failed",
+      ],
       ["db down"],
     );
     vi.setSystemTime(new Date("2026-02-28T10:00:00.000Z"));
@@ -415,6 +443,86 @@ describe("syncPolarYearlyGrants", () => {
     expect(buckets.get("order_y1:2")).toMatchObject({
       amount: 10_000n * CENTS_PER_CREDIT,
       note: "Starter yearly",
+    });
+  });
+
+  describe("after an upgrade", () => {
+    const STARTER = order("order_y1", "10000", "subscription_create");
+    const GROWTH = order("order_up1", "25000", "subscription_update");
+    const SCALE = order("order_up2", "50000", "subscription_update");
+
+    async function monthOne(
+      polarProductId: string,
+      orders: ReturnType<typeof order>[],
+      returned: string[],
+    ) {
+      vi.setSystemTime(new Date("2026-02-28T10:00:00.000Z"));
+      subscriptions = [{ ...SUBSCRIPTION, polarProductId }];
+      m.listPaidPolarSubscriptionOrders.mockResolvedValue(orders);
+      returnedOrders = returned;
+      await sync();
+      return Number(
+        (buckets.get("order_y1:1")?.amount ?? 0n) / CENTS_PER_CREDIT,
+      );
+    }
+
+    it.each([
+      ["a paid upgrade", [STARTER, GROWTH], [], 25_000],
+      ["a returned upgrade", [STARTER, GROWTH], ["order_up1"], 10_000],
+    ])(
+      "grants what is paid for after %s",
+      async (_name, orders, returned, credits) => {
+        expect(await monthOne("prod_growth_year", orders, returned)).toBe(
+          credits,
+        );
+        expect(m.listPaidPolarSubscriptionOrders).toHaveBeenCalledWith("sub_1");
+      },
+    );
+
+    it.each([
+      ["neither", [], 50_000],
+      ["the second", ["order_up2"], 25_000],
+      ["the first", ["order_up1"], 35_000],
+      ["both", ["order_up1", "order_up2"], 10_000],
+    ])(
+      "of two upgrades, with %s returned, grants the paid ones",
+      async (_name, returned, credits) => {
+        expect(
+          await monthOne("prod_scale_year", [STARTER, GROWTH, SCALE], returned),
+        ).toBe(credits);
+      },
+    );
+
+    it("grants the renewed year in full: it was billed at the upgraded tier", async () => {
+      expect(
+        await monthOne(
+          "prod_growth_year",
+          [
+            order("order_y0", "10000", "subscription_create"),
+            GROWTH,
+            order("order_y1", "25000", "subscription_cycle"),
+          ],
+          ["order_up1"],
+        ),
+      ).toBe(25_000);
+    });
+
+    it("grants nothing yet when Polar does not answer, and the month at the next run", async () => {
+      expectCoreLogWhys(
+        "error",
+        "Could not grant a CMO yearly subscription its month of credits",
+        [
+          "Reading the year's orders at Polar or writing the month's credit bucket failed",
+        ],
+        ["polar down"],
+      );
+      vi.setSystemTime(new Date("2026-02-28T10:00:00.000Z"));
+      m.listPaidPolarSubscriptionOrders.mockRejectedValueOnce(
+        new Error("polar down"),
+      );
+
+      expect(await sync()).toMatchObject({ errors: 1, granted: 0 });
+      expect(await sync()).toMatchObject({ errors: 0, granted: 1 });
     });
   });
 

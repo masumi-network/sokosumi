@@ -23,6 +23,7 @@ const m = vi.hoisted(() => ({
   reset: vi.fn(),
   clearPolarPendingPlanChange: vi.fn(),
   createPolarCustomerPortalUrl: vi.fn(),
+  listPaidPolarSubscriptionOrders: vi.fn(),
   listPolarProducts: vi.fn(),
   prisma: {
     $queryRaw: vi.fn(),
@@ -32,6 +33,7 @@ const m = vi.hoisted(() => ({
       findUnique: vi.fn(),
       updateMany: vi.fn(),
     },
+    polarOrder: { findMany: vi.fn() },
     member: { findFirst: vi.fn() },
     project: { findUnique: vi.fn() },
     sokoBot: { findFirst: vi.fn(), updateMany: vi.fn() },
@@ -47,6 +49,7 @@ vi.mock("@/clients/polar.client", () => ({
   changePolarAdUnits: m.reset,
   clearPolarPendingPlanChange: m.clearPolarPendingPlanChange,
   createPolarCustomerPortalUrl: m.createPolarCustomerPortalUrl,
+  listPaidPolarSubscriptionOrders: m.listPaidPolarSubscriptionOrders,
   listPolarProducts: m.listPolarProducts,
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: m.prisma }));
@@ -475,60 +478,75 @@ describe("POST /v1/cmo/projects/{projectId}/plan", () => {
     });
   });
 
-  it("grants a yearly plan's started month at the old tier before it upgrades", async () => {
-    const DAY = 86_400_000;
-    // Month 1 of the paid year began ten days ago; the grant job has not run.
-    const periodStart = new Date(Date.now() - 40 * DAY);
-    m.prisma.polarSubscription.findFirst.mockResolvedValue({
-      ...SUBSCRIPTION,
-      id: "row-1",
-      projectId: PROJECT_ID,
-      organizationId: "org-1",
-      polarProductId: "prod_growth_year",
-      interval: "year",
-      currentPeriodStart: periodStart,
-      lastPaidOrderId: "order_y1",
-    });
-    m.prisma.$transaction.mockImplementation((run) => run(m.prisma));
-    m.prisma.$queryRaw.mockImplementation(
-      async (strings: TemplateStringsArray, ...values: unknown[]) =>
-        PrismaRaw.sql(strings, ...values).sql.includes(
-          'UPDATE "public"."polar_subscription"',
-        )
-          ? [
-              {
-                endedAt: null,
-                lastPaidOrderId: "order_y1",
-                lastPaidOrderRefundedAt: null,
-              },
-            ]
-          : [],
-    );
-    m.prisma.task.findMany.mockResolvedValue([]);
-    m.prisma.transaction.create.mockResolvedValue({ id: "tx_1" });
-    // The grant write-locks the live Cuso's row.
-    m.prisma.sokoBot.updateMany.mockResolvedValue({ count: 1 });
+  it.each([
+    { returned: [], credits: 25_000n },
+    { returned: [{ polarOrderId: "order_up1" }], credits: 10_000n },
+  ])(
+    "grants a yearly plan's started month at the $credits credits paid for before it upgrades",
+    async ({ returned, credits }) => {
+      m.listPaidPolarSubscriptionOrders.mockResolvedValue([
+        { id: "order_y1", product: plan("starter", "year", 10_000) },
+        {
+          id: "order_up1",
+          billing_reason: "subscription_update",
+          product: plan("growth", "year", 25_000),
+        },
+      ]);
+      m.prisma.polarOrder.findMany.mockResolvedValue(returned);
+      const DAY = 86_400_000;
+      // Month 1 of the paid year began ten days ago; the grant job has not run.
+      const periodStart = new Date(Date.now() - 40 * DAY);
+      m.prisma.polarSubscription.findFirst.mockResolvedValue({
+        ...SUBSCRIPTION,
+        id: "row-1",
+        projectId: PROJECT_ID,
+        organizationId: "org-1",
+        polarProductId: "prod_growth_year",
+        interval: "year",
+        currentPeriodStart: periodStart,
+        lastPaidOrderId: "order_y1",
+      });
+      m.prisma.$transaction.mockImplementation((run) => run(m.prisma));
+      m.prisma.$queryRaw.mockImplementation(
+        async (strings: TemplateStringsArray, ...values: unknown[]) =>
+          PrismaRaw.sql(strings, ...values).sql.includes(
+            'UPDATE "public"."polar_subscription"',
+          )
+            ? [
+                {
+                  endedAt: null,
+                  lastPaidOrderId: "order_y1",
+                  lastPaidOrderRefundedAt: null,
+                },
+              ]
+            : [],
+      );
+      m.prisma.task.findMany.mockResolvedValue([]);
+      m.prisma.transaction.create.mockResolvedValue({ id: "tx_1" });
+      // The grant write-locks the live Cuso's row.
+      m.prisma.sokoBot.updateMany.mockResolvedValue({ count: 1 });
 
-    const response = await changePlan("scale");
+      const response = await changePlan("scale");
 
-    expect(response.status).toBe(200);
-    // The upgrade's own order then adds the prorated rest of month 1; the
-    // grant job would have granted the whole month at the new tier.
-    expect(m.prisma.transaction.create).toHaveBeenCalledTimes(1);
-    expect(
-      m.prisma.transaction.create.mock.calls[0]?.[0].data.sourceCreditBucket
-        .create,
-    ).toMatchObject({
-      amount: 25_000n * 10_000_000_000n,
-      referenceId: "order_y1:1",
-      referenceType: "POLAR_SUBSCRIPTION_MONTH",
-    });
-    expect(
-      m.prisma.transaction.create.mock.invocationCallOrder[0],
-    ).toBeLessThan(
-      m.changePolarSubscriptionPlan.mock.invocationCallOrder[0] ?? 0,
-    );
-  });
+      expect(response.status).toBe(200);
+      // The upgrade's own order then adds the prorated rest of month 1; the
+      // grant job would have granted the whole month at the new tier.
+      expect(m.prisma.transaction.create).toHaveBeenCalledTimes(1);
+      expect(
+        m.prisma.transaction.create.mock.calls[0]?.[0].data.sourceCreditBucket
+          .create,
+      ).toMatchObject({
+        amount: credits * 10_000_000_000n,
+        referenceId: "order_y1:1",
+        referenceType: "POLAR_SUBSCRIPTION_MONTH",
+      });
+      expect(
+        m.prisma.transaction.create.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        m.changePolarSubscriptionPlan.mock.invocationCallOrder[0] ?? 0,
+      );
+    },
+  );
 
   describe("keeping the plan while a downgrade is pending", () => {
     beforeEach(() => {
