@@ -1,4 +1,7 @@
-import type { SokoBotIntegrations } from "@sokosumi/core-client";
+import type {
+  ConnectSokoBotIntegrationRequest,
+  SokoBotIntegrations,
+} from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -15,10 +18,22 @@ export function useIntegrationActions() {
   const [, startTransition] = useTransition();
   const botId = useSokoBotTargetId();
 
-  function connect(provider: string) {
+  const [githubOpen, setGithubOpen] = useState(false);
+
+  function connect(
+    provider: string,
+    githubAccess?: ConnectSokoBotIntegrationRequest["githubAccess"],
+  ) {
+    if (provider === "github" && !githubAccess) {
+      setGithubOpen(true);
+      return;
+    }
     setBusy(provider);
     startTransition(async () => {
-      const error = await startSokoBotConnect(provider, { botId });
+      const error = await startSokoBotConnect(provider, {
+        botId,
+        githubAccess,
+      });
       if (error) {
         setBusy(null);
         toast.error(error.message ?? t("connectError"));
@@ -42,12 +57,13 @@ export function useIntegrationActions() {
     });
   }
 
-  return { busy, connect, disconnect };
+  return { busy, connect, disconnect, githubOpen, setGithubOpen };
 }
 
 /** Whether the connection needs the owner to sign in again. */
 export function needsReconnect(integration: SokoBotIntegration): boolean {
   return (
+    integration.githubAccess === "reconnect" ||
     integration.status === "FAILED" ||
     integration.status === "REVOKED" ||
     Boolean(integration.lastErrorAt)
@@ -67,6 +83,18 @@ export function describeIntegration(
     case "ACTIVE":
       if (integration.lastErrorAt && integration.lastError) {
         return t("lastError", { error: integration.lastError.slice(0, 80) });
+      }
+      if (integration.provider === "github") {
+        switch (integration.githubAccess) {
+          case "read_only":
+            return t("githubReadOnly");
+          case "read_write":
+            return t("githubReadWrite");
+          case "unavailable":
+            return t("githubCheckFailed");
+          default:
+            return t("githubReconnect");
+        }
       }
       // A calendar is read when a briefing or meeting needs it, not polled.
       if (readsCalendar && !readsMail) {

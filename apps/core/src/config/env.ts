@@ -80,6 +80,13 @@ const seoAnalysisExecutorEnvSchema = z.preprocess((value) => {
   }
 }, seoAnalysisExecutorSchema.optional());
 
+const githubAppSlug = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]*$/)
+  .optional();
+
 /**
  * Environment variables schema for Core API
  * This ensures the app isn't built with invalid env vars.
@@ -565,6 +572,14 @@ const baseEnvSchema = z.object({
    * made and the webhook does no work.
    */
   COMPOSIO_WEBHOOK_SECRET: optionalTrimmedSecretSchema,
+  GITHUB_READ_ONLY_APP_SLUG: githubAppSlug,
+  GITHUB_READ_WRITE_APP_SLUG: githubAppSlug,
+  COMPOSIO_GITHUB_READ_ONLY_AUTH_CONFIG_ID: z.string().trim().min(1).optional(),
+  COMPOSIO_GITHUB_READ_WRITE_AUTH_CONFIG_ID: z
+    .string()
+    .trim()
+    .min(1)
+    .optional(),
   COMPOSIO_X_AUTH_CONFIG_ID: z.string().min(1).optional(),
   ZERNIO_API_KEY: z.string().trim().min(1).optional(),
   COMPOSIO_TIKTOK_AUTH_CONFIG_ID: z.string().min(1).optional(),

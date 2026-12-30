@@ -119,6 +119,7 @@ const SOKO_BOT_AREAS: Record<string, string> = {
   "x-dm-urgent": "Mail and calendar",
   "x-dm-bulk": "Mail and calendar",
   "x-dm-ask": "Mail and calendar",
+  "github-access-check": "Connected accounts",
   "slack-mark-all-read": "Mail and calendar",
   "slack-urgent": "Mail and calendar",
   "slack-ask": "Mail and calendar",

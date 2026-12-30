@@ -6346,6 +6346,7 @@ export type Connection = {
     category: string;
     categoryName: string;
     source: 'composio' | 'social' | 'seo' | 'ads';
+    githubAccess?: 'read_only' | 'read_write' | 'reconnect' | 'unavailable';
     status: 'connected' | 'needs_reconnect' | 'not_connected';
     via: string | null;
     owner: 'you' | 'team';
@@ -22925,6 +22926,10 @@ export type ResolveSokoBotUncertainActionRequest = {
 
 export type SokoBotIntegrations = {
     configured: boolean;
+    githubApps?: Array<{
+        access: 'read_only' | 'read_write';
+        installUrl: string;
+    }>;
     integrations: Array<SokoBotIntegration>;
 };
 
@@ -22937,6 +22942,7 @@ export type SokoBotIntegration = {
     connectedAt: Date | null;
     lastIngestAt: Date | null;
     lastError: string | null;
+    githubAccess?: 'read_only' | 'read_write' | 'reconnect' | 'unavailable';
     lastErrorAt?: Date | null;
 };
 
@@ -22954,6 +22960,7 @@ export type ConnectSokoBotIntegrationResponse = {
 
 export type ConnectSokoBotIntegrationRequest = {
     returnUrl: string;
+    githubAccess?: 'read_only' | 'read_write';
 };
 
 export type FinalizeSokoBotIntegrationResponse = {

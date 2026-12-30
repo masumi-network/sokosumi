@@ -11,6 +11,13 @@ const { findManyMock, getComposioMock, memberSokoBotMock, requireBotMock } =
 vi.mock("@/lib/db/prisma", () => ({
   default: { sokoBotIntegration: { findMany: findManyMock } },
 }));
+const getAccount = vi.hoisted(() => vi.fn());
+vi.mock("@/config/env", () => ({
+  getEnv: () => ({
+    GITHUB_READ_ONLY_APP_SLUG: "reader",
+    COMPOSIO_GITHUB_READ_ONLY_AUTH_CONFIG_ID: "ac_read",
+  }),
+}));
 vi.mock("@/clients/composio.client", () => ({
   getComposio: getComposioMock,
 }));
@@ -44,6 +51,44 @@ describe("Soko Bot integration listing", () => {
     vi.clearAllMocks();
     findManyMock.mockResolvedValue([ROW]);
     getComposioMock.mockResolvedValue(null);
+  });
+
+  it("shows the selected account access to the bot and omits config ids from install links", async () => {
+    findManyMock.mockResolvedValue([
+      {
+        ...ROW,
+        provider: "github",
+        composioAccountId: "selected",
+        pendingComposioAccountId: "pending",
+      },
+    ]);
+    getComposioMock.mockResolvedValue({
+      connectedAccounts: { get: getAccount },
+    });
+    getAccount.mockResolvedValue({
+      id: "selected",
+      status: "ACTIVE",
+      isDisabled: false,
+      toolkit: { slug: "github" },
+      authConfig: {
+        id: "ac_read",
+        isDisabled: false,
+        isComposioManaged: false,
+      },
+    });
+    const result = await listSokoBotIntegrationsForBot("shared-bot");
+    expect(result.integrations[0]).toMatchObject({ githubAccess: "read_only" });
+    expect(result.githubApps).toEqual([
+      {
+        access: "read_only",
+        installUrl: "https://github.com/apps/reader/installations/new",
+      },
+    ]);
+    getAccount.mockRejectedValue(new Error("upstream failure"));
+    expect(
+      (await listSokoBotIntegrationsForBot("shared-bot")).integrations[0]
+        .githubAccess,
+    ).toBe("unavailable");
   });
 
   it("lists exactly the named bot's rows", async () => {

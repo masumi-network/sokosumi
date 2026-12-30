@@ -20,6 +20,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchablePageContent } from "@/components/searchable-page-content";
 import { createFormats } from "@/i18n/time-format";
+import { connectSokoBotIntegrationAction } from "@/lib/actions/soko-bot/action";
 import messages from "../../../../../../messages/en.json";
 import { ToolConnectors } from "./tool-connectors.client";
 
@@ -62,6 +63,17 @@ const catalog: SokoBotIntegrationCatalogEntry[] = [
   kinds: [],
 }));
 
+const githubApps = [
+  {
+    access: "read_only",
+    installUrl: "https://github.com/apps/reader/installations/new",
+  },
+  {
+    access: "read_write",
+    installUrl: "https://github.com/apps/writer/installations/new",
+  },
+] as const;
+
 beforeEach(() => {
   vi.clearAllMocks();
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -88,10 +100,11 @@ function renderConnectors(
     },
   }),
   withPageSearch = false,
+  apps: readonly (typeof githubApps)[number][] = githubApps,
 ) {
   const connectors = (
     <ToolConnectors
-      integrations={{ configured: true, integrations }}
+      integrations={{ configured: true, integrations, githubApps: [...apps] }}
       focusProvider={focusProvider}
       readOnly={readOnly}
     />
@@ -116,6 +129,77 @@ function renderConnectors(
 }
 
 describe("ToolConnectors", () => {
+  it("chooses the GitHub App before consent and resets to read only on cancel", async () => {
+    renderConnectors([]);
+    const connect = await screen.findByRole("button", {
+      name: "Connect github",
+    });
+    fireEvent.click(connect);
+    expect(
+      screen
+        .getByRole("radio", { name: "Read only" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(screen.getByRole("link").getAttribute("href")).toBe(
+      githubApps[0].installUrl,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Read and write" }));
+    expect(screen.getByRole("link").getAttribute("href")).toBe(
+      githubApps[1].installUrl,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(connectSokoBotIntegrationAction).not.toHaveBeenCalled();
+    fireEvent.click(connect);
+    expect(screen.getByRole("link").getAttribute("href")).toBe(
+      githubApps[0].installUrl,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Read and write" }));
+    vi.mocked(connectSokoBotIntegrationAction).mockResolvedValueOnce({
+      ok: true,
+      value: { redirectUrl: "https://example.test/oauth" },
+    });
+    const assign = vi.fn();
+    vi.stubGlobal("location", { origin: "https://app.test", assign });
+    try {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue to authorization" }),
+      );
+      await waitFor(() =>
+        expect(assign).toHaveBeenCalledWith("https://example.test/oauth"),
+      );
+      expect(connectSokoBotIntegrationAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "github",
+          githubAccess: "read_write",
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not send users to default OAuth if the GitHub App is missing", async () => {
+    renderConnectors([], null, false, undefined, undefined, false, []);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect github" }),
+    );
+    expect(screen.getByText(/GitHub access is not configured/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Continue to authorization" }),
+    ).toBeNull();
+  });
+
+  it("describes the selected GitHub account's permissions", () => {
+    renderConnectors([
+      integration({
+        provider: "github",
+        status: "ACTIVE",
+        githubAccess: "read_only",
+      }),
+    ]);
+    expect(screen.getByText("Read only")).toBeTruthy();
+  });
+
   it("offers Manage on working connections and Connect on the rest", () => {
     renderConnectors([
       integration({

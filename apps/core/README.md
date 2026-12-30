@@ -93,6 +93,23 @@ Evaluation is best effort through Core's existing `waitUntil` mechanism, after t
 
 `PORT` defaults to `8787`. See `.env.example` and `env.ts` for the full list (webhooks, OpenRouter keys, cron, blob storage, etc.).
 
+### Soko Bot GitHub access
+
+Register a [GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) for read-only access. To offer writes, register a second app. Use a separate [custom Composio GitHub OAuth2 config](https://docs.composio.dev/toolkits/github) for each app's client ID and secret. Set the GitHub callback URL to the OAuth redirect URI shown by Composio. Keep installation and OAuth authorization separate. Leave account and organization permissions off.
+
+| Access                    | Repository permissions                                                         | Core variables                                                            |
+| ------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Read only (required)      | Metadata, Contents, Issues and Pull requests set to read                       | `GITHUB_READ_ONLY_APP_SLUG`, `COMPOSIO_GITHUB_READ_ONLY_AUTH_CONFIG_ID`   |
+| Read and write (optional) | Metadata set to read, Contents, Issues and Pull requests set to read and write | `GITHUB_READ_WRITE_APP_SLUG`, `COMPOSIO_GITHUB_READ_WRITE_AUTH_CONFIG_ID` |
+
+Use the slug from `https://github.com/apps/<slug>` and the matching custom config ID from the same project as `COMPOSIO_API_KEY`. Keep these pairs stable. Never repurpose a reader config for writes. Missing or duplicate reader settings disable new GitHub connections. There is no fallback to managed OAuth.
+
+1. In the assistant's connected accounts, choose GitHub and the access level. Open the repository link, install or configure the selected app and choose **Only select repositories**. Return to Sokosumi to authorize.
+2. GitHub grants the intersection of the user's access and the app's installations. Repository choices apply across bots using that user and app. Public content can remain readable. To change repositories, edit the installation on GitHub.
+3. Reconnect existing managed OAuth accounts. Soko Bot blocks their tools. A working scoped account stays selected until the replacement passes verification. To withdraw an old grant, revoke it in GitHub settings.
+
+Before rollout, verify both access levels with a selected and an unselected private repository. Confirm that a read-only connection cannot create an issue, and that reconnecting with read-only access removes write tools.
+
 ### Project social accounts
 
 Project social accounts are available for X, YouTube, LinkedIn, Instagram, and

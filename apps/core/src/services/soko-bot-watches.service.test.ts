@@ -3,6 +3,11 @@ import { Pool } from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 
+const accountAccess = vi.hoisted(() => vi.fn());
+vi.mock("./soko-bot-github.service", () => ({
+  githubAccountAccess: accountAccess,
+}));
+
 const { db, startTurnMock } = vi.hoisted(() => {
   const mockedDb = {
     $transaction: vi.fn(async (fn: (tx: typeof mockedDb) => Promise<unknown>) =>
@@ -654,6 +659,22 @@ describe("syncSokoBotWatches", () => {
         "run_integration_tool",
       ]);
       expect(start.message).toContain("hubspot is connected now");
+    });
+
+    it("waits for verified GitHub access and tells the bot which operations are available", async () => {
+      const github = app({ targetId: "github" });
+      db.sokoBotIntegration.findUnique.mockResolvedValue({
+        status: "ACTIVE",
+        composioAccountId: "selected",
+      });
+      accountAccess
+        .mockResolvedValueOnce("reconnect")
+        .mockResolvedValueOnce("unavailable")
+        .mockResolvedValueOnce("read_only");
+      expect(await watchOutcome(github)).toBeNull();
+      expect(accountAccess).toHaveBeenCalledWith("selected");
+      expect(await watchOutcome(github)).toBeNull();
+      expect(await watchOutcome(github)).toContain("read_only");
     });
 
     it("keeps waiting until it is connected", async () => {

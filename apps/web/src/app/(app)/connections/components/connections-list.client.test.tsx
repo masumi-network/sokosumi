@@ -123,6 +123,26 @@ describe("ConnectionsList", () => {
     m.startConnect.mockResolvedValue(null);
   });
 
+  it.each([
+    ["unavailable", "Could not verify GitHub access"],
+    ["read_only", "Read only"],
+    ["read_write", "Read and write"],
+  ])("shows the verified GitHub state for %s", (githubAccess, label) => {
+    ui({
+      configured: true,
+      hiddenToolkits: [],
+      connections: [
+        row({
+          provider: "github",
+          name: "GitHub",
+          status: "connected",
+          githubAccess,
+        }),
+      ],
+    });
+    expect(screen.getByText(label)).toBeTruthy();
+  });
+
   it("groups rows, shows used-in chips and the right action", () => {
     ui();
     expect(screen.getByText("Calendar & mail")).toBeTruthy();
