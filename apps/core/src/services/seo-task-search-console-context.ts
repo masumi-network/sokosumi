@@ -14,7 +14,10 @@ import {
   requireCoworkerAuthContext,
 } from "@/middleware/auth";
 import type { SeoActor } from "@/schemas/project-seo.schema";
-import type { SeoConnectionProvider } from "@/schemas/seo-connection.schema";
+import {
+  isApiKeySeoProvider,
+  type SeoConnectionProvider,
+} from "@/schemas/seo-connection.schema";
 import {
   type seoAuditSearchConsoleAccessSchema,
   storedSeoAuditSearchConsoleSchema,
@@ -89,6 +92,8 @@ export async function frozenConnectionState(
       integration: null,
     };
   if (cmoProof) {
+    // A CMO approval covers Google accounts only.
+    if (isApiKeySeoProvider(provider)) return notConnected("not_connected");
     const current = await (
       await import("./cmo-audit-access")
     ).approvedCmoAccount(actor, provider, cmoProof, tx);

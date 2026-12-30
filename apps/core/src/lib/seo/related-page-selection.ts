@@ -299,6 +299,7 @@ export function validateSeoSiteEvidence(
 export const SEO_AUDIT_FREEZE_PRESERVED_METADATA_SCHEMAS = {
   searchConsoleAccess: z.json().optional(),
   analyticsAccess: z.json().optional(),
+  trafficAccess: z.json().optional(),
   fullAuditBillingContext: z.json().optional(),
   experimentAssignment: z.json().optional(),
   experimentObserved: z.json().optional(),

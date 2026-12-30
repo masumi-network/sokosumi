@@ -465,10 +465,10 @@ describe("SEO monitor card", () => {
     });
     await user.click(screen.getByRole("button", { name: t.runNow }));
     await user.click(
-      await screen.findByRole("button", { name: "Google connections" }),
+      await screen.findByRole("button", { name: "Analytics connections" }),
     );
     const settings = await screen.findByRole("dialog", {
-      name: "Google connections",
+      name: "Analytics connections",
     });
     await user.click(
       await within(settings).findByRole("combobox", { name: "Property" }),

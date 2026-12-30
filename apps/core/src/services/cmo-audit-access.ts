@@ -19,7 +19,7 @@ import type { CmoAuditAccess } from "@/schemas/cmo-seo.schema";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
   SEO_CONNECTION_PROVIDERS,
-  type SeoConnectionProvider,
+  type SeoGoogleConnectionProvider,
 } from "@/schemas/seo-connection.schema";
 import {
   seoAuditAnalyticsAccessSchema,
@@ -93,7 +93,7 @@ async function readGrant(actor: SeoActor, tx: Prisma.TransactionClient) {
 /** Never fall back to a workspace account or to a different member's connection. */
 async function account(
   actor: SeoActor,
-  provider: SeoConnectionProvider,
+  provider: SeoGoogleConnectionProvider,
   scope: Scope,
   tx: Prisma.TransactionClient,
 ): Promise<SeoStatisticsIntegration | null> {
@@ -135,7 +135,7 @@ async function account(
 
 async function current(
   actor: SeoActor,
-  provider: SeoConnectionProvider,
+  provider: SeoGoogleConnectionProvider,
   grant: Grant,
   tx: Prisma.TransactionClient,
 ) {
@@ -152,7 +152,7 @@ async function current(
 /** Called inside the same serializable checks as the Task, before and after each read. */
 export async function approvedCmoAccount(
   actor: SeoActor,
-  provider: SeoConnectionProvider,
+  provider: SeoGoogleConnectionProvider,
   proof: Proof,
   tx: Prisma.TransactionClient = prisma,
 ) {

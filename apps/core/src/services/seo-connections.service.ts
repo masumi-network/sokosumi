@@ -16,6 +16,7 @@ import {
 } from "@/lib/seo/google-account-identity";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
+  isApiKeySeoProvider,
   SEO_CONNECTION_PROVIDERS,
   type SeoConnectionProvider,
   seoConnectionStatusSchema,
@@ -167,6 +168,8 @@ async function personalConnection(
   provider: SeoConnectionProvider,
   tx: Prisma.TransactionClient = prisma,
 ) {
+  // An assistant's key was given for that assistant's work, such as deployments. SEO asks for its own.
+  if (isApiKeySeoProvider(provider)) return null;
   const rows = await tx.sokoBotIntegration.findMany({
     where: {
       provider: SEO_CONNECTION_PROVIDERS[provider].toolkit,
@@ -328,22 +331,25 @@ export async function getSeoConnection(
       status: "pending",
       source: "native",
       pendingConnectionId: pending.connectionId,
-      canResume: pending.callbackRedeemedAt !== null,
+      // An API key has no callback to redeem, so a finalize can always be tried again.
+      canResume:
+        isApiKeySeoProvider(provider) || pending.callbackRedeemedAt !== null,
     });
   if (row?.status === "ACTIVE" && row.composioAccountId && row.entityId) {
     // A new account, or one whose last read failed, is read here.
-    const identity = identityReadDue(row)
-      ? await recordSeoConnectionIdentity({
-          composioAccountId: row.composioAccountId,
-          entityId: row.entityId,
-        })
-      : row.accountEmail
-        ? {
-            email: row.accountEmail,
-            name: row.accountName,
-            pictureUrl: row.accountPictureUrl,
-          }
-        : null;
+    const identity =
+      !isApiKeySeoProvider(provider) && identityReadDue(row)
+        ? await recordSeoConnectionIdentity({
+            composioAccountId: row.composioAccountId,
+            entityId: row.entityId,
+          })
+        : row.accountEmail
+          ? {
+              email: row.accountEmail,
+              name: row.accountName,
+              pictureUrl: row.accountPictureUrl,
+            }
+          : null;
     return seoConnectionStatusSchema.parse({
       ...base,
       status: "connected",

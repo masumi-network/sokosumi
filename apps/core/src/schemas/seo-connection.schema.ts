@@ -1,11 +1,40 @@
 import { z } from "@hono/zod-openapi";
 
-export const seoConnectionProviderSchema = z.enum(["ga4", "search_console"]);
+/** Web analytics products that connect with a read-only API key, not with Google consent. */
+export const seoWebAnalyticsProviderSchema = z.enum([
+  "plausible",
+  "vercel_analytics",
+  "cloudflare_analytics",
+]);
+export type SeoWebAnalyticsProvider = z.infer<
+  typeof seoWebAnalyticsProviderSchema
+>;
+export type SeoGoogleConnectionProvider = "ga4" | "search_console";
+export const seoConnectionProviderSchema = z.enum([
+  "ga4",
+  "search_console",
+  ...seoWebAnalyticsProviderSchema.options,
+]);
 export type SeoConnectionProvider = z.infer<typeof seoConnectionProviderSchema>;
 export const SEO_CONNECTION_PROVIDERS = {
   ga4: { toolkit: "google_analytics", name: "Google Analytics" },
   search_console: { toolkit: "google_search_console", name: "Search Console" },
-} as const;
+  plausible: { toolkit: "plausible_analytics", name: "Plausible" },
+  vercel_analytics: { toolkit: "vercel", name: "Vercel Web Analytics" },
+  cloudflare_analytics: {
+    toolkit: "cloudflare_api_key",
+    name: "Cloudflare Web Analytics",
+  },
+} as const satisfies Record<
+  SeoConnectionProvider,
+  { toolkit: string; name: string }
+>;
+/** An API-key provider has no Google identity, no OAuth session and no inherited assistant account. */
+export function isApiKeySeoProvider(
+  provider: string,
+): provider is SeoWebAnalyticsProvider {
+  return seoWebAnalyticsProviderSchema.safeParse(provider).success;
+}
 export const seoConnectionParamsSchema = z.object({
   provider: seoConnectionProviderSchema,
 });

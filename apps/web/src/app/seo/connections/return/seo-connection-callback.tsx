@@ -5,6 +5,10 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { useSeoConnectionCallback } from "@/hooks/effects/use-seo-connection-callback";
 import type { SeoConnectionCallbackContext } from "@/lib/seo/connection-callback";
+import {
+  SEO_CONNECTION_NAMES,
+  seoConnectionMessage,
+} from "@/lib/seo/connection-provider";
 import { cn } from "@/lib/utils";
 
 export function SeoConnectionCallback({
@@ -14,8 +18,10 @@ export function SeoConnectionCallback({
 }) {
   const t = useTranslations("App.Seo.connections");
   const model = useSeoConnectionCallback(context);
-  const provider =
-    context?.provider === "ga4" ? "Google Analytics" : "Search Console";
+  const source = context?.provider ?? "search_console";
+  const provider = SEO_CONNECTION_NAMES[source];
+  const text = (key: string) =>
+    t(seoConnectionMessage(source, key), { provider });
   return (
     <>
       <p
@@ -23,15 +29,15 @@ export function SeoConnectionCallback({
         className={cn(model.busy && "text-muted-foreground", "empty:sr-only")}
       >
         {model.busy
-          ? t("callbackWorking")
+          ? text("callbackWorking")
           : model.connected
-            ? t("callbackDone")
+            ? text("callbackDone")
             : null}
       </p>
       <div aria-live="assertive" aria-atomic="true" className="empty:hidden">
         {model.error ? (
           <p role="alert" className="text-destructive">
-            {t(model.error, { provider })}
+            {text(model.error)}
           </p>
         ) : null}
       </div>

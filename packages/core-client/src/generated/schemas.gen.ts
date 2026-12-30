@@ -73735,6 +73735,277 @@ export const SeoSiteTrafficInputSchema = {
     additionalProperties: false
 } as const;
 
+export const SavedSeoWebAnalyticsSchema = {
+    type: 'object',
+    properties: {
+        reports: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    report: {
+                        $ref: '#/components/schemas/SeoWebAnalyticsReport'
+                    },
+                    readAt: {
+                        type: 'string',
+                        format: 'date-time'
+                    }
+                },
+                required: [
+                    'report',
+                    'readAt'
+                ]
+            }
+        }
+    },
+    required: [
+        'reports'
+    ]
+} as const;
+
+export const SeoWebAnalyticsReportSchema = {
+    type: 'object',
+    properties: {
+        provider: {
+            type: 'string',
+            enum: [
+                'plausible',
+                'vercel_analytics',
+                'cloudflare_analytics'
+            ]
+        },
+        siteId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        siteName: {
+            type: 'string',
+            maxLength: 300
+        },
+        from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        totals: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                visitors: {
+                    type: [
+                        'number',
+                        'null'
+                    ],
+                    minimum: 0
+                },
+                visits: {
+                    type: [
+                        'number',
+                        'null'
+                    ],
+                    minimum: 0
+                },
+                pageviews: {
+                    type: [
+                        'number',
+                        'null'
+                    ],
+                    minimum: 0
+                }
+            },
+            required: [
+                'visitors',
+                'visits',
+                'pageviews'
+            ]
+        },
+        pages: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    visitors: {
+                        type: [
+                            'number',
+                            'null'
+                        ],
+                        minimum: 0
+                    },
+                    visits: {
+                        type: [
+                            'number',
+                            'null'
+                        ],
+                        minimum: 0
+                    },
+                    pageviews: {
+                        type: [
+                            'number',
+                            'null'
+                        ],
+                        minimum: 0
+                    },
+                    host: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 253
+                    },
+                    path: {
+                        type: 'string',
+                        maxLength: 4096
+                    }
+                },
+                required: [
+                    'visitors',
+                    'visits',
+                    'pageviews',
+                    'host',
+                    'path'
+                ]
+            },
+            maxItems: 100
+        },
+        sources: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    visitors: {
+                        type: [
+                            'number',
+                            'null'
+                        ],
+                        minimum: 0
+                    },
+                    visits: {
+                        type: [
+                            'number',
+                            'null'
+                        ],
+                        minimum: 0
+                    },
+                    pageviews: {
+                        type: [
+                            'number',
+                            'null'
+                        ],
+                        minimum: 0
+                    },
+                    source: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 500
+                    }
+                },
+                required: [
+                    'visitors',
+                    'visits',
+                    'pageviews',
+                    'source'
+                ]
+            },
+            maxItems: 100
+        },
+        sampled: {
+            type: 'boolean'
+        },
+        limited: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'provider',
+        'siteId',
+        'siteName',
+        'from',
+        'to',
+        'totals',
+        'pages',
+        'sources',
+        'sampled',
+        'limited'
+    ]
+} as const;
+
+export const SeoWebAnalyticsSitesSchema = {
+    type: 'object',
+    properties: {
+        sites: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SeoWebAnalyticsSite'
+            },
+            maxItems: 500
+        }
+    },
+    required: [
+        'sites'
+    ]
+} as const;
+
+export const SeoWebAnalyticsSiteSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        name: {
+            type: 'string',
+            maxLength: 300
+        },
+        hosts: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 253
+            },
+            maxItems: 50
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'hosts'
+    ]
+} as const;
+
+export const ReadSeoWebAnalyticsRequestSchema = {
+    type: 'object',
+    properties: {
+        siteId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        }
+    },
+    required: [
+        'siteId',
+        'from',
+        'to'
+    ],
+    additionalProperties: false
+} as const;
+
 export const RecordProjectSeoPageChangeRequestSchema = {
     type: 'object',
     properties: {
@@ -75307,7 +75578,10 @@ export const SeoConnectionStatusSchema = {
             type: 'string',
             enum: [
                 'ga4',
-                'search_console'
+                'search_console',
+                'plausible',
+                'vercel_analytics',
+                'cloudflare_analytics'
             ]
         },
         name: {
@@ -102102,6 +102376,108 @@ export const SeoTaskGoogleAnalyticsReportSchema = {
         'metrics',
         'limit',
         'offset'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoTaskWebAnalyticsStatusSchema = {
+    type: 'object',
+    properties: {
+        sources: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    provider: {
+                        type: 'string',
+                        enum: [
+                            'plausible',
+                            'vercel_analytics',
+                            'cloudflare_analytics'
+                        ]
+                    },
+                    name: {
+                        type: 'string'
+                    },
+                    siteName: {
+                        type: 'string'
+                    },
+                    status: {
+                        type: 'string',
+                        enum: [
+                            'CONNECTED',
+                            'RECONNECT',
+                            'UNAVAILABLE'
+                        ]
+                    }
+                },
+                required: [
+                    'provider',
+                    'name',
+                    'siteName',
+                    'status'
+                ],
+                additionalProperties: false
+            }
+        }
+    },
+    required: [
+        'sources'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoTaskWebAnalyticsReadSchema = {
+    type: 'object',
+    properties: {
+        expectedOwnerId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 128
+        },
+        expectedOrganizationId: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 128
+        },
+        provider: {
+            type: 'string',
+            enum: [
+                'plausible',
+                'vercel_analytics',
+                'cloudflare_analytics'
+            ]
+        },
+        from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        pageUrls: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 4096,
+                format: 'uri'
+            },
+            minItems: 1,
+            maxItems: 10,
+            description: 'Pages of this audit. Any other URL is refused.'
+        }
+    },
+    required: [
+        'expectedOwnerId',
+        'expectedOrganizationId',
+        'provider',
+        'from',
+        'to',
+        'pageUrls'
     ],
     additionalProperties: false
 } as const;

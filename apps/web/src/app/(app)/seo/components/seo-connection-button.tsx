@@ -8,13 +8,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { useSeoConnectionErrorReport } from "@/hooks/effects/use-seo-connection-error-report";
 import { useSession } from "@/lib/auth/auth.client";
+import {
+  type SeoConnectionProvider,
+  seoConnectionMessage,
+} from "@/lib/seo/connection-provider";
 import { cn } from "@/lib/utils";
 import { SeoConnectedAccount } from "./seo-connected-account";
 import { SEO_WRAP_CLASS } from "./seo-shared";
 import {
   type SeoConnection,
   type SeoConnectionAction,
-  type SeoConnectionProvider,
   useSeoConnection,
 } from "./use-seo-connection";
 
@@ -106,6 +109,8 @@ function SeoConnectionControl({
   // A shared model belongs to a view that shows its errors already.
   const ownError = onError || shared ? null : error;
   const name = t(`statistics.${provider}`);
+  const message = (key: string) =>
+    t(`connections.${seoConnectionMessage(provider, key)}`, { provider: name });
   const stack = compact ? COMPACT_STACK_CLASS : STACK_CLASS;
   // Only the pressed button loads; the others wait.
   const state = (action: SeoConnectionAction) => ({
@@ -132,7 +137,7 @@ function SeoConnectionControl({
   if (model.status.isPending)
     return (
       <div role="status" className={stack}>
-        <p className="sr-only">{t("connections.checking")}</p>
+        <p className="sr-only">{message("checking")}</p>
         <Skeleton className="h-8 w-44" />
       </div>
     );
@@ -193,13 +198,13 @@ function SeoConnectionControl({
     model.busy !== "connect";
   // One note at a time: the window that waits says more than the saved state.
   const note = model.waiting
-    ? "connections.waiting"
+    ? "waiting"
     : data?.status === "pending"
       ? resumable
-        ? "connections.pending"
-        : "connections.pendingRestart"
+        ? "pending"
+        : "pendingRestart"
       : data?.status === "needs_reconnect"
-        ? "connections.needsReconnect"
+        ? "needsReconnect"
         : null;
   return (
     <div className={compact ? "contents" : stack}>
@@ -257,7 +262,7 @@ function SeoConnectionControl({
         role="status"
         className={cn(NOTE_CLASS, compact ? "basis-full text-xs" : "text-sm")}
       >
-        {note ? t(note, { provider: name }) : null}
+        {note ? message(note) : null}
       </p>
       {ownError ? (
         <p

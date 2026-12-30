@@ -57,6 +57,7 @@ import {
   jsonRequest,
 } from "@/test-fixtures/task-schedule-app";
 import workerInsights from "./__tests__/fixtures/seo-seasonal-worker-insights.json";
+import { operationIdFor } from "./cmo-monitor-id";
 import * as composio from "./composio-integration-tools.service";
 import {
   addProjectSeoPage,
@@ -106,6 +107,7 @@ import {
   readSeoReviewDismissals,
   setSeoReviewDismissed,
 } from "./seo-review-dismissals";
+import * as webAnalytics from "./seo-web-analytics.service";
 import {
   changeTaskScheduleState,
   createTaskSchedule,
@@ -1349,6 +1351,97 @@ describe.skipIf(!enabled)(
         where: { id: analysis.taskId! },
       });
       expect(task.description).not.toMatch(/sc-domain:|searchConsoleAccess/);
+    });
+
+    it("keeps the runner's own web analytics out of a CMO monitor without a Google approval", async () => {
+      const page = await addProjectSeoPage(actor, {
+        url: "https://example.test/cmo-monitor",
+        relationship: "primary",
+      });
+      const access = [
+        {
+          provider: "plausible" as const,
+          site: {
+            id: "example.test",
+            name: "example.test",
+            hosts: ["example.test"],
+          },
+          connectionVersion: "a".repeat(64),
+        },
+      ];
+      const choices = vi
+        .spyOn(webAnalytics, "auditTrafficAccess")
+        .mockResolvedValue(access);
+      const vars = {
+        isAuthenticated: true,
+        networkScope: testNetworkScope(),
+        authContext: {
+          actor: "user" as const,
+          userId,
+          organizationId: null,
+          role: "user",
+        },
+        workspaceContext: { workspaceId, userId, organizationId: null },
+      };
+      const released = async (
+        operationId: string,
+        origin: "interactive" | "cmo-subscription",
+      ) => {
+        const monitor = await createProjectSeoMonitor(
+          vars,
+          actor,
+          {
+            operationId,
+            rule: {
+              expr: "0 9 * * 1",
+              timezone: "UTC",
+              endsMode: "AFTER" as const,
+              targetRunCount: 2,
+            },
+            analysis: requestSeoAnalysisSchema.parse({
+              kind: "audit_full",
+              fullAuditPrice: seoFullAuditPrice(),
+              pageIds: [page.id],
+              countryCode: "US",
+              languageCode: "en",
+              idempotencyKey: "monitor-template",
+              ...(origin === "interactive" && { allowLimitedAudit: true }),
+            }),
+          },
+          origin,
+        );
+        const schedule = await prisma.taskSchedule.findUniqueOrThrow({
+          where: { id: monitor.id },
+        });
+        const run = await prisma.taskScheduleRun.findFirstOrThrow({
+          where: { scheduleId: monitor.id, state: "PLANNED" },
+        });
+        const task = await prisma.$transaction((tx) =>
+          releaseSeoMonitorRun(tx, schedule, run.id),
+        );
+        const { request } = await prisma.projectSeoAnalysis.findUniqueOrThrow({
+          where: { taskId: task!.id },
+        });
+        await prisma.task.update({
+          where: { id: task!.id },
+          data: { status: "COMPLETED" },
+        });
+        return request as Record<string, unknown>;
+      };
+      try {
+        // Generation 20 is past the ones isCmoMonitorOperation knows.
+        for (const generation of [0, 20]) {
+          const cmo = await released(
+            operationIdFor(projectId, generation),
+            "cmo-subscription",
+          );
+          expect(cmo.trafficAccess).toBeUndefined();
+        }
+        const own = await released(randomUUID(), "interactive");
+        expect(own.trafficAccess).toEqual(access);
+      } finally {
+        choices.mockRestore();
+      }
     });
 
     it("pins the verified monitor property privately and blocks later Runs after consent is replaced", async () => {

@@ -12,6 +12,8 @@ import mountGetTaskGoogleAnalytics from "./[id]/integrations/google-analytics/ge
 import mountPostTaskGoogleAnalyticsRead from "./[id]/integrations/google-analytics/reads/post.js";
 import mountGetTaskSearchConsole from "./[id]/integrations/search-console/get.js";
 import mountPostTaskSearchConsoleRead from "./[id]/integrations/search-console/reads/post.js";
+import mountGetTaskWebAnalytics from "./[id]/integrations/web-analytics/get.js";
+import mountPostTaskWebAnalyticsRead from "./[id]/integrations/web-analytics/reads/post.js";
 import mountGetTaskJobs from "./[id]/jobs/get.js";
 import mountPostTaskJob from "./[id]/jobs/post.js";
 import mountDeleteTaskLink from "./[id]/links/[linkId]/delete.js";
@@ -108,6 +110,8 @@ mountGetTaskSearchConsole(app);
 mountPostTaskSearchConsoleRead(app);
 mountGetTaskGoogleAnalytics(app);
 mountPostTaskGoogleAnalyticsRead(app);
+mountGetTaskWebAnalytics(app);
+mountPostTaskWebAnalyticsRead(app);
 mountPatchTask(app);
 mountPutTaskShareById(app);
 mountPostTaskChatMessage(app);
