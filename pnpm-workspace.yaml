@@ -16,6 +16,8 @@ fetchRetryMaxtimeout: 120000
 networkConcurrency: 8
 
 overrides:
+  # GHSA-f763-mv98-7rv9. Remove when Prisma pins mysql2 3.25.0 or later.
+  "prisma@7.10.1>mysql2": "3.25.0"
   # GHSA-j623-49p3-cqv8: @bluwy/giget-core still requires modern-tar ^0.7.5.
   "@bluwy/giget-core>modern-tar@^0.7.5": "0.8.7"
   # js-yaml GHSA-2xrw-5p2q-h55j (high), patched in 4.3.3; @hey-api/json-schema-ref-parser pins 4.2.0. 5.x is a separate major.
