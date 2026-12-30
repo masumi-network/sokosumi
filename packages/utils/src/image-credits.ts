@@ -1,3 +1,5 @@
+import { usdToCreditsRoundedUp } from "./credit.js";
+
 /**
  * What one generated image costs, derived from fal's own published list price.
  *
@@ -123,7 +125,7 @@ export function creditsPerImageCents(
   frame: ImageFrame,
 ): number | null {
   const usd = imageListPriceUsd(price, frame);
-  return usd === null ? null : Math.ceil(usd * 100);
+  return usd === null ? null : usdToCreditsRoundedUp(usd);
 }
 
 /** Provider cost before the user credit quote rounds up to whole cents. */

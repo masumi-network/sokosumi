@@ -1,3 +1,7 @@
+import { Decimal } from "decimal.js";
+
+import { usdToCreditsRoundedUp } from "./credit.js";
+
 /**
  * What one talking video costs, before it is made.
  *
@@ -75,16 +79,18 @@ export function creditsPerTalkingVideoCents(
   extras: TalkingVideoExtras = {},
 ): number {
   const seconds = talkingVideoQuotedSeconds(script);
-  const usd =
-    seconds * price.perSecondUsd +
-    (script.length / 1000) * price.voicePer1000CharactersUsd +
-    (extras.captions === false
-      ? 0
-      : (seconds / 60) * price.captionsPerMinuteUsd) +
-    (extras.siteShots ? seconds * price.cutoutPerSecondUsd : 0) +
-    (extras.broll ? price.brollUsd : 0) +
-    (extras.music ? price.musicUsd : 0);
-  return Math.ceil(usd * 100);
+  return usdToCreditsRoundedUp(
+    Decimal.sum(
+      new Decimal(price.perSecondUsd).mul(seconds),
+      new Decimal(price.voicePer1000CharactersUsd).mul(script.length).div(1000),
+      extras.captions === false
+        ? 0
+        : new Decimal(price.captionsPerMinuteUsd).mul(seconds).div(60),
+      extras.siteShots ? new Decimal(price.cutoutPerSecondUsd).mul(seconds) : 0,
+      extras.broll ? price.brollUsd : 0,
+      extras.music ? price.musicUsd : 0,
+    ),
+  );
 }
 
 /**

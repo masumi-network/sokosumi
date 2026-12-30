@@ -18,6 +18,15 @@ export function convertCreditsToCents(credits: number): bigint {
   return BigInt(new Decimal(credits).mul(CREDITS_BASE).toFixed(0).toString());
 }
 
+/**
+ * Credits (= US cents) for a dollar amount, rounded up. Multiply and add
+ * prices as `Decimal` before calling: a float product such as 0.08 * 7 lands
+ * just above the exact amount, and rounding that up adds a credit.
+ */
+export function usdToCreditsRoundedUp(usd: Decimal.Value): number {
+  return new Decimal(usd).mul(100).ceil().toNumber();
+}
+
 const HUNDREDTH = BigInt(CREDITS_BASE / 100);
 
 /**

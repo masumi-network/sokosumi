@@ -1,3 +1,5 @@
+import { Decimal } from "decimal.js";
+
 export const ZERO_MARGIN_CREDIT_TOPUP_LOOKUP_KEY = "credit_0_margin";
 export const BASE_CREDIT_TOPUP_LOOKUP_KEY = "credit_20_margin";
 export const MID_CREDIT_TOPUP_LOOKUP_KEY = "credit_15_margin";
@@ -31,7 +33,10 @@ export function getCreditTopUpTotalMinorUnits(
   credits: number,
   amountPerCredit: number,
 ): number {
-  const totalMinorUnits = Math.ceil(credits * amountPerCredit);
+  const totalMinorUnits = new Decimal(credits)
+    .mul(amountPerCredit)
+    .ceil()
+    .toNumber();
 
   if (!Number.isFinite(totalMinorUnits) || totalMinorUnits < 1) {
     throw new Error("Computed credit top-up total is invalid");

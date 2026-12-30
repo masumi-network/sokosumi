@@ -14,6 +14,10 @@ import {
 } from "../credit-topup-pricing";
 import { creditsPerImageCents } from "../image-credits";
 import { seoCreditsForCents } from "../seo-credits";
+import {
+  creditsPerTalkingVideoCents,
+  talkingVideoQuotedSeconds,
+} from "../talking-video-credits";
 import { creditsPerVideoCents } from "../video-credits";
 
 // Fixed, so a run on an unrelated change cannot fail on a new input. Await
@@ -103,14 +107,19 @@ describe("credit top-up price", () => {
     );
   });
 
-  // Not enabled in this slice.
-  it.skip("is the exact product rounded up at a decimal rate", async () => {
+  it("is the exact product rounded up at a decimal rate", async () => {
+    // Tens of credits: every total is whole, where a rounding error shows.
+    const tens = fc.integer({ min: 1, max: 1_000 }).map((n) => n * 10);
     await fc.assert(
-      fc.property(topUpCredits, tenthsOfACent, (credits, tenths) => {
-        expect(getCreditTopUpTotalMinorUnits(credits, tenths / 10)).toBe(
-          ceilTenths(credits * tenths),
-        );
-      }),
+      fc.property(
+        fc.oneof(topUpCredits, tens),
+        tenthsOfACent,
+        (credits, tenths) => {
+          expect(getCreditTopUpTotalMinorUnits(credits, tenths / 10)).toBe(
+            ceilTenths(credits * tenths),
+          );
+        },
+      ),
     );
   });
 
@@ -189,8 +198,7 @@ describe("media price", () => {
     );
   });
 
-  // Not enabled in this slice.
-  it.skip("is the list price rounded up", async () => {
+  it("is the list price rounded up", async () => {
     await fc.assert(
       fc.property(tenthsOfACent, seconds, (tenths, duration) => {
         expect(videoCredits(tenths, duration)).toBe(
@@ -198,6 +206,59 @@ describe("media price", () => {
         );
         expect(imageCredits(tenths)).toBe(ceilTenths(tenths));
       }),
+    );
+  });
+
+  it("is the sum of a talking video's parts rounded up", async () => {
+    const extras = fc.record({
+      siteShots: fc.boolean(),
+      broll: fc.boolean(),
+      music: fc.boolean(),
+      captions: fc.boolean(),
+    });
+    // Whole cents and hundreds of characters: many totals land on a whole
+    // credit, where a rounding error shows.
+    const price = fc.integer({ min: 1, max: 100 }).map((cents) => cents * 10);
+    const length = fc.oneof(
+      fc.integer({ min: 1, max: 1_500 }),
+      fc.integer({ min: 1, max: 15 }).map((hundreds) => hundreds * 100),
+    );
+    await fc.assert(
+      fc.property(
+        fc.tuple(price, price, price, price, price, price),
+        length,
+        extras,
+        (
+          [second, voice, captions, cutout, broll, music],
+          characters,
+          extra,
+        ) => {
+          const script = "x".repeat(characters);
+          const seconds = talkingVideoQuotedSeconds(script);
+          // In 1/3000 of a tenth of a cent, so every part is a whole number.
+          const parts =
+            3000 * seconds * second +
+            3 * characters * voice +
+            (extra.captions ? 50 * seconds * captions : 0) +
+            (extra.siteShots ? 3000 * seconds * cutout : 0) +
+            (extra.broll ? 3000 * broll : 0) +
+            (extra.music ? 3000 * music : 0);
+          expect(
+            creditsPerTalkingVideoCents(
+              {
+                perSecondUsd: second / 1000,
+                voicePer1000CharactersUsd: voice / 1000,
+                captionsPerMinuteUsd: captions / 1000,
+                cutoutPerSecondUsd: cutout / 1000,
+                brollUsd: broll / 1000,
+                musicUsd: music / 1000,
+              },
+              script,
+              extra,
+            ),
+          ).toBe(Math.floor((parts + 29_999) / 30_000));
+        },
+      ),
     );
   });
 });
