@@ -71254,6 +71254,23 @@ export const ProjectSeoRunDiffSchema = {
                 'pages'
             ]
         },
+        pages: {
+            type: 'object',
+            properties: {
+                compared: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                selected: {
+                    type: 'integer',
+                    minimum: 0
+                }
+            },
+            required: [
+                'compared',
+                'selected'
+            ]
+        },
         rulebookChange: {
             type: 'object',
             properties: {

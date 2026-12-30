@@ -559,6 +559,49 @@ describe("seoChartMarkers", () => {
       },
     ]);
   });
+
+  it("leaves a comparison of some of the pages out of the chart: its totals are not the site's", () => {
+    const workspace = {
+      timeline: [],
+      observations: [
+        { id: "check-1", observedAt: new Date("2026-10-10T12:00:00Z") },
+      ],
+      actions: [],
+      runs: [
+        {
+          observationId: "check-1",
+          kind: "page_check",
+          observedAt: new Date("2026-10-10T12:00:00Z"),
+          issues: 0,
+          seconds: 12,
+          runDiff: {
+            from: new Date("2026-10-07T02:00:00Z"),
+            to: new Date("2026-10-10T12:00:00Z"),
+            comparable: true,
+            pages: { compared: 1, selected: 2 },
+            new: [],
+            newCount: 0,
+            fixed: [
+              {
+                rowId: "A",
+                title: "Duplicate H1",
+                pageUrl: "https://example.com/",
+                device: null,
+                severity: "major",
+              },
+            ],
+            fixedCount: 1,
+            stillOpen: [],
+            stillOpenCount: 0,
+            notCheckedAgain: 0,
+            notCheckedBefore: 0,
+            numbers: { issues: { from: 1, to: 0 }, moves: [], moveCount: 0 },
+          },
+        },
+      ],
+    } as unknown as Parameters<typeof seoChartMarkers>[0];
+    expect(seoChartMarkers(workspace, "UTC")).toEqual([]);
+  });
 });
 
 describe("seoDatePreset", () => {

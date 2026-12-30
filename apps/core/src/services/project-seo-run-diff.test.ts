@@ -501,23 +501,63 @@ describe("withSeoRunDiffs", () => {
     expect(fixed).toMatchObject({ fixedCount: 1, notCheckedAgain: 0 });
   });
 
-  it("gives no diff for a check that read only some of the selected pages", () => {
+  it("compares the pages both checks read when a check read only some of the selected pages", () => {
     const other = check("pass", { rowId: "Z", pageUrl: OTHER });
     const partial = diffOf(
       [
         source(8, result([failed({ rowId: "A" })])),
-        source(1, result([check("pass", { rowId: "A" }), other]), {
-          pageIds: ["page-1", "page-2"],
-        }),
+        source(
+          1,
+          result([
+            check("pass", { rowId: "A" }),
+            failed({ rowId: "Z", pageUrl: OTHER }),
+          ]),
+          { pageIds: ["page-1", "page-2"] },
+        ),
       ],
       ["page-1", "page-2"],
     );
+    // The issue on the page only the earlier check read is neither fixed nor still open: that page is not compared.
     expect(partial).toMatchObject({
+      comparable: true,
+      pages: { compared: 1, selected: 2 },
+      newCount: 1,
+      fixedCount: 0,
+      stillOpenCount: 0,
+      notCheckedAgain: 0,
+      numbers: { issues: { from: 0, to: 1 } },
+    });
+    expect(partial?.reason).toBeUndefined();
+    // The latest earlier check that shares a page is the base, past a newer one that read another page only.
+    const past = diffOf(
+      [
+        source(8, result([failed({ rowId: "A" })])),
+        source(5, result([other]), { pageIds: ["page-2"] }),
+        source(1, result([check("pass", { rowId: "A" })])),
+      ],
+      ["page-1", "page-2"],
+    );
+    expect(past).toMatchObject({
+      from: "2026-11-01T09:00:00.000Z",
+      comparable: true,
+      pages: { compared: 1, selected: 2 },
+      newCount: 1,
+    });
+    // Two checks that share no page they both read are not compared.
+    const apart = diffOf(
+      [
+        source(8, result([failed({ rowId: "A" })])),
+        source(1, result([other]), { pageIds: ["page-2"] }),
+      ],
+      ["page-1", "page-2"],
+    );
+    expect(apart).toMatchObject({
       comparable: false,
       reason: "pages",
       newCount: 0,
       new: [],
     });
+    expect(apart?.pages).toBeUndefined();
     // An earlier check of some pages is no base either: the full check before it is.
     const skipped = diffOf(
       [
@@ -624,6 +664,77 @@ const lite = (position: number | null) =>
   payload({ kind: "audit_lite", keywords: [ranked(position)] });
 
 describe("withSeoRunDiffs edge cases", () => {
+  it("compares a check of another kind with the latest earlier check that names the same page", () => {
+    const ranks = (day: number, pageId: string, position: number) =>
+      source(
+        day,
+        payload({
+          kind: "rankings",
+          pageUrls: [URLS[pageId]],
+          keywords: [{ ...ranked(position), pageUrl: URLS[pageId] }],
+        }),
+        { kind: "rankings", pageIds: [pageId] },
+      );
+    // The newer check named another page only: it is no base, and it hides no rank move of this page.
+    const diff = diffOf(
+      [ranks(8, "page-1", 19), ranks(5, "page-2", 3), ranks(1, "page-1", 2)],
+      ["page-1", "page-2"],
+    );
+    expect(diff).toMatchObject({
+      from: "2026-11-01T09:00:00.000Z",
+      comparable: true,
+      pages: { compared: 1, selected: 2 },
+      numbers: { moveCount: 1 },
+    });
+    // No earlier check names the page: not compared.
+    expect(
+      diffOf(
+        [ranks(8, "page-1", 19), ranks(5, "page-2", 3)],
+        ["page-1", "page-2"],
+      ),
+    ).toMatchObject({ comparable: false, reason: "pages" });
+  });
+
+  it("compares no two crawl continuations on the page both name", () => {
+    const crawl = (day: number) =>
+      source(day, payload({ kind: "crawl_next" }), { kind: "crawl_next" });
+    expect(diffOf([crawl(8), crawl(1)], ["page-1", "page-2"])).toMatchObject({
+      comparable: false,
+      reason: "pages",
+    });
+  });
+
+  it("gives the Market as the reason where two checks of some pages share a page", () => {
+    const of = (day: number, countryCode: string) =>
+      source(day, result([check("pass", { rowId: "A" })], { countryCode }));
+    const diff = diffOf([of(8, "DE"), of(1, "US")], ["page-1", "page-2"]);
+    expect(diff).toMatchObject({ comparable: false, reason: "market" });
+    expect(diff?.pages).toBeUndefined();
+  });
+
+  it("takes an earlier check of the same rulebook before a newer one of another, on the pages both read", () => {
+    const of = (day: number, rulebookVersion: string, fired: boolean) =>
+      source(
+        day,
+        result(
+          [fired ? failed({ rowId: "A" }) : check("pass", { rowId: "A" })],
+          {
+            rulebookVersion,
+          },
+        ),
+      );
+    expect(
+      diffOf(
+        [of(8, "r1", true), of(5, "r0", true), of(1, "r1", false)],
+        ["page-1", "page-2"],
+      ),
+    ).toMatchObject({
+      from: "2026-11-01T09:00:00.000Z",
+      comparable: true,
+      newCount: 1,
+    });
+  });
+
   it("compares the ranks of two checks of page rules that read rankings only", () => {
     const diff = diffOf([
       source(8, lite(8), { kind: "audit_lite" }),
@@ -1280,14 +1391,9 @@ describe("recommendation changes", () => {
     const pages = diffOf(
       [
         source(8, result([y], { actions: [act([y])] })),
-        source(
-          1,
-          result([
-            check("pass", { rowId: "Y" }),
-            check("pass", { rowId: "Z", pageUrl: OTHER }),
-          ]),
-          { pageIds: ["page-1", "page-2"] },
-        ),
+        source(1, result([check("pass", { rowId: "Z", pageUrl: OTHER })]), {
+          pageIds: ["page-2"],
+        }),
       ],
       ["page-1", "page-2"],
     );

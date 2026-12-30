@@ -254,10 +254,9 @@ export function SeoRuns({
   const deltaOf = (day: string) => {
     const change = deltas[day];
     if (!change) return null;
-    if (
-      seoRunDiffOf(model.data, checkOf(day) ?? undefined)?.comparable === false
-    )
-      return null;
+    const dayDiff = seoRunDiffOf(model.data, checkOf(day) ?? undefined);
+    // The day totals count every page a check read: across two checks of different pages their change says nothing.
+    if (dayDiff?.comparable === false || dayDiff?.pages) return null;
     return t("runs.deltaSince", {
       change: change.delta,
       day: dayOf(utcDay(change.since)),
@@ -275,6 +274,8 @@ export function SeoRuns({
       summaryParts.push(
         t("runs.notComparable", { reason: inViewDiff.reason ?? "other" }),
       );
+    else if (inViewDiff?.pages)
+      summaryParts.push(t("runs.partialPages", inViewDiff.pages));
     const selectedDeltaLabel = deltaOf(inView.day);
     if (selectedDeltaLabel) summaryParts.push(selectedDeltaLabel);
     if (

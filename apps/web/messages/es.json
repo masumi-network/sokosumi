@@ -17869,7 +17869,8 @@
         "actionsNewLabel": "{count, plural, one {# acción nueva} other {# acciones nuevas}}",
         "actionsSolved": "{count, plural, one {# resuelta} other {# resueltas}}",
         "actionsSolvedLabel": "{count, plural, one {# acción resuelta} other {# acciones resueltas}}",
-        "notComparable": "{reason, select, market {Sin comparar: otro mercado} rulebook {Sin comparar: pruebas cambiadas} pages {Sin comparar: otras páginas revisadas} other {Sin comparar con la revisión anterior}}",
+        "notComparable": "{reason, select, market {Sin comparar: otro mercado} rulebook {Sin comparar: pruebas cambiadas} pages {Sin comparar: ninguna página en ambas revisiones} other {Sin comparar con la revisión anterior}}",
+        "partialPages": "Comparado en {compared, number} de {selected, number} páginas",
         "stopKind": "{kind, select, audit_full {Auditoría completa} audit_lite {Comprobación ligera o personalizada} page_check {Comprobación de página} serp {Posiciones} metrics {Datos de Google} links {Comprobación de backlinks} other {Actualización}}",
         "deltaSince": "{change, number, ::sign-always} desde el {day}",
         "ruleIssues": "{count, plural, one {# problema de regla} other {# problemas de regla}}",
@@ -17936,7 +17937,7 @@
           "title": "Sin comparación con la comprobación anterior",
           "market": "Las dos comprobaciones usaron mercados distintos, así que sus problemas no se comparan.",
           "rulebook": "Las pruebas cambiaron entre las dos comprobaciones, así que sus problemas no se comparan.",
-          "pages": "No podemos comparar los problemas porque al menos una revisión no incluyó todas las páginas seleccionadas."
+          "pages": "No podemos comparar los problemas porque las dos revisiones no comparten ninguna página seleccionada que ambas hayan leído."
         },
         "all": "Detalles de la comparación",
         "count": {
@@ -17945,6 +17946,7 @@
           "stillOpen": "Siguen fallando"
         },
         "rulebookChange": "Las pruebas cambiaron entre las dos comprobaciones. Se {compared, plural, one {compara # prueba que ejecutaron ambas} other {comparan # pruebas que ejecutaron ambas}}; {other, plural, one {# queda fuera} other {# quedan fuera}}.",
+        "partialPages": "Comparado en {compared, number} de {selected, number} páginas seleccionadas: las que leyeron ambas revisiones. Los problemas de las demás páginas quedan fuera.",
         "pageLinks": {
           "title": "Enlaces entrantes y sitios que enlazan",
           "change": "{metric}: {from, number} → {to, number}",

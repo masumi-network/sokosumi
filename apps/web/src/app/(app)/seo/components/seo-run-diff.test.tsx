@@ -97,6 +97,37 @@ it.each(["market", "rulebook", "pages"] as const)(
   },
 );
 
+it("says beside the open card's counts that they cover some of the selected pages", () => {
+  const value = diff({
+    pages: { compared: 1, selected: 12 },
+    fixed: [issue("A")],
+    fixedCount: 1,
+    numbers: { issues: { from: 2, to: 1 }, moves: [], moveCount: 0 },
+  });
+  show(value, <SeoRunDiffCard diff={value} />);
+  // Outside the closed fold, which repeats the line.
+  expect(
+    screen
+      .getAllByText(/^Compared on 1 of 12 selected pages/)[0]
+      .closest("details"),
+  ).toBeNull();
+});
+
+it("says how many selected pages a comparison of some pages covers, above its lists", () => {
+  show(
+    diff({
+      pages: { compared: 7, selected: 12 },
+      new: [issue("A")],
+      newCount: 1,
+      numbers: { issues: { from: 0, to: 1 }, moves: [], moveCount: 0 },
+    }),
+  );
+  expect(
+    screen.getByText(/^Compared on 7 of 12 selected pages/),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Title of A")).toBeInTheDocument();
+});
+
 it("names the day of the earlier check when the date arrives as JSON text", () => {
   show(diff({ from: "2026-11-21T18:46:23.491Z" as unknown as Date }));
   expect(

@@ -17869,7 +17869,8 @@
         "actionsNewLabel": "{count, plural, one {# new action} other {# new actions}}",
         "actionsSolved": "{count, number} solved",
         "actionsSolvedLabel": "{count, plural, one {# action solved} other {# actions solved}}",
-        "notComparable": "{reason, select, market {Not compared: other market} rulebook {Not compared: tests changed} pages {Not compared: different pages checked} other {Not compared with the check before}}",
+        "notComparable": "{reason, select, market {Not compared: other market} rulebook {Not compared: tests changed} pages {Not compared: no page in both checks} other {Not compared with the check before}}",
+        "partialPages": "Compared on {compared, number} of {selected, number} pages",
         "stopKind": "{kind, select, audit_full {Full audit} audit_lite {Light or custom check} page_check {Page check} serp {Keyword positions} metrics {Google data update} links {Backlink check} other {Update}}",
         "deltaSince": "{change, number, ::sign-always} since {day}",
         "ruleIssues": "{count, plural, one {# rule issue} other {# rule issues}}",
@@ -17936,7 +17937,7 @@
           "title": "Not compared with the check before",
           "market": "The two checks used different markets, so their issues are not compared.",
           "rulebook": "The tests changed between the two checks, so their issues are not compared.",
-          "pages": "We can’t compare issues because at least one check missed some of the selected pages."
+          "pages": "We can’t compare issues because the two checks share no selected page that both read."
         },
         "all": "Comparison details",
         "count": {
@@ -17945,6 +17946,7 @@
           "stillOpen": "Still failing"
         },
         "rulebookChange": "The tests changed between the two checks. {compared, plural, one {# test both checks ran is} other {# tests both checks ran are}} compared, {other, number} left out.",
+        "partialPages": "Compared on {compared, number} of {selected, number} selected pages: the pages both checks read. Issues on the other pages are left out.",
         "pageLinks": {
           "title": "Backlinks and linking sites",
           "change": "{metric}: {from, number} → {to, number}",
