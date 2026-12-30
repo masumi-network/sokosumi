@@ -114,32 +114,26 @@ export async function startCmoCheckout(
  * email the payer types: with only an external id, Polar takes the customer
  * that already has that email (it may be another organization's). Without
  * it there is no checkout; its billing details are copied on a best effort.
- * Any member may pay, but only an organization owner owns the new customer:
- * the payer when they are one, else the longest-standing owner.
+ * Any member may pay, but only an organization owner owns a new customer
+ * (`polarCustomerOwnerEmail`).
  */
 export async function polarCustomerFor(
   organizationId: string,
   userId: string,
 ): Promise<{ customerId: string; customerEmail: string }> {
-  const [organization, payer, owners] = await Promise.all([
+  const [organization, payer] = await Promise.all([
     prisma.organization.findUnique({
       where: { id: organizationId },
       select: { name: true },
     }),
     prisma.user.findUnique({ where: { id: userId }, select: { email: true } }),
-    prisma.member.findMany({
-      where: { organizationId, role: MemberRole.OWNER },
-      orderBy: { createdAt: "asc" },
-      select: { userId: true, user: { select: { email: true } } },
-    }),
   ]);
-  const owner = owners.find((o) => o.userId === userId) ?? owners[0];
-  if (!organization || !payer || !owner)
-    throw new Error("The checkout's organization, payer or owner is missing");
+  if (!organization || !payer)
+    throw new Error("The checkout's organization or payer is missing");
   const customerId = await ensurePolarOrganizationCustomer({
     organizationId,
     name: organization.name,
-    ownerEmail: owner.user.email,
+    resolveOwnerEmail: () => polarCustomerOwnerEmail(organizationId, userId),
   }).catch((error: unknown) => {
     Sentry.captureException(error, {
       tags: { context: "cmo_polar_customer" },
@@ -153,6 +147,21 @@ export async function polarCustomerFor(
       }),
   );
   return { customerId, customerEmail: payer.email };
+}
+
+/** The payer when they own the organization, else its longest-standing owner. */
+async function polarCustomerOwnerEmail(
+  organizationId: string,
+  userId: string,
+): Promise<string> {
+  const owners = await prisma.member.findMany({
+    where: { organizationId, role: MemberRole.OWNER },
+    orderBy: { createdAt: "asc" },
+    select: { userId: true, user: { select: { email: true } } },
+  });
+  const owner = owners.find((o) => o.userId === userId) ?? owners[0];
+  if (!owner) throw new Error("The organization has no owner");
+  return owner.user.email;
 }
 
 /**

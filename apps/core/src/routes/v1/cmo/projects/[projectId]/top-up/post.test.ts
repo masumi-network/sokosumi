@@ -51,12 +51,7 @@ vi.mock("@/lib/db/prisma", () => ({
             }
           : null,
     },
-    member: {
-      findFirst: m.member,
-      findMany: async () => [
-        { userId: "user-owner", user: { email: "owner@acme.io" } },
-      ],
-    },
+    member: { findFirst: m.member },
     organization: { findUnique: async () => ({ name: "Acme Inc" }) },
     user: { findUnique: async () => ({ email: "payer@acme.io" }) },
     workspace: { findUnique: async () => ({ organizationId: "org-1" }) },
