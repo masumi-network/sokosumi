@@ -12,7 +12,7 @@ interface AuthHireStepProps {
   initialBrandName?: string;
   openUrl?: (url: string) => void;
   noOpen?: boolean;
-  onHiredOrSelected: (projectId: string, businessName: string) => void;
+  onHiredOrSelected: (projectId: string) => void;
   onAuthUpdated: (cusos: CusoProjectSummary[]) => void;
 }
 
@@ -93,11 +93,8 @@ export function AuthHireStep({
       const created = await harness.hireBrand(
         trimmedUrl,
         rawName?.trim() || undefined,
-        {
-          onStatus: (msg) => setStatus(msg),
-        },
       );
-      onHiredOrSelected(created.projectId, created.businessName);
+      onHiredOrSelected(created.projectId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -157,9 +154,7 @@ export function AuthHireStep({
         if (chosen) {
           void harness
             .selectProject(chosen.projectId)
-            .then(() =>
-              onHiredOrSelected(chosen.projectId, chosen.businessName),
-            )
+            .then(() => onHiredOrSelected(chosen.projectId))
             .catch((err) =>
               setError(err instanceof Error ? err.message : String(err)),
             );

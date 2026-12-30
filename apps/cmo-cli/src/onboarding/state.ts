@@ -31,13 +31,9 @@ export interface OnboardingOverview {
   businessName: string;
   websiteUrl?: string | null;
   stage: CmoMcpStage;
-  onboardingStep?: string | null;
   learning?: string | null;
   activity?: { label?: string | null; summary?: string | null } | null;
   work?: {
-    kind?: string | null;
-    change?: string | null;
-    status?: string | null;
     sectionsSaved?: number | null;
     sectionsTotal?: number | null;
     recentSteps?: OnboardingWorkStep[];
@@ -55,19 +51,12 @@ export interface OnboardingOverview {
     availableCredits?: number | null;
     hasTesterCredits?: boolean;
   } | null;
-  production?: {
-    state?: string | null;
-    done?: number;
-    total?: number;
-    floor?: { promised: number; made: number } | null;
-  } | null;
   activeChannels?: Array<{
     id: string;
     provider: string;
     handle?: string | null;
     displayName?: string | null;
   }>;
-  waitingDraftCount?: number;
   nextAction?: string;
 }
 
@@ -159,7 +148,6 @@ export interface StrategyPlanPayload {
     metric?: string | null;
     label?: string | null;
     target?: string | null;
-    how?: string | null;
   }>;
   ads?: {
     monthlyBudget?: number | null;
@@ -182,15 +170,8 @@ export interface StrategyStatusResponse {
   projectId: string;
   businessName: string;
   viewerCanApprove?: boolean;
-  strategyShort?: { planned: number; promised: number } | null;
-  strategyCalendarIncomplete?: boolean;
-  currentVersion?: {
-    id: string;
-    createdAt: string;
-    approvedAt: string | null;
-  } | null;
+  currentVersion?: { id: string } | null;
   strategy?: StrategyPlanPayload | null;
-  approvedStrategyId?: string | null;
 }
 
 export interface ChannelsStatusResponse {
@@ -206,7 +187,6 @@ export interface ChannelsStatusResponse {
   manualChannels?: string[];
   dismissedChannels?: string[];
   presenterSet?: boolean;
-  tiktokEnabled?: boolean;
 }
 
 export interface PlanCatalogEntry {
@@ -360,7 +340,7 @@ const MAX_SELFIE_BYTES = 3 * 1024 * 1024;
 export async function readSelfiePhotoBase64(
   rawPath: string,
   cwd: string,
-): Promise<{ absolutePath: string; base64: string; bytes: number }> {
+): Promise<{ base64: string }> {
   const absolutePath = resolve(cwd, rawPath.trim());
   const ext = extname(absolutePath).toLowerCase();
   if (!SUPPORTED_SELFIE_EXTENSIONS.has(ext)) {
@@ -375,9 +355,5 @@ export async function readSelfiePhotoBase64(
   if (buf.byteLength > MAX_SELFIE_BYTES) {
     throw new Error("Choose a photo under 3 MB.");
   }
-  return {
-    absolutePath,
-    base64: buf.toString("base64"),
-    bytes: buf.byteLength,
-  };
+  return { base64: buf.toString("base64") };
 }

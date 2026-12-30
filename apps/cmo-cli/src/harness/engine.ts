@@ -176,7 +176,6 @@ interface HarnessTurnResult {
   text: string;
   data?: unknown;
   attachments?: string[];
-  toolName?: string;
 }
 
 interface HarnessCallbacks {
@@ -193,8 +192,9 @@ interface CmoHarnessOptions {
   cwd?: string;
   configStore?: CmoConfigStoreOptions;
   fetchImpl?: typeof fetch;
-  maxChatWaitRounds?: number;
 }
+
+const MAX_CHAT_WAIT_ROUNDS = 6;
 
 /** The one split of a slash command line, shared by dispatch and masking. */
 function parseSlashCommand(line: string): { cmd: string; rest: string } | null {
@@ -236,7 +236,6 @@ export class CmoHarness {
   private readonly cwd: string;
   private readonly configStore: CmoConfigStoreOptions;
   private readonly fetchImpl: typeof fetch;
-  private readonly maxChatWaitRounds: number;
   readonly client: CmoMcpClient;
   private cachedCusos: CusoProjectSummary[] = [];
 
@@ -247,7 +246,6 @@ export class CmoHarness {
     this.cwd = options.cwd ?? process.cwd();
     this.configStore = options.configStore ?? {};
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    this.maxChatWaitRounds = options.maxChatWaitRounds ?? 6;
     const mcpUrl = resolveMcpUrl(
       config,
       options.mcpUrl,
@@ -390,17 +388,14 @@ export class CmoHarness {
   async hireBrand(
     websiteUrl: string,
     businessName?: string,
-    callbacks: HarnessCallbacks = {},
-  ): Promise<{ projectId: string; businessName: string; websiteUrl?: string }> {
+  ): Promise<{ projectId: string }> {
     const args: Record<string, unknown> = {
       websiteUrl: websiteUrl.trim(),
       ...(businessName?.trim() ? { businessName: businessName.trim() } : {}),
     };
-    callbacks.onToolStart?.("cuso_hire", args);
     const res = await this.client.callTool<{
       projectId?: string;
       businessName?: string;
-      websiteUrl?: string;
     }>("cuso_hire", args);
     const projectId = res.data?.projectId;
     if (!projectId) {
@@ -416,11 +411,7 @@ export class CmoHarness {
       activeBusinessName: resolvedName,
     };
     await saveCmoConfig(this.config, this.configStore);
-    return {
-      projectId,
-      businessName: resolvedName,
-      websiteUrl: res.data?.websiteUrl,
-    };
+    return { projectId };
   }
 
   async ensureActiveProjectId(
@@ -520,7 +511,7 @@ export class CmoHarness {
     // Wait for Cuso to finish replying, streaming MCP progress updates
     let timedOut = true;
     let waitError: string | null = null;
-    for (let round = 0; round < this.maxChatWaitRounds; round++) {
+    for (let round = 0; round < MAX_CHAT_WAIT_ROUNDS; round++) {
       callbacks.onStatus?.(
         round === 0 ? "Cuso is thinking..." : "Cuso is still working...",
       );
@@ -678,7 +669,6 @@ export class CmoHarness {
       });
       return {
         kind: "tool",
-        toolName: "cuso_plans",
         title: `Plans (${interval})`,
         text: formatPlans(res.data ?? res.text),
         data: res.data,
@@ -688,7 +678,6 @@ export class CmoHarness {
       const tools = await this.listTools();
       return {
         kind: "tool",
-        toolName: "tools/list",
         title: "CMO.XYZ MCP Tools",
         text: formatToolsList(tools),
         data: tools,
@@ -698,7 +687,6 @@ export class CmoHarness {
       const cusos = await this.syncProjects(callbacks);
       return {
         kind: "tool",
-        toolName: "cuso_list",
         title: "Brands",
         text: formatCusoList(cusos, this.activeProjectId),
         data: { cusos },
@@ -752,7 +740,6 @@ export class CmoHarness {
       await this.syncProjects(callbacks).catch(() => undefined);
       return {
         kind: "tool",
-        toolName: "cuso_register",
         title: "Cuso Registration",
         text: formatJsonCompact(res.data ?? res.text),
         data: res.data,
@@ -799,7 +786,6 @@ export class CmoHarness {
       });
       return {
         kind: "tool",
-        toolName,
         title: toolName,
         text: formatJsonCompact(res.data ?? res.text),
         data: res.data,
@@ -831,7 +817,6 @@ export class CmoHarness {
       });
       return {
         kind: "tool",
-        toolName: "cuso_get_status",
         title: `Status · ${section}`,
         text: formatStatusSummary(section, res.data ?? res.text),
         data: res.data,
@@ -867,7 +852,6 @@ export class CmoHarness {
         });
         return {
           kind: "tool",
-          toolName: "cuso_get_status",
           title: "Connect a Channel",
           text: [
             "Usage: /connect <x|linkedin|instagram|facebook|youtube|tiktok>",
@@ -897,7 +881,6 @@ export class CmoHarness {
       }
       return {
         kind: "tool",
-        toolName: "cuso_connect_channel",
         title: `Connect ${provider}`,
         text: connectUrl
           ? [
@@ -960,7 +943,6 @@ export class CmoHarness {
       if (res.data?.status === "approved") {
         return {
           kind: "tool",
-          toolName: "cuso_strategy_approve",
           title: "Strategy Approved",
           text:
             res.data.nextAction ??
@@ -970,7 +952,6 @@ export class CmoHarness {
       }
       return {
         kind: "tool",
-        toolName: "cuso_strategy_approve",
         title: "Approve Strategy",
         text:
           res.data?.status === "approval_required"
@@ -1014,7 +995,6 @@ export class CmoHarness {
       }
       return {
         kind: "tool",
-        toolName: "cuso_get_checkout_link",
         title: "Subscribe",
         text: checkoutUrl
           ? [
@@ -1034,7 +1014,6 @@ export class CmoHarness {
       const res = await this.client.callTool("cuso_seo_read", { projectId });
       return {
         kind: "tool",
-        toolName: "cuso_seo_read",
         title: "SEO Audit",
         text: formatSeoSummary(res.data ?? res.text),
         data: res.data,
@@ -1049,7 +1028,6 @@ export class CmoHarness {
       });
       return {
         kind: "tool",
-        toolName: "cuso_competitors_read",
         title: "Competitors",
         text: formatCompetitorsSummary(res.data ?? res.text),
         data: res.data,
@@ -1064,7 +1042,6 @@ export class CmoHarness {
       });
       return {
         kind: "tool",
-        toolName: "cuso_trends_breakouts",
         title: "Breakout Trends",
         text: formatTrendsSummary(res.data ?? res.text),
         data: res.data,
@@ -1084,7 +1061,6 @@ export class CmoHarness {
       }>("cuso_chat_history", { projectId, limit });
       return {
         kind: "tool",
-        toolName: "cuso_chat_history",
         title: "Recent Chat History",
         text: formatChatHistory(res.data?.messages ?? []),
         data: res.data,

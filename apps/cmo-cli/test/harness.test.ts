@@ -343,15 +343,11 @@ describe("CmoHarness & CLI runner", () => {
       configStore: { configPath: freshConfigPath },
       fetchImpl: fetchMock as unknown as typeof fetch,
     });
-    const res = await harness.executeInput(
-      "/register https://acme.example Acme",
-      {
-        openUrl: simulateBrowserCallback,
-      },
-    );
+    await harness.executeInput("/register https://acme.example Acme", {
+      openUrl: simulateBrowserCallback,
+    });
     expect(openedUrls).toHaveLength(2);
     expect(new URL(openedUrls[1]!).searchParams.get("prompt")).toBe("create");
-    expect(res.toolName).toBe("cuso_register");
     expect(registerArgs).toEqual([
       { websiteUrl: "https://acme.example", businessName: "Acme" },
     ]);
@@ -434,7 +430,6 @@ describe("CmoHarness & CLI runner", () => {
     const connectRes = await harness.executeInput("/connect twitter", {
       openUrl: (url) => openedUrls.push(url),
     });
-    expect(connectRes.toolName).toBe("cuso_connect_channel");
     expect(openedUrls).toContain("https://api.sokosumi.com/oauth/x");
     expect(connectRes.text).toContain("https://api.sokosumi.com/oauth/x");
 
@@ -442,7 +437,6 @@ describe("CmoHarness & CLI runner", () => {
     const approveRes = await harness.executeInput("/approve", {
       openUrl: (url) => openedUrls.push(url),
     });
-    expect(approveRes.toolName).toBe("cuso_strategy_approve");
     expect(approveRes.text).toContain("Strategy approved.");
     expect(
       toolCalls.find((c) => c.name === "cuso_strategy_approve")?.args,
@@ -460,10 +454,9 @@ describe("CmoHarness & CLI runner", () => {
     expect(emailedRes.text).toContain("Check your email");
 
     // 3. /subscribe growth yearly -> calls cuso_get_checkout_link and opens Polar URL
-    const subRes = await harness.executeInput("/subscribe growth yearly", {
+    await harness.executeInput("/subscribe growth yearly", {
       openUrl: (url) => openedUrls.push(url),
     });
-    expect(subRes.toolName).toBe("cuso_get_checkout_link");
     expect(openedUrls).toContain("https://checkout.polar.sh/cmo-growth-year");
     expect(
       toolCalls.find((c) => c.name === "cuso_get_checkout_link")?.args,

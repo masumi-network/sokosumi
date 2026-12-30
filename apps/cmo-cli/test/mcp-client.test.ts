@@ -221,7 +221,6 @@ describe("discoverOAuthMetadata", () => {
       resource: "https://api.sokosumi.com/mcp/cmo",
       authorizationEndpoint: "https://api.sokosumi.com/auth/oauth2/authorize",
       tokenEndpoint: "https://api.sokosumi.com/auth/oauth2/token",
-      registrationEndpoint: "https://api.sokosumi.com/auth/cmo/oauth2/register",
       scope: "cmo:mcp offline_access",
     });
   });
