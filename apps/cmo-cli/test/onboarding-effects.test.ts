@@ -60,6 +60,7 @@ async function renderWizard(
       cwd: process.cwd(),
       initialUrl,
       noOpen: true,
+      onComplete: () => {},
     }),
     {
       debug: true,
@@ -86,7 +87,6 @@ it("`cmo init <url>` hires once and keeps the new Cuso: the hire's projectId doe
   const syncProjects = vi.fn(async () => []);
   const hireBrand = vi.fn(async () => ({
     projectId: PROJECT_ID,
-    businessName: "Acme",
   }));
   const harness: CmoHarness = Object.create(CmoHarness.prototype, {
     isAuthenticated: { value: true },
@@ -99,11 +99,7 @@ it("`cmo init <url>` hires once and keeps the new Cuso: the hire's projectId doe
   await renderWizard(harness, "https://acme.example", async (output) => {
     expect(syncProjects).toHaveBeenCalledTimes(1);
     expect(hireBrand).toHaveBeenCalledTimes(1);
-    expect(hireBrand).toHaveBeenCalledWith(
-      "https://acme.example",
-      undefined,
-      expect.anything(),
-    );
+    expect(hireBrand).toHaveBeenCalledWith("https://acme.example", undefined);
     expect(output().slice(output().lastIndexOf("CMO.XYZ"))).toContain(
       "Acme · https://acme.example",
     );

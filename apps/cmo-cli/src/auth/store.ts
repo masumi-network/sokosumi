@@ -59,15 +59,11 @@ export function resolveAccessToken(
   return token.length > 0 ? token : null;
 }
 
-export function isTokenExpiringSoon(
-  auth: CmoAuthRecord | undefined,
-  nowMs = Date.now(),
-  skewMs = 60_000,
-): boolean {
+export function isTokenExpiringSoon(auth: CmoAuthRecord | undefined): boolean {
   if (!auth?.expiresAt) return false;
   const parsed = Date.parse(auth.expiresAt);
   if (!Number.isFinite(parsed)) return false;
-  return parsed - nowMs <= skewMs;
+  return parsed - Date.now() <= 60_000;
 }
 
 export async function loadCmoConfig(

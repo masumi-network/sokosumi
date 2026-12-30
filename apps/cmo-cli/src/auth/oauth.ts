@@ -9,7 +9,6 @@ interface OAuthDiscoveryResult {
   resource: string;
   authorizationEndpoint: string;
   tokenEndpoint: string;
-  registrationEndpoint?: string;
   scope: string;
 }
 
@@ -18,12 +17,9 @@ const DEFAULT_CMO_CLI_OAUTH_CLIENT_ID = "cmo-cli-first-party";
 interface BrowserOAuthOptions {
   mcpUrl: string;
   prompt?: "create" | "login";
-  /** Optional first-party public PKCE client ID (defaults to `CMO_CLI_OAUTH_CLIENT_ID` or `"cmo-cli-first-party"`). */
-  clientId?: string;
   fetchImpl?: typeof fetch;
   openUrl?: (url: string) => void;
   onStatus?: (message: string) => void;
-  timeoutMs?: number;
 }
 
 export function createPkcePair(): {
@@ -142,7 +138,6 @@ export async function discoverOAuthMetadata(
   interface OAuthAuthorizationServerMeta {
     authorization_endpoint?: string;
     token_endpoint?: string;
-    registration_endpoint?: string;
   }
 
   let asMeta: OAuthAuthorizationServerMeta | null = null;
@@ -168,9 +163,6 @@ export async function discoverOAuthMetadata(
     resource: prJson.resource ?? base,
     authorizationEndpoint: asMeta.authorization_endpoint,
     tokenEndpoint: asMeta.token_endpoint,
-    ...(asMeta.registration_endpoint
-      ? { registrationEndpoint: asMeta.registration_endpoint }
-      : {}),
     scope: prJson.scopes_supported?.includes("cmo:mcp")
       ? "cmo:mcp offline_access"
       : fallbackScope,
@@ -212,7 +204,6 @@ export async function runBrowserOAuthLogin(
 ): Promise<CmoAuthRecord> {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const openUrl = options.openUrl ?? openExternalUrl;
-  const timeoutMs = options.timeoutMs ?? 180_000;
 
   options.onStatus?.("Discovering CMO.XYZ OAuth configuration...");
   const meta = await discoverOAuthMetadata(options.mcpUrl, fetchImpl);
@@ -228,7 +219,6 @@ export async function runBrowserOAuthLogin(
 
   try {
     const clientId =
-      options.clientId?.trim() ||
       process.env.CMO_CLI_OAUTH_CLIENT_ID?.trim() ||
       DEFAULT_CMO_CLI_OAUTH_CLIENT_ID;
 
@@ -258,7 +248,7 @@ export async function runBrowserOAuthLogin(
               : "Sign-in timed out. Run `cmo login` to try again.",
           ),
         );
-      }, timeoutMs);
+      }, 180_000);
 
       server.on("request", (req, res) => {
         const url = new URL(req.url || "/", redirectUri);

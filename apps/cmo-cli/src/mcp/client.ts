@@ -13,7 +13,6 @@ export interface McpProgressEvent {
 }
 
 interface McpToolCallResult<T = unknown> {
-  raw: Record<string, unknown>;
   text: string;
   data: T | null;
 }
@@ -77,7 +76,6 @@ interface CmoMcpClientOptions {
   mcpUrl: string;
   getAccessToken?: () => Promise<string | null> | string | null;
   fetchImpl?: typeof fetch;
-  clientVersion?: string;
 }
 
 /**
@@ -91,25 +89,12 @@ export class CmoMcpClient {
     | string
     | null;
   private readonly fetchImpl: typeof fetch;
-  private readonly clientVersion: string;
   private nextId = 1;
 
   constructor(options: CmoMcpClientOptions) {
     this.mcpUrl = options.mcpUrl.replace(/\/+$/, "");
     this.getAccessToken = options.getAccessToken;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    this.clientVersion = options.clientVersion ?? "0.1.0";
-  }
-
-  async initialize(): Promise<Record<string, unknown>> {
-    return this.request("initialize", {
-      protocolVersion: "2025-03-26",
-      capabilities: {},
-      clientInfo: {
-        name: "cmo-cli",
-        version: this.clientVersion,
-      },
-    });
   }
 
   async listTools(): Promise<McpToolDefinition[]> {
@@ -383,5 +368,5 @@ function readToolResult<T>(
     throw new McpToolError(name, message, data ?? text);
   }
 
-  return { raw: result, text, data };
+  return { text, data };
 }

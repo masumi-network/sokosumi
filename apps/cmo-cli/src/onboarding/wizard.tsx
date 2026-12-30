@@ -38,8 +38,8 @@ interface CmoOnboardingWizardProps {
   initialSelfiePath?: string;
   openUrl?: (url: string) => void;
   noOpen?: boolean;
-  /** Optional callback when onboarding completes (e.g. hand off to CmoTuiApp). */
-  onComplete?: (overview: OnboardingOverview | null) => void;
+  /** Called when onboarding completes (e.g. hand off to CmoTuiApp). */
+  onComplete: (overview: OnboardingOverview | null) => void;
 }
 
 export function CmoOnboardingWizard({
@@ -141,16 +141,12 @@ export function CmoOnboardingWizard({
     launchAcknowledged,
   });
 
-  // Notify parent or exit cleanly when onboarding reaches "done"
+  // Notify parent when onboarding reaches "done"
   useEffect(() => {
     if (step === "done" && !loading) {
-      if (onComplete) {
-        onComplete(overview);
-      } else {
-        exit();
-      }
+      onComplete(overview);
     }
-  }, [step, loading, onComplete, overview, exit]);
+  }, [step, loading, onComplete, overview]);
 
   const activeStepNum = stepNumberForWizardStep(step);
   const brandHeader = overview?.businessName
@@ -214,7 +210,7 @@ export function CmoOnboardingWizard({
             setAuthenticated(true);
             setCusos(nextCusos);
           }}
-          onHiredOrSelected={(nextId, _name) => {
+          onHiredOrSelected={(nextId) => {
             setProjectId(nextId);
             void refreshOverview(nextId);
           }}

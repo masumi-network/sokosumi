@@ -489,7 +489,6 @@ describe("cmo init CLI headless, hire, selfie, and first-party OAuth client", ()
 
     const record = await runBrowserOAuthLogin({
       mcpUrl: "https://mcp.cmo.xyz",
-      clientId: "cmo-cli-first-party",
       fetchImpl: fetchMock as unknown as typeof fetch,
       openUrl: (authUrl) => {
         openedAuthUrl = authUrl;
