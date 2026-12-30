@@ -10,6 +10,7 @@ Use the matching sections as needed. Skip unrelated material.
 - UI: [brand guide](https://github.com/masumi-network/Masumi-Family-Brand-Guide), [Web](docs/agents/web-ui.md) or [CMO](apps/cmo/design-system.md). Component preview at `/admin/design-system`.
 - Setup, services or browser login: [local development](docs/agents/local-development.md). For cloud sessions or temporary databases check [cloud setup](docs/agents/cloud-environment.md) and [database lifecycle](docs/agents/agent-database.md) before provisioning.
 - [Browser tests](docs/agents/e2e.md), [auth and redirects](docs/agents/auth.md), [deploys and observability](docs/agents/deploys-and-observability.md), [memory](docs/agents/agent-memory.md) and [domain skills](docs/agents/skill-routing.md) apply to their respective tasks.
+- Property tests, QA screenshots, or a change to a money rule, access rule, speed limit or CI time: [goals](docs/agents/goals.md).
 - Bot or Cuso behavior, models, tools or context: [evals](docs/agents/evals.md). Include the results from `pnpm evals:local --plan` in PR evidence. For CMO owner or autonomous behavior in any package, update the affected [CMO flows](apps/cmo/AGENTS.md#expected-flows) in the same PR.
 - For instruction changes use `writing-for-agents`. Resolve matching skills in the app first, then `.agents/skills/` and `skills/`.
 
