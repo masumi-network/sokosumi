@@ -128,6 +128,7 @@
     "@types/pg": "8.23.1",
     "@typescript/typescript6": "6.0.2",
     "eve": "1.5.0",
+    "fast-check": "5.0.1",
     "jose": "6.2.18",
     "tsup": "9.0.0",
     "tsx": "4.23.15",
