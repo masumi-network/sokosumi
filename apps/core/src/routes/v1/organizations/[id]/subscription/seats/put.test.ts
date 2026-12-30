@@ -143,6 +143,7 @@ function setMembership(role: string | null) {
 function updateSeats(
   id: string,
   seats: number,
+  expectedCurrentSeats = 2,
   authContext: AuthenticationContext | null = USER_AUTH_CONTEXT,
 ) {
   return createApp(authContext).request(
@@ -150,7 +151,7 @@ function updateSeats(
     {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ seats }),
+      body: JSON.stringify({ expectedCurrentSeats, seats }),
     },
   );
 }
@@ -309,7 +310,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     setSubscriptionSeats(6);
     setStripeSubscription({});
 
-    const response = await updateSeats("org_123", 2);
+    const response = await updateSeats("org_123", 2, 6);
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -335,7 +336,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     setSubscriptionSeats(6);
     setStripeSubscription({ cancel_at_period_end: true });
 
-    const response = await updateSeats("org_123", 2);
+    const response = await updateSeats("org_123", 2, 6);
 
     expect(response.status).toBe(400);
     expect(
@@ -350,7 +351,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     setStripeSubscription({ schedule: "sub_sched_1" });
     retrieveSubscriptionScheduleMock.mockResolvedValue(pendingSchedule());
 
-    const response = await updateSeats("org_123", 6);
+    const response = await updateSeats("org_123", 6, 6);
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -372,7 +373,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     setStripeSubscription({ schedule: "sub_sched_1" });
     retrieveSubscriptionScheduleMock.mockResolvedValue(pendingSchedule());
 
-    const response = await updateSeats("org_123", 8);
+    const response = await updateSeats("org_123", 8, 6);
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -401,7 +402,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
       }),
     );
 
-    const response = await updateSeats("org_123", 8);
+    const response = await updateSeats("org_123", 8, 6);
 
     expect(response.status).not.toBe(200);
     expect(releaseSubscriptionScheduleMock).not.toHaveBeenCalled();
@@ -416,7 +417,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
       id: "sub_sched_portal",
     });
 
-    const response = await updateSeats("org_123", 8);
+    const response = await updateSeats("org_123", 8, 6);
 
     expect(response.status).toBe(200);
     expect(releaseSubscriptionScheduleMock).not.toHaveBeenCalled();
@@ -439,26 +440,97 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     );
   });
 
-  it("returns the current seats without touching Stripe when unchanged", async () => {
+  it("changes nothing when the current count is sent and Stripe agrees", async () => {
     setMembership("owner");
-    resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue({
-      id: "sub-row-1",
-      plan: "starter",
-      seats: 4,
-      stripeSubscriptionId: "sub_stripe_1",
-    });
 
-    const response = await updateSeats("org_123", 4);
+    const response = await updateSeats("org_123", 2);
     const body = await response.json();
 
     expect(response.status).toBe(200);
     expect(body.data).toEqual({
       scheduledReduction: null,
-      seats: 4,
+      seats: 2,
     });
-    expect(retrieveSubscriptionWithItemsMock).not.toHaveBeenCalled();
     expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
     expect(subscriptionUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses the current count when Stripe bills another, and corrects the row", async () => {
+    setMembership("owner");
+    setStripeSubscription({ items: seatItems(6) });
+
+    const response = await updateSeats("org_123", 2);
+
+    expect(response.status).toBe(409);
+    expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
+    expect(subscriptionUpdateMock).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "sub-row-1" },
+      data: { seats: 6 },
+    });
+  });
+
+  it.each([
+    { requested: 4, meant: "a reduction that is now an increase" },
+    { requested: 2, meant: "a reduction to the count it has now" },
+    { requested: 5, meant: "no change to the count it had" },
+  ])("refuses $meant", async ({ requested }) => {
+    setMembership("owner");
+
+    // The person saw 5 seats, then a renewal lowered them to 2.
+    const response = await updateSeats("org_123", requested, 5);
+
+    expect(response.status).toBe(409);
+    expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
+    expect(
+      createSubscriptionScheduleFromSubscriptionMock,
+    ).not.toHaveBeenCalled();
+    expect(subscriptionUpdateMock).not.toHaveBeenCalled();
+  });
+
+  /** A web release from before the count was sent. */
+  function updateSeatsUnseen(seats: number) {
+    return createApp().request("http://localhost/org_123/subscription/seats", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ seats }),
+    });
+  }
+
+  it.each([
+    { requested: 4, pendingReduction: true },
+    { requested: 3, pendingReduction: true },
+    { requested: 4, pendingReduction: false },
+  ])(
+    "refuses $requested without the seen count at 3 seats, pending reduction: $pendingReduction",
+    async ({ requested, pendingReduction }) => {
+      setMembership("owner");
+      const schedule = pendingReduction ? "sub_sched_1" : null;
+      setSubscriptionSeats(3, schedule ?? undefined);
+      setStripeSubscription({ items: seatItems(3), schedule });
+      retrieveSubscriptionScheduleMock.mockResolvedValue(pendingSchedule());
+
+      const response = await updateSeatsUnseen(requested);
+
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain(
+        "Reload this page, then change the seats again.",
+      );
+      expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
+      expect(updateSubscriptionScheduleMock).not.toHaveBeenCalled();
+      expect(releaseSubscriptionScheduleMock).not.toHaveBeenCalled();
+      expect(subscriptionUpdateMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("schedules a reduction without the seen count", async () => {
+    setMembership("owner");
+    setSubscriptionSeats(6);
+    setStripeSubscription({});
+
+    const response = await updateSeatsUnseen(2);
+
+    expect(response.status).toBe(200);
+    expect(updateSubscriptionScheduleMock).toHaveBeenCalledOnce();
   });
 
   it("updates Stripe and the local seat count for an admin", async () => {
@@ -521,7 +593,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
       {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ seats: 6 }),
+        body: JSON.stringify({ expectedCurrentSeats: 2, seats: 6 }),
       },
     );
     const body = await response.json();
@@ -561,17 +633,20 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     expect(subscriptionUpdateMock).not.toHaveBeenCalled();
   });
 
-  it("refuses a change while another one holds the lock", async () => {
-    setMembership("owner");
-    acquireLockMock.mockRejectedValue(new Error("LOCK_IS_LOCKED"));
+  it.each([6, 2])(
+    "refuses %i seats while another change holds the lock",
+    async (seats) => {
+      setMembership("owner");
+      acquireLockMock.mockRejectedValue(new Error("LOCK_IS_LOCKED"));
 
-    const response = await updateSeats("org_123", 6);
+      const response = await updateSeats("org_123", seats);
 
-    expect(response.status).toBe(409);
-    expect(retrieveSubscriptionWithItemsMock).not.toHaveBeenCalled();
-    expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
-    expect(releaseLockMock).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(409);
+      expect(retrieveSubscriptionWithItemsMock).not.toHaveBeenCalled();
+      expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
+      expect(releaseLockMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("charges nothing once another change took the lock over", async () => {
     setMembership("owner");
@@ -609,7 +684,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
         renewLockMock.mockResolvedValueOnce(true);
       }
 
-      const response = await updateSeats("org_123", requested);
+      const response = await updateSeats("org_123", requested, 6);
 
       expect(response.status).toBe(409);
       expect(renewLockMock).toHaveBeenCalledTimes(renewals + 1);
@@ -653,7 +728,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
       setSubscriptionSeats(stored);
       setStripeSubscription({ items: seatItems(billed) });
 
-      const response = await updateSeats("org_123", requested);
+      const response = await updateSeats("org_123", requested, stored);
 
       expect(response.status).toBe(409);
       expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
@@ -668,13 +743,15 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
     },
   );
 
-  it("finishes a change Stripe already has without charging again", async () => {
+  it("keeps a pending reduction when Stripe already bills the requested count", async () => {
     setMembership("owner");
-    setStripeSubscription({ items: seatItems(6) });
+    setStripeSubscription({ items: seatItems(6), schedule: "sub_sched_1" });
+    retrieveSubscriptionScheduleMock.mockResolvedValue(pendingSchedule());
 
     const response = await updateSeats("org_123", 6);
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(409);
+    expect(releaseSubscriptionScheduleMock).not.toHaveBeenCalled();
     expect(updateSubscriptionItemQuantityMock).not.toHaveBeenCalled();
     expect(subscriptionUpdateMock).toHaveBeenCalledExactlyOnceWith({
       where: { id: "sub-row-1" },
@@ -691,7 +768,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
   ])("refuses an owner's %s", async (_name, used) => {
     setMembership("owner");
 
-    const response = await updateSeats("org_123", 6, {
+    const response = await updateSeats("org_123", 6, 2, {
       ...USER_AUTH_CONTEXT,
       ...used,
     } as AuthenticationContext);
@@ -726,7 +803,7 @@ describe("PUT /organizations/{id}/subscription/seats", () => {
   it("rejects coworker context even with X-Context-User-Id", async () => {
     setMembership("owner");
 
-    const response = await updateSeats("org_123", 6, {
+    const response = await updateSeats("org_123", 6, 2, {
       actor: "coworker",
       coworkerId: "coworker_1",
       vendorId: "vendor_1",

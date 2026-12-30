@@ -1,7 +1,8 @@
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { creditBucketSpendOrderSql } from "@sokosumi/database/helpers";
-import { netTable } from "@sokosumi/database/sql-tables";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
+import { convertCentsToCredits } from "@sokosumi/utils";
 import { v7 as uuidv7 } from "uuid";
 
 import {
@@ -54,6 +55,50 @@ export async function writeOff(input: {
     PrismaRaw.sql`cb.id IN (${PrismaRaw.join(of.bucketIds)})`,
     tx,
   );
+}
+
+/**
+ * The tables that say what a spend paid for, each through its `transactionId`.
+ * A new kind of charge adds its table here.
+ */
+const chargeTables = () => [
+  netTable("mainnet", "Job"),
+  netTable("mainnet", "task_event_charge"),
+  netTable("mainnet", "task_payment_claim"),
+  netTable("mainnet", "task_x402_payment"),
+  netTable("mainnet", "coworker_usage"),
+  netTable("mainnet", "soko_bot_usage"),
+  sharedTable("seo_audit_chat_turn"),
+  sharedTable("competitor_check"),
+  sharedTable("contact_people_search"),
+  sharedTable("project_image_job"),
+];
+
+/**
+ * The most credits that were written off the given buckets since a moment,
+ * whatever caused it. A write-off is a spend no charge links to. So is a spend
+ * whose charge went with an erased bot or person, hence "the most".
+ */
+export async function sumWrittenOffCredits(input: {
+  scope: MainnetScope;
+  bucketIds: string[];
+  since: Date;
+}): Promise<number> {
+  const { bucketIds, scope, since } = input;
+  requireChargingNetwork(scope.network, "A credit write-off lookup");
+  if (bucketIds.length === 0) return 0;
+  const unlinked = chargeTables().map(
+    (table) =>
+      PrismaRaw.sql`NOT EXISTS (SELECT 1 FROM ${table} charge WHERE charge."transactionId" = cc."transactionId")`,
+  );
+  const [row] = await scope.sharedDb.$queryRaw<{ cents: bigint }[]>`
+    SELECT COALESCE(SUM(cc.amount), 0)::bigint AS cents
+    FROM ${netTable("mainnet", "credit_consumption")} cc
+    WHERE cc."bucketId" IN (${PrismaRaw.join(bucketIds)})
+      AND cc."createdAt" >= ${since}
+      AND ${PrismaRaw.join(unlinked, " AND ")}
+  `;
+  return convertCentsToCredits(row?.cents ?? 0n);
 }
 
 async function writeOffCreditBuckets(

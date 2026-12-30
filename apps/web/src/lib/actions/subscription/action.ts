@@ -66,6 +66,18 @@ interface OrganizationSubscriptionSeatsActionParameters
   seats: number;
 }
 
+const updateOrganizationSubscriptionSeatsActionSchema =
+  organizationSubscriptionSeatsActionSchema.extend({
+    // Missing from a tab opened before web sent it. Core then decides.
+    expectedCurrentSeats: z.number().int().min(1).optional(),
+  });
+
+interface UpdateOrganizationSubscriptionSeatsActionParameters
+  extends OrganizationSubscriptionSeatsActionParameters {
+  /** The purchased seat count shown when `seats` was chosen. */
+  expectedCurrentSeats?: number;
+}
+
 export const previewOrganizationSubscriptionSeats = withSession<
   OrganizationSubscriptionSeatsActionParameters,
   ActionResultDto<OrganizationSubscriptionSeatsPreview, ActionError>
@@ -95,10 +107,11 @@ export const previewOrganizationSubscriptionSeats = withSession<
 });
 
 export const updateOrganizationSubscriptionSeats = withSession<
-  OrganizationSubscriptionSeatsActionParameters,
+  UpdateOrganizationSubscriptionSeatsActionParameters,
   ActionResultDto<OrganizationSubscriptionSeats, ActionError>
->(async ({ organizationId, seats, session }) => {
-  const parsed = organizationSubscriptionSeatsActionSchema.safeParse({
+>(async ({ expectedCurrentSeats, organizationId, seats, session }) => {
+  const parsed = updateOrganizationSubscriptionSeatsActionSchema.safeParse({
+    expectedCurrentSeats,
     organizationId,
     seats,
   });
@@ -114,6 +127,7 @@ export const updateOrganizationSubscriptionSeats = withSession<
     const { data } = await coreClient.updateOrganizationSubscriptionSeats(
       parsed.data.organizationId,
       parsed.data.seats,
+      parsed.data.expectedCurrentSeats,
     );
 
     invalidatePrivateSidebarChrome({

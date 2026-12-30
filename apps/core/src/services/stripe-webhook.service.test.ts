@@ -6,15 +6,19 @@ import { inRequest } from "@/test/in-request";
 const {
   captureExceptionMock,
   captureMessageMock,
+  getCreditsTakenForPaymentMock,
   handlePaymentReturnedMock,
   handleCustomerCreatedEventMock,
   handleInvoicePaidEventMock,
+  isDisputeWonMock,
 } = vi.hoisted(() => ({
   captureExceptionMock: vi.fn(),
   captureMessageMock: vi.fn(),
+  getCreditsTakenForPaymentMock: vi.fn(),
   handlePaymentReturnedMock: vi.fn(),
   handleCustomerCreatedEventMock: vi.fn(),
   handleInvoicePaidEventMock: vi.fn(),
+  isDisputeWonMock: vi.fn(),
 }));
 
 vi.mock("@sentry/node", () => ({
@@ -22,7 +26,12 @@ vi.mock("@sentry/node", () => ({
   captureMessage: captureMessageMock,
 }));
 
+vi.mock("@/clients/stripe.client", () => ({
+  stripeClient: { isDisputeWon: isDisputeWonMock },
+}));
+
 vi.mock("@/services/stripe-invoice-credit.service", () => ({
+  getCreditsTakenForPayment: getCreditsTakenForPaymentMock,
   handleInvoicePaidEvent: handleInvoicePaidEventMock,
   handlePaymentReturned: handlePaymentReturnedMock,
 }));
@@ -68,16 +77,21 @@ function createInvoicePaidEvent(): Stripe.Event {
 
 function createReturnedEvent(
   type: "charge.refunded" | "charge.dispute.created" | "charge.dispute.closed",
-  status?: string,
+  {
+    intent = "pi_123",
+    status,
+  }: { intent?: string | null; status?: string } = {},
 ): Stripe.Event {
   return {
     id: "evt_returned_123",
     type,
     data: {
       object: {
-        id: "obj_123",
-        charge: "ch_123",
-        payment_intent: "pi_123",
+        ...(type === "charge.refunded"
+          ? { id: "ch_123", object: "charge" }
+          : { id: "dp_123", object: "dispute", charge: "ch_123" }),
+        created: 1_800_000_000,
+        payment_intent: intent,
         status,
       },
     },
@@ -89,6 +103,8 @@ describe("stripeWebhookService.handleEvent", () => {
     vi.clearAllMocks();
     handleInvoicePaidEventMock.mockResolvedValue(undefined);
     handleCustomerCreatedEventMock.mockResolvedValue(undefined);
+    isDisputeWonMock.mockResolvedValue(false);
+    getCreditsTakenForPaymentMock.mockResolvedValue(0);
   });
 
   it("dispatches customer.created events to the customer-created handler", async () => {
@@ -161,19 +177,35 @@ describe("stripeWebhookService.handleEvent", () => {
     );
   });
 
-  it.each(["charge.refunded", "charge.dispute.created"] as const)(
-    "takes credits back on %s",
-    async (type) => {
+  it.each([
+    ["charge.refunded", "pi_123"],
+    ["charge.refunded", null],
+    ["charge.dispute.created", "pi_123"],
+    ["charge.dispute.created", null],
+  ] as const)(
+    "takes credits back on %s with payment intent %s",
+    async (type, intent) => {
       const service = await getStripeWebhookService();
 
-      await service.handleEvent(createReturnedEvent(type));
+      await service.handleEvent(createReturnedEvent(type, { intent }));
 
-      expect(handlePaymentReturnedMock).toHaveBeenCalledExactlyOnceWith(
-        "pi_123",
-      );
+      expect(handlePaymentReturnedMock).toHaveBeenCalledExactlyOnceWith({
+        chargeId: "ch_123",
+        paymentIntentId: intent,
+      });
       expect(captureMessageMock).not.toHaveBeenCalled();
     },
   );
+
+  it("takes nothing when a dispute's opening arrives after it was won", async () => {
+    isDisputeWonMock.mockResolvedValue(true);
+    const service = await getStripeWebhookService();
+
+    await service.handleEvent(createReturnedEvent("charge.dispute.created"));
+
+    expect(isDisputeWonMock).toHaveBeenCalledExactlyOnceWith("dp_123");
+    expect(handlePaymentReturnedMock).not.toHaveBeenCalled();
+  });
 
   it("reports to Sentry and rethrows when credits cannot be taken back", async () => {
     const failure = new Error("db down");
@@ -186,27 +218,45 @@ describe("stripeWebhookService.handleEvent", () => {
 
     expect(captureExceptionMock).toHaveBeenCalledWith(failure, {
       tags: { stripeEventType: "charge.refunded" },
-      extra: { eventId: "evt_returned_123", objectId: "obj_123" },
+      extra: { eventId: "evt_returned_123", objectId: "ch_123" },
     });
   });
 
-  it.each(["won", "warning_closed"])(
-    "alerts when a dispute closes as %s",
-    async (status) => {
+  const TOOK_SOME =
+    "it took at most 1250 credits. A refund or another dispute may account for some of them: check the ledger before granting any again";
+  const TOOK_NONE =
+    "it took none of the credits granted. If the ledger shows no grant for the payment, it may have held one back: check before granting it by hand";
+
+  it.each([
+    ["won", 1250, TOOK_SOME],
+    ["won", 0, TOOK_NONE],
+    ["warning_closed", 0, TOOK_NONE],
+  ])(
+    "alerts when a dispute closes as %s after taking %i credits",
+    async (status, credits, text) => {
+      getCreditsTakenForPaymentMock.mockResolvedValue(credits);
       const service = await getStripeWebhookService();
 
       await service.handleEvent(
-        createReturnedEvent("charge.dispute.closed", status),
+        createReturnedEvent("charge.dispute.closed", { status }),
       );
 
       expect(captureMessageMock).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining("grant the credits again"),
+        `A payment dispute was won: ${text}`,
         {
           level: "error",
-          fingerprint: ["payment-dispute-won", "obj_123"],
+          fingerprint: ["payment-dispute-won", "dp_123"],
           tags: { error_type: "payment_dispute_won", provider: "stripe" },
-          extra: { disputeId: "obj_123", stripeChargeId: "ch_123" },
+          extra: {
+            creditsTakenAtMost: credits,
+            disputeId: "dp_123",
+            stripeChargeId: "ch_123",
+          },
         },
+      );
+      expect(getCreditsTakenForPaymentMock).toHaveBeenCalledExactlyOnceWith(
+        { chargeId: "ch_123", paymentIntentId: "pi_123" },
+        new Date(1_800_000_000_000),
       );
       expect(handlePaymentReturnedMock).not.toHaveBeenCalled();
     },
@@ -216,7 +266,7 @@ describe("stripeWebhookService.handleEvent", () => {
     const service = await getStripeWebhookService();
 
     await service.handleEvent(
-      createReturnedEvent("charge.dispute.closed", "lost"),
+      createReturnedEvent("charge.dispute.closed", { status: "lost" }),
     );
 
     expect(captureMessageMock).not.toHaveBeenCalled();

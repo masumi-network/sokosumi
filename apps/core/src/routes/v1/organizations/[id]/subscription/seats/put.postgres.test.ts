@@ -117,7 +117,7 @@ const enabled =
 describe.runIf(enabled)("simultaneous seat changes (PostgreSQL)", () => {
   let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
   let prisma: typeof import("@/lib/db/prisma").default;
-  let changeSeats: (seats: number) => Promise<Response>;
+  let changeSeats: (seats: number, seen?: number) => Promise<Response>;
   const organizationId = randomUUID();
   const lockKey = `organization-seats:${organizationId}`;
 
@@ -163,11 +163,11 @@ describe.runIf(enabled)("simultaneous seat changes (PostgreSQL)", () => {
     });
     mount(app);
     app.onError(errorHandler);
-    changeSeats = async (seats) =>
+    changeSeats = async (seats, seen = 1) =>
       await app.request(`/${organizationId}/subscription/seats`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ seats }),
+        body: JSON.stringify({ expectedCurrentSeats: seen, seats }),
       });
   }, 60_000);
 
@@ -230,7 +230,8 @@ describe.runIf(enabled)("simultaneous seat changes (PostgreSQL)", () => {
       expect(await storedSeats()).toBe(first);
 
       stripe.hold = undefined;
-      expect((await changeSeats(second)).status).toBe(200);
+      expect((await changeSeats(second)).status).toBe(409);
+      expect((await changeSeats(second, first)).status).toBe(200);
       expect(stripe.quantity).toBe(billedAfterRetry);
       expect(stripe.changes.every(([from, to]) => to > from)).toBe(true);
     },
@@ -269,13 +270,22 @@ describe.runIf(enabled)("simultaneous seat changes (PostgreSQL)", () => {
         return await acquire(...args);
       });
 
-    const response = await changeSeats(8);
+    const response = await changeSeats(8, 10);
     spy.mockRestore();
 
     expect(response.status).toBe(409);
     expect(stripe.changes).toEqual([]);
     expect(stripe.scheduled).toBeUndefined();
     expect(await storedSeats()).toBe(3);
+  });
+
+  it("refuses a reduction chosen before a renewal lowered the count", async () => {
+    stripe.quantity = 2;
+    await prisma.subscription.updateMany({ data: { seats: 2 } });
+
+    expect((await changeSeats(4, 5)).status).toBe(409);
+    expect(stripe.changes).toEqual([]);
+    expect(await storedSeats()).toBe(2);
   });
 
   it.each([
@@ -297,13 +307,13 @@ describe.runIf(enabled)("simultaneous seat changes (PostgreSQL)", () => {
         await release.promise;
       };
 
-      const late = changeSeats(seats);
+      const late = changeSeats(seats, 10);
       await reading.promise;
       await prisma.lock.update({
         where: { key: lockKey },
         data: { lockedAt: new Date(Date.now() - 120_000) },
       });
-      expect((await changeSeats(5)).status).toBe(200);
+      expect((await changeSeats(5, 10)).status).toBe(200);
       release.resolve();
 
       expect((await late).status).toBe(409);

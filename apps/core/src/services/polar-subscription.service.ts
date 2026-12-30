@@ -15,10 +15,12 @@ import {
   type PolarWebhookEvent,
   revokePolarSubscription,
 } from "@/clients/polar.client";
+import type { DisputeTaken } from "@/helpers/dispute-won-alert";
 import { escapeLikeText } from "@/helpers/query-params";
-import { writeOff } from "@/lib/credits/write-off";
+import { sumWrittenOffCredits, writeOff } from "@/lib/credits/write-off";
 import {
   createNetworkScope,
+  type MainnetScope,
   sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -651,6 +653,75 @@ export async function handlePolarPlanChangePaid(
   if (granted === "not_live") reportNotLive(event, extra);
 }
 
+/** The buckets an order granted: one per month, or a top-up's. */
+async function findPolarOrderBucketIds(
+  scope: MainnetScope,
+  orderId: string,
+  tx: Prisma.TransactionClient,
+): Promise<string[]> {
+  const txNetworkDb = sharedTxAsNetworkDb(scope, tx);
+  const buckets = txNetworkDb
+    ? await txNetworkDb.creditBucket.findMany({
+        where: {
+          // Escaped: an underscore in an order id must not match any character.
+          referenceId: { startsWith: `${escapeLikeText(orderId)}:` },
+          referenceType: {
+            in: [
+              CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+              CreditBucketReferenceType.PROJECT_TOP_UP,
+            ],
+          },
+        },
+        orderBy: { id: "asc" },
+        select: { id: true },
+      })
+    : await (async () => {
+        const referencePrefix = `${orderId}:`;
+        const refundableTypes: CreditBucketReferenceType[] = [
+          CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+          CreditBucketReferenceType.PROJECT_TOP_UP,
+        ];
+        return tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id
+          FROM ${netTable("mainnet", "credit_bucket")}
+          WHERE starts_with("referenceId", ${referencePrefix})
+            AND "referenceType" = ANY(CAST(${refundableTypes}::text[] AS ${netType("mainnet", "CreditBucketReferenceType")}[]))
+          ORDER BY id ASC
+        `;
+      })();
+  return buckets.map((bucket) => bucket.id);
+}
+
+/** What a dispute that opened at `since` took from an order, for its alert. */
+export async function getTakenForPolarOrder(
+  orderId: string,
+  since: Date,
+): Promise<DisputeTaken> {
+  const scope = createNetworkScope("mainnet");
+  const [creditsAtMost, stoppedYears, reversedAds] = await Promise.all([
+    findPolarOrderBucketIds(scope, orderId, prisma).then((bucketIds) =>
+      sumWrittenOffCredits({ scope, bucketIds, since }),
+    ),
+    prisma.polarSubscription.count({
+      where: {
+        lastPaidOrderId: orderId,
+        lastPaidOrderRefundedAt: { not: null },
+        interval: "year",
+      },
+    }),
+    prisma.cmoAdPayment.count({
+      where: { polarOrderId: orderId, reversedAt: { not: null } },
+    }),
+  ]);
+  return {
+    creditsAtMost,
+    stopped: [
+      ...(stoppedYears > 0 ? ["the plan's later monthly credits"] : []),
+      ...(reversedAds > 0 ? ["the order's ad money"] : []),
+    ],
+  };
+}
+
 /**
  * `order.refunded`, or a dispute that is not won: writes off what is left of
  * every bucket the order granted (a yearly order grants one per month), so the
@@ -674,40 +745,12 @@ export async function takeBackPolarOrderCredits(
       ON CONFLICT ("polarOrderId") DO UPDATE
       SET "refundedAt" = COALESCE("polar_order"."refundedAt", EXCLUDED."refundedAt")`;
     const mainnetScope = createNetworkScope("mainnet");
-    const txNetworkDb = sharedTxAsNetworkDb(mainnetScope, tx);
-    const buckets = txNetworkDb
-      ? await txNetworkDb.creditBucket.findMany({
-          where: {
-            // Escaped: an underscore in an order id must not match any character.
-            referenceId: { startsWith: `${escapeLikeText(orderId)}:` },
-            referenceType: {
-              in: [
-                CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
-                CreditBucketReferenceType.PROJECT_TOP_UP,
-              ],
-            },
-          },
-          orderBy: { id: "asc" },
-          select: { id: true },
-        })
-      : await (async () => {
-          const referencePrefix = `${orderId}:`;
-          const refundableTypes: CreditBucketReferenceType[] = [
-            CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
-            CreditBucketReferenceType.PROJECT_TOP_UP,
-          ];
-          return tx.$queryRaw<Array<{ id: string }>>`
-            SELECT id
-            FROM ${netTable("mainnet", "credit_bucket")}
-            WHERE starts_with("referenceId", ${referencePrefix})
-              AND "referenceType" = ANY(CAST(${refundableTypes}::text[] AS ${netType("mainnet", "CreditBucketReferenceType")}[]))
-            ORDER BY id ASC
-          `;
-        })();
     await writeOff({
       scope: mainnetScope,
       tx,
-      of: { bucketIds: buckets.map((bucket) => bucket.id) },
+      of: {
+        bucketIds: await findPolarOrderBucketIds(mainnetScope, orderId, tx),
+      },
     });
     // A refund does not cancel at Polar (an operator who refunds cancels
     // there if wanted), so the yearly grant job must stop granting the order.

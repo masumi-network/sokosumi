@@ -11,20 +11,24 @@ import router from "./index";
 const CENTS_PER_CREDIT = 10_000_000_000n;
 
 const m = vi.hoisted(() => ({
+  getPolarDispute: vi.fn(),
+  getPolarOrder: vi.fn(),
   verifyPolarWebhook: vi.fn(),
   captureMessage: vi.fn(),
   prisma: {
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
-    cmoAdPayment: { findUnique: vi.fn() },
-    polarSubscription: { updateMany: vi.fn() },
+    cmoAdPayment: { count: vi.fn(), findUnique: vi.fn() },
+    polarSubscription: { count: vi.fn(), updateMany: vi.fn() },
     creditBucket: { findMany: vi.fn() },
     transaction: { create: vi.fn() },
   },
 }));
 
 vi.mock("@/clients/polar.client", () => ({
+  getPolarDispute: m.getPolarDispute,
+  getPolarOrder: m.getPolarOrder,
   verifyPolarWebhook: m.verifyPolarWebhook,
 }));
 vi.mock("@/lib/auth", () => ({
@@ -187,30 +191,101 @@ describe("POST /v1/webhooks/polar on order.refunded", () => {
     expect(m.captureMessage).not.toHaveBeenCalled();
   });
 
-  it("alerts on a won dispute and takes no credits", async () => {
+  const TOOK_NONE =
+    "it took none of the credits granted. If the ledger shows no grant for the payment, it may have held one back: check before granting it by hand";
+
+  function deliverDispute(status: string) {
     m.verifyPolarWebhook.mockResolvedValue(
       ok({
         type: "dispute.updated",
         timestamp: "2026-11-20T09:00:00.000Z",
-        data: { id: "dispute_1", order_id: "order_1", status: "won" },
+        data: {
+          id: "dispute_1",
+          created_at: "2026-11-10T09:00:00.000Z",
+          order_id: "order_1",
+          status,
+        },
       }),
     );
+    return post();
+  }
 
-    const response = await post();
+  it.each([
+    {
+      taken: 18_000n,
+      stopped: 0,
+      text: "it took at most 18000 credits. A refund or another dispute may account for some of them: check the ledger before granting any again",
+    },
+    { taken: 0n, stopped: 0, text: TOOK_NONE },
+    {
+      taken: 0n,
+      stopped: 1,
+      text: `${TOOK_NONE}. Stopped for this order: the plan's later monthly credits and the order's ad money`,
+    },
+  ])("alerts on a won dispute: $text", async ({ taken, stopped, text }) => {
+    m.prisma.$queryRaw.mockResolvedValue([{ cents: taken * CENTS_PER_CREDIT }]);
+    m.prisma.polarSubscription.count.mockResolvedValue(stopped);
+    m.prisma.cmoAdPayment.count.mockResolvedValue(stopped);
+
+    const response = await deliverDispute("won");
 
     expect(response.status).toBe(200);
     expect(m.captureMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining("grant the credits again"),
+      `A payment dispute was won: ${text}`,
       {
         level: "error",
         fingerprint: ["payment-dispute-won", "dispute_1"],
         tags: { error_type: "payment_dispute_won", provider: "polar" },
-        extra: { disputeId: "dispute_1", polarOrderId: "order_1" },
+        extra: {
+          creditsTakenAtMost: Number(taken),
+          disputeId: "dispute_1",
+          polarOrderId: "order_1",
+        },
       },
     );
     expect(m.prisma.$executeRaw).not.toHaveBeenCalled();
     expect(writeOffs()).toEqual([]);
   });
+
+  it("takes nothing when a dispute's opening arrives after it was won", async () => {
+    m.prisma.$queryRaw.mockResolvedValue([left("bucket_0", 18_000n)]);
+    m.getPolarDispute.mockResolvedValue({ status: "won" });
+
+    const response = await deliverDispute("needs_response");
+
+    expect(response.status).toBe(200);
+    expect(m.prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(writeOffs()).toEqual([]);
+  });
+
+  it.each([
+    { status: "needs_response", alerts: 1 },
+    { status: "lost", alerts: 0 },
+  ])(
+    "goes by a $status event when Core may not read disputes, with $alerts alerts",
+    async ({ status, alerts }) => {
+      m.prisma.$queryRaw
+        .mockResolvedValueOnce([left("bucket_0", 18_000n)])
+        .mockResolvedValue([{ cents: 18_000n * CENTS_PER_CREDIT }]);
+      m.prisma.polarSubscription.count.mockResolvedValue(1);
+      m.prisma.cmoAdPayment.count.mockResolvedValue(1);
+      m.prisma.cmoAdPayment.findUnique.mockResolvedValue(null);
+      m.getPolarDispute.mockResolvedValue(null);
+      m.getPolarOrder.mockResolvedValue({ id: "order_1", metadata: {} });
+
+      expect((await deliverDispute(status)).status).toBe(200);
+      expect(writeOffs()).toEqual([writeOff("bucket_0", 18_000n)]);
+      expect(m.captureMessage).toHaveBeenCalledTimes(alerts);
+      if (alerts === 0) return;
+      expect(m.captureMessage).toHaveBeenCalledWith(
+        "Core could not read a payment dispute and took credits for it by its event alone. If it is already won, this was wrong and has to be undone by hand: it took at most 18000 credits. Stopped for this order: the plan's later monthly credits and the order's ad money",
+        expect.objectContaining({
+          level: "error",
+          fingerprint: ["payment-dispute-unread", "dispute_1"],
+        }),
+      );
+    },
+  );
 
   it("answers 500 when the write-off cannot be written, so Polar delivers again", async () => {
     m.prisma.$queryRaw.mockResolvedValue([left("bucket_0", 18_000n)]);

@@ -13,7 +13,7 @@ import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
  * Shown when a seat write kept losing the serialization race in Core
  * (SOK-1007). The same request is safe to retry unchanged.
  */
-export const SEAT_CONFLICT_RETRY_MESSAGE =
+const SEAT_CONFLICT_RETRY_MESSAGE =
   "Another seat change was in progress. Try again.";
 
 export interface OrganizationSeatSummary {

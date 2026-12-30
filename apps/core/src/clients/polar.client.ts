@@ -241,6 +241,22 @@ export async function getPolarOrder(id: string) {
   return requirePolar().orders.get(id);
 }
 
+/**
+ * A dispute as it is now, or null when this deployment's token may not read
+ * disputes: the caller then goes by its event and says so, so a missing scope
+ * never stops a take-back.
+ */
+export async function getPolarDispute(id: string) {
+  try {
+    return await requirePolar().disputes.get(id);
+  } catch (error) {
+    if (error instanceof PolarClientError && error.statusCode === 403) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 async function startHostedCheckout(
   input: PolarCheckoutInput,
   prices?: models.CheckoutCreate["prices"],

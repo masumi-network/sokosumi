@@ -1,13 +1,28 @@
 import * as Sentry from "@sentry/node";
 import type Stripe from "stripe";
 
-import { alertDisputeWon } from "@/helpers/dispute-won-alert";
+import { stripeClient } from "@/clients/stripe.client";
+import {
+  alertDisputeWon,
+  isStripeDisputeWon,
+} from "@/helpers/dispute-won-alert";
 import { tryUseLiveLogger } from "@/lib/evlog";
 import { handleCustomerCreatedEvent } from "@/services/stripe-customer-created.service";
 import {
+  getCreditsTakenForPayment,
   handleInvoicePaidEvent,
   handlePaymentReturned,
 } from "@/services/stripe-invoice-credit.service";
+
+/** The charge a refund or dispute event is about. */
+function chargeRef(object: Stripe.Charge | Stripe.Dispute) {
+  const { payment_intent: intent } = object;
+  const charge = object.object === "dispute" ? object.charge : object;
+  return {
+    chargeId: typeof charge === "string" ? charge : charge.id,
+    paymentIntentId: typeof intent === "string" ? intent : (intent?.id ?? null),
+  };
+}
 
 export const stripeWebhookService = {
   /**
@@ -60,12 +75,17 @@ export const stripeWebhookService = {
       }
       case "charge.refunded":
       case "charge.dispute.created": {
-        const { id: objectId, payment_intent: intent } = event.data.object;
-        if (!intent) break;
+        const { id: objectId } = event.data.object;
         try {
-          await handlePaymentReturned(
-            typeof intent === "string" ? intent : intent.id,
-          );
+          // Stripe can deliver the opening after the win, and nothing gives
+          // credits back then.
+          if (
+            event.type === "charge.dispute.created" &&
+            (await stripeClient.isDisputeWon(objectId))
+          ) {
+            break;
+          }
+          await handlePaymentReturned(chargeRef(event.data.object));
         } catch (error) {
           Sentry.captureException(error, {
             tags: { stripeEventType: event.type },
@@ -76,12 +96,27 @@ export const stripeWebhookService = {
         break;
       }
       case "charge.dispute.closed": {
-        const { id, charge, status } = event.data.object;
-        // `warning_closed`: an inquiry that never became a chargeback.
-        if (status === "won" || status === "warning_closed") {
-          alertDisputeWon("stripe", id, {
-            stripeChargeId: typeof charge === "string" ? charge : charge.id,
+        const { created, id, status } = event.data.object;
+        if (!isStripeDisputeWon(status)) break;
+        const payment = chargeRef(event.data.object);
+        try {
+          alertDisputeWon(
+            "stripe",
+            id,
+            {
+              creditsAtMost: await getCreditsTakenForPayment(
+                payment,
+                new Date(created * 1000),
+              ),
+            },
+            { stripeChargeId: payment.chargeId },
+          );
+        } catch (error) {
+          Sentry.captureException(error, {
+            tags: { stripeEventType: event.type },
+            extra: { eventId: event.id, objectId: id },
           });
+          throw error;
         }
         break;
       }

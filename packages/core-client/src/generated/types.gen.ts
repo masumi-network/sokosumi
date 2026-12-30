@@ -10211,6 +10211,10 @@ export type UpdateOrganizationSubscriptionSeats = {
      * Desired purchased seat count
      */
     seats: number;
+    /**
+     * The purchased seat count shown when `seats` was chosen. The change is refused when the subscription no longer has it. Without it, only a lower count is accepted. Always send it: it will be required
+     */
+    expectedCurrentSeats?: number;
 };
 
 export type TeamStandup = {
@@ -55140,7 +55144,7 @@ export type ClaimCouponErrors = {
         };
     };
     /**
-     * Forbidden
+     * Forbidden - You must be an owner or admin of the organization
      */
     403: {
         error: string;
@@ -78521,7 +78525,7 @@ export type PutOrganizationsByIdSubscriptionSeatsData = {
 
 export type PutOrganizationsByIdSubscriptionSeatsErrors = {
     /**
-     * Bad Request - No active subscription, invalid seat count, enterprise contract exclusivity, or a reduction while the plan is ending or another change is scheduled
+     * Bad Request - No active subscription, invalid seat count, enterprise contract exclusivity, a reduction while the plan is ending or another change is scheduled, or `expectedCurrentSeats` missing from a request that does not lower the count
      */
     400: {
         error: string;
@@ -78596,7 +78600,7 @@ export type PutOrganizationsByIdSubscriptionSeatsErrors = {
         };
     };
     /**
-     * Conflict - Another seat change is running, or the count has just changed
+     * Conflict - Another seat change is running, or the count is no longer the expected one
      */
     409: {
         error: string;

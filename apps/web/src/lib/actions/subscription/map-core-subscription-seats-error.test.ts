@@ -54,7 +54,8 @@ describe("toSubscriptionSeatsActionError", () => {
       ),
       expected: {
         code: CommonErrorCode.BAD_INPUT,
-        message: "Another seat change was in progress. Try again.",
+        message:
+          "The seat count is changing or has just changed. Check it and try again.",
       },
     },
     {
@@ -65,7 +66,8 @@ describe("toSubscriptionSeatsActionError", () => {
       ),
       expected: {
         code: CommonErrorCode.BAD_INPUT,
-        message: "Another seat change was in progress. Try again.",
+        message:
+          "The seat count is changing or has just changed. Check it and try again.",
       },
     },
     {
@@ -81,6 +83,20 @@ describe("toSubscriptionSeatsActionError", () => {
         code: CommonErrorCode.BAD_INPUT,
         message:
           "Purchased seats (3) must be at least 4 to cover all assigned members",
+      },
+    },
+    {
+      label: "subscription_change_not_allowed",
+      error: new CoreApiRequestError(
+        "Reload this page, then change the seats again.",
+        {
+          kind: CORE_API_ERROR_KINDS.SUBSCRIPTION_CHANGE_NOT_ALLOWED,
+          status: 400,
+        },
+      ),
+      expected: {
+        code: CommonErrorCode.BAD_INPUT,
+        message: "Reload this page, then change the seats again.",
       },
     },
     {
