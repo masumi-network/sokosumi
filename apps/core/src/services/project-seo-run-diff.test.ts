@@ -695,6 +695,15 @@ describe("withSeoRunDiffs edge cases", () => {
     ).toMatchObject({ comparable: false, reason: "pages" });
   });
 
+  it("compares no two crawl continuations on the page both name", () => {
+    const crawl = (day: number) =>
+      source(day, payload({ kind: "crawl_next" }), { kind: "crawl_next" });
+    expect(diffOf([crawl(8), crawl(1)], ["page-1", "page-2"])).toMatchObject({
+      comparable: false,
+      reason: "pages",
+    });
+  });
+
   it("gives the Market as the reason where two checks of some pages share a page", () => {
     const of = (day: number, countryCode: string) =>
       source(day, result([check("pass", { rowId: "A" })], { countryCode }));

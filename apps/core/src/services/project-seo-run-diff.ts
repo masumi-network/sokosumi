@@ -488,6 +488,8 @@ function readUrls(
   selectedUrls: ReadonlySet<string>,
 ): Set<string> {
   const urls = [...selectedUrls].map(normalizeSeoUrl);
+  // A crawl continuation read no rule, rank or link of a page: it shares no page to compare.
+  if (payload.kind === "crawl_next") return new Set();
   if (!PAGE_RULE_KINDS.has(payload.kind)) {
     const named = new Set(payload.pageUrls.map(normalizeSeoUrl));
     return new Set(urls.filter((url) => named.has(url)));
