@@ -312,26 +312,60 @@ const NOT_FOUND: [number, unknown] = [
 ];
 
 describe("ensurePolarOrganizationCustomer", () => {
+  const resolveOwnerEmail = vi.fn<() => Promise<string>>();
   const input = {
     organizationId: "org_1",
     name: "Acme",
-    ownerEmail: "payer@acme.io",
+    resolveOwnerEmail,
   };
 
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("returns the Polar customer the organization already has", async () => {
+  beforeEach(() => {
+    resolveOwnerEmail.mockReset().mockResolvedValue("owner@acme.io");
+  });
+
+  it("returns the Polar customer the organization already has, without asking for an owner", async () => {
     const sent = polarAnswersInTurn([200, polarCustomer("cus_1")]);
 
     await expect(ensurePolarOrganizationCustomer(input)).resolves.toBe("cus_1");
     expect(sent).toEqual([
       { method: "GET", path: "/v1/customers/external/org_1", body: null },
     ]);
+    expect(resolveOwnerEmail).not.toHaveBeenCalled();
   });
 
-  it("creates the organization as a team customer without an email, the payer as its owner", async () => {
+  it("asks for the owner only after Polar answered that it has no customer", async () => {
+    const sent = polarAnswersInTurn(NOT_FOUND, [201, polarCustomer("cus_2")]);
+    let sentBefore: unknown[] = [];
+    resolveOwnerEmail.mockImplementation(async () => {
+      sentBefore = [...sent];
+      return "new-owner@acme.io";
+    });
+
+    await ensurePolarOrganizationCustomer(input);
+
+    expect(sentBefore).toEqual([
+      { method: "GET", path: "/v1/customers/external/org_1", body: null },
+    ]);
+    expect(sent[1]?.body).toMatchObject({
+      owner: { email: "new-owner@acme.io" },
+    });
+  });
+
+  it("creates nothing when the owner cannot be resolved", async () => {
+    const sent = polarAnswersInTurn(NOT_FOUND);
+    resolveOwnerEmail.mockRejectedValue(new Error("no owner"));
+
+    await expect(ensurePolarOrganizationCustomer(input)).rejects.toThrow(
+      "no owner",
+    );
+    expect(sent.map((request) => request.method)).toEqual(["GET"]);
+  });
+
+  it("creates the organization as a team customer without an email, with the given owner", async () => {
     const sent = polarAnswersInTurn(NOT_FOUND, [201, polarCustomer("cus_2")]);
 
     await expect(ensurePolarOrganizationCustomer(input)).resolves.toBe("cus_2");
@@ -342,7 +376,7 @@ describe("ensurePolarOrganizationCustomer", () => {
         type: "team",
         external_id: "org_1",
         name: "Acme",
-        owner: { email: "payer@acme.io" },
+        owner: { email: "owner@acme.io" },
       },
     });
   });

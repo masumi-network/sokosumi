@@ -84,25 +84,28 @@ async function findPolarCustomerId(
  * The organization's Polar customer: its external id is the organization's
  * id. The first checkout creates it as a team customer without an email
  * (Polar refuses two customers with one email, and organizations may share
- * one), the payer as its owner member.
+ * one), an organization owner as its owner member. `resolveOwnerEmail` runs
+ * only when Polar has no customer yet, right before the create, so an owner who
+ * left during the lookup is not picked.
  *
- * shortcut: the owner stays the first payer, so Polar's receipts keep going
- * to them after they leave the organization; move the owner when that bites.
+ * shortcut: the owner is set once, so Polar's receipts keep going to them
+ * after they leave the organization; move the owner when that bites.
  */
 export async function ensurePolarOrganizationCustomer(input: {
   organizationId: string;
   name: string;
-  ownerEmail: string;
+  resolveOwnerEmail: () => Promise<string>;
 }): Promise<string> {
   const polar = requirePolar();
   const existing = await findPolarCustomerId(polar, input.organizationId);
   if (existing) return existing;
+  const ownerEmail = await input.resolveOwnerEmail();
   try {
     const created = await polar.customers.create({
       type: "team",
       external_id: input.organizationId,
       name: input.name,
-      owner: { email: input.ownerEmail },
+      owner: { email: ownerEmail },
     });
     return created.id;
   } catch (error) {
