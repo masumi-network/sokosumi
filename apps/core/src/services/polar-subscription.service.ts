@@ -673,24 +673,25 @@ const upgradeMetadataSchema = z.object({
 /**
  * When the order's newest plan change was made, if it moved the subscription
  * off one of these prices. Polar credits the unused time at the old price, on
- * a line that starts with the change; the order can also settle lines of
- * earlier changes. Null when the order shows another old price, or none.
+ * a line that starts with the change (zero under a full discount); the order
+ * can also settle lines of earlier changes. Null when the newest credit is at
+ * another price, or there is none.
  */
 function planChangedFrom(
   priceIds: string[],
   items: OrderPaidEvent["data"]["items"],
 ): Date | null {
-  const lines = (items ?? []).flatMap((item) =>
-    item.proration && item.start_timestamp
-      ? [{ ...item, startsAt: Date.parse(item.start_timestamp) }]
-      : [],
-  );
-  const changedAt = Math.max(...lines.map((line) => line.startsAt));
-  const newest = lines.filter((line) => line.startsAt === changedAt);
-  const isOldPrice = (line: (typeof lines)[number]) =>
-    line.product_price_id !== null && priceIds.includes(line.product_price_id);
-  return newest.some(isOldPrice) &&
-    newest.every((line) => line.amount >= 0 || isOldPrice(line))
+  const credits = (items ?? [])
+    .filter((item) => item.proration && item.amount <= 0)
+    .map((item) => ({
+      priceId: item.product_price_id ?? "",
+      startsAt: Date.parse(item.start_timestamp ?? ""),
+    }));
+  const changedAt = Math.max(...credits.map((credit) => credit.startsAt));
+  return credits.some(
+    ({ priceId, startsAt }) =>
+      startsAt === changedAt && priceIds.includes(priceId),
+  )
     ? new Date(changedAt)
     : null;
 }

@@ -359,6 +359,11 @@ describe("POST /v1/webhooks/polar: a paid upgrade", () => {
     ],
     ["the order has no lines", UPGRADE, []],
     [
+      "the order charges the old plan and credits nothing",
+      UPGRADE,
+      changeLines("price_starter", "price_growth", PAID_AT).slice(1),
+    ],
+    [
       "only an earlier change on the order left the old plan",
       UPGRADE,
       [
@@ -387,6 +392,25 @@ describe("POST /v1/webhooks/polar: a paid upgrade", () => {
       );
     },
   );
+
+  it("grants an upgrade under a full discount, where Polar credits zero", async () => {
+    m.verifyPolarWebhook.mockResolvedValue(
+      upgradePaid(
+        PAID_AT,
+        YEAR,
+        PAID_AT,
+        changeLines("price_growth", "price_scale", PAID_AT).map((line) => ({
+          ...line,
+          amount: 0,
+        })),
+      ),
+    );
+
+    await post();
+
+    expect(recordedOrders()[0]?.[4]).toBe(25_000);
+    expect(grants()).toHaveLength(1);
+  });
 
   it("grants an upgrade whose order also settles an earlier change", async () => {
     m.verifyPolarWebhook.mockResolvedValue(
