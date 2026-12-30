@@ -1,5 +1,5 @@
 import { commercialVideoBriefSchema } from "@sokosumi/soko-bot";
-import { TALKING_VIDEO_PRICE } from "@sokosumi/utils";
+import { creditsPerVoiceoverCents, TALKING_VIDEO_PRICE } from "@sokosumi/utils";
 import { z } from "zod";
 import { launchPlanSchema } from "./launch-film";
 import { launchMusicSchema } from "./launch-film-score";
@@ -53,12 +53,7 @@ export function creditsPerCommercialVideo(seconds: CommercialLength = 15) {
 }
 
 function audioCredits(seconds: number, characters: number) {
-  return Math.ceil(
-    100 *
-      (TALKING_VIDEO_PRICE.musicUsd +
-        (TALKING_VIDEO_PRICE.voicePer1000CharactersUsd * characters) / 1000 +
-        (TALKING_VIDEO_PRICE.captionsPerMinuteUsd * seconds) / 60),
-  );
+  return creditsPerVoiceoverCents(TALKING_VIDEO_PRICE, { characters, seconds });
 }
 
 const line = z.string().trim().min(1);

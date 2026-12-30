@@ -1,3 +1,5 @@
+import { ExactDecimal, usdToCreditsRoundedUp } from "./credit.js";
+
 /**
  * What one talking video costs, before it is made.
  *
@@ -68,6 +70,26 @@ export interface TalkingVideoExtras {
   captions?: boolean;
 }
 
+const voiceUsd = (price: TalkingVideoPriceFigures, characters: number) =>
+  new ExactDecimal(price.voicePer1000CharactersUsd).mul(characters).div(1000);
+
+const captionsUsd = (price: TalkingVideoPriceFigures, seconds: number) =>
+  new ExactDecimal(price.captionsPerMinuteUsd).mul(seconds).div(60);
+
+/** Credits (= cents) for music, a voice over it and the timing of its words. */
+export function creditsPerVoiceoverCents(
+  price: TalkingVideoPriceFigures,
+  { characters, seconds }: { characters: number; seconds: number },
+): number {
+  return usdToCreditsRoundedUp(
+    ExactDecimal.sum(
+      price.musicUsd,
+      voiceUsd(price, characters),
+      captionsUsd(price, seconds),
+    ),
+  );
+}
+
 /** Credits (= cents) for one talking video of this script. */
 export function creditsPerTalkingVideoCents(
   price: TalkingVideoPriceFigures,
@@ -75,16 +97,18 @@ export function creditsPerTalkingVideoCents(
   extras: TalkingVideoExtras = {},
 ): number {
   const seconds = talkingVideoQuotedSeconds(script);
-  const usd =
-    seconds * price.perSecondUsd +
-    (script.length / 1000) * price.voicePer1000CharactersUsd +
-    (extras.captions === false
-      ? 0
-      : (seconds / 60) * price.captionsPerMinuteUsd) +
-    (extras.siteShots ? seconds * price.cutoutPerSecondUsd : 0) +
-    (extras.broll ? price.brollUsd : 0) +
-    (extras.music ? price.musicUsd : 0);
-  return Math.ceil(usd * 100);
+  return usdToCreditsRoundedUp(
+    ExactDecimal.sum(
+      new ExactDecimal(price.perSecondUsd).mul(seconds),
+      voiceUsd(price, script.length),
+      extras.captions === false ? 0 : captionsUsd(price, seconds),
+      extras.siteShots
+        ? new ExactDecimal(price.cutoutPerSecondUsd).mul(seconds)
+        : 0,
+      extras.broll ? price.brollUsd : 0,
+      extras.music ? price.musicUsd : 0,
+    ),
+  );
 }
 
 /**
@@ -204,13 +228,11 @@ export function creditsPerShortVideoCents(
   script: string,
   format: ShortVideoFormat,
 ): number {
-  const spoken = !SHORT_VIDEO_TEXT_FORMATS.includes(format);
-  const seconds = talkingVideoQuotedSeconds(script);
-  const usd =
-    price.musicUsd +
-    (spoken
-      ? (script.length / 1000) * price.voicePer1000CharactersUsd +
-        (seconds / 60) * price.captionsPerMinuteUsd
-      : 0);
-  return Math.ceil(usd * 100);
+  if (SHORT_VIDEO_TEXT_FORMATS.includes(format)) {
+    return usdToCreditsRoundedUp(price.musicUsd);
+  }
+  return creditsPerVoiceoverCents(price, {
+    characters: script.length,
+    seconds: talkingVideoQuotedSeconds(script),
+  });
 }

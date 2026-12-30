@@ -1,6 +1,7 @@
 import {
   BASE_CREDIT_TOPUP_LOOKUP_KEY,
   type CreditTopUpLookupKey,
+  exactStripeAmount,
   getCreditTopUpLookupKeyByCredits,
   getCreditTopUpTotalMinorUnits,
 } from "@sokosumi/utils";
@@ -54,8 +55,7 @@ function isSupportedCreditPriceCurrency(currency: string): boolean {
 
 function getStripeUnitAmount(price: Stripe.Price): number | null {
   if (price.unit_amount_decimal !== null) {
-    const decimalAmount = Number(price.unit_amount_decimal);
-    return Number.isFinite(decimalAmount) ? decimalAmount : null;
+    return exactStripeAmount(price.unit_amount_decimal.toString());
   }
 
   if (price.unit_amount !== null) {

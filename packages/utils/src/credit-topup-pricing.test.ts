@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BASE_CREDIT_TOPUP_LOOKUP_KEY,
   type CreditTopUpTier,
+  exactStripeAmount,
   getCreditTopUpLookupKeyByCredits,
   getCreditTopUpTotalMinorUnits,
   HIGH_CREDIT_TOPUP_LOOKUP_KEY,
@@ -33,6 +34,18 @@ describe("credit-topup-pricing", () => {
 
   it("computes total minor units", () => {
     expect(getCreditTopUpTotalMinorUnits(100, 1.2)).toBe(120);
+    expect(getCreditTopUpTotalMinorUnits(50, 1.1)).toBe(55);
+    // 25 digits: rounding the product first would lose the last one.
+    expect(getCreditTopUpTotalMinorUnits(1_000_000_000, 100.000000000001)).toBe(
+      100_000_000_001,
+    );
+  });
+
+  it("reads a Stripe amount only when a number holds it exactly", () => {
+    expect(exactStripeAmount("120")).toBe(120);
+    expect(exactStripeAmount("1.100000000000")).toBe(1.1);
+    expect(exactStripeAmount("120.000000000001")).toBe(120.000000000001);
+    expect(exactStripeAmount("16384.000000000001")).toBeNull();
   });
 });
 
