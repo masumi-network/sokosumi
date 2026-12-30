@@ -267,6 +267,65 @@ describe("ConnectionsList", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
+  it("arrives filtered to ?provider= without starting a connect", () => {
+    for (const status of ["connected", "not_connected", "needs_reconnect"]) {
+      m.params = new URLSearchParams("provider=github");
+      const view = ui({
+        configured: true,
+        hiddenToolkits: [],
+        connections: [
+          row({ provider: "github", name: "GitHub", status }),
+          row({ provider: "outlook", name: "Outlook" }),
+        ],
+      });
+      expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe(
+        "GitHub",
+      );
+      expect(screen.getByText("GitHub")).toBeTruthy();
+      expect(screen.queryByText("Outlook")).toBeNull();
+      view.unmount();
+    }
+    expect(m.startConnect).not.toHaveBeenCalled();
+  });
+
+  it("follows ?provider= across navigations until the search is edited", () => {
+    const tree = () => (
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <ConnectionsList initial={DATA} />
+      </NextIntlClientProvider>
+    );
+    const search = () => screen.getByRole<HTMLInputElement>("searchbox");
+    const view = render(tree());
+    const go = (query: string) => {
+      window.history.replaceState(null, "", `/connections?${query}`);
+      m.params = new URLSearchParams(query);
+      view.rerender(tree());
+    };
+
+    fireEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    go("provider=outlook");
+    expect(search().value).toBe("Outlook");
+    expect(screen.getByText("Outlook")).toBeTruthy();
+
+    // Plain navigation drops an untouched prefill.
+    go("");
+    expect(search().value).toBe("");
+
+    go("provider=outlook");
+    fireEvent.change(search(), { target: { value: "goog" } });
+    expect(window.location.search).toBe("");
+    go("");
+    expect(search().value).toBe("goog");
+
+    // The same link applies again, and clearing stays cleared.
+    go("provider=outlook");
+    expect(search().value).toBe("Outlook");
+    fireEvent.change(search(), { target: { value: "" } });
+    go("");
+    expect(search().value).toBe("");
+    expect(screen.getByText("Google Calendar")).toBeTruthy();
+  });
+
   it("shows a retry state when the list could not load", () => {
     ui(null);
     expect(screen.getByRole("alert").textContent).toContain("Could not load");

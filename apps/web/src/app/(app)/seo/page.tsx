@@ -19,10 +19,12 @@ import { rankPageItems } from "@/lib/utils/page-search";
 import english from "../../../../messages/en.json";
 import { SeoAuditIndex } from "./components/seo-audit-index";
 import { SEO_AUDIT_LIST_PAGE_MAX } from "./components/seo-audit-status";
+import { SeoGithubSuggestion } from "./components/seo-github-suggestion";
 import { SeoPageError } from "./components/seo-page-error";
 import { SeoSearchableContent } from "./components/seo-searchable-content";
 import { LazySeoWorkspace } from "./components/seo-workspace-entry";
 import { SeoWorkspaceSwitchDialog } from "./components/seo-workspace-switch-dialog";
+import { loadSeoGithubOffer } from "./seo-github-data";
 import { seoHrefWithout, seoIndexHref } from "./seo-href";
 import { seoLoadErrorStatus } from "./seo-load-error-model";
 import { loadSeoAuditIndex, loadSeoAuditSearch } from "./seo-page-data";
@@ -107,6 +109,11 @@ export default async function SeoPage({
             searchField={
               <PageQuerySearchField inHeader placeholder={tSearch("audits")} />
             }
+            githubSuggestion={
+              archived ? null : (
+                <SeoGithubSuggestion offer={loadSeoGithubOffer()} />
+              )
+            }
             archived={archived}
             searching={Boolean(term)}
             query={term ?? ""}
@@ -129,6 +136,9 @@ export default async function SeoPage({
         <LazySeoWorkspace
           workspace={workspace}
           listProjectId={projectId ?? null}
+          githubSuggestion={
+            <SeoGithubSuggestion offer={loadSeoGithubOffer()} />
+          }
         />
       </SeoSearchableContent>
     );

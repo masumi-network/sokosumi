@@ -31,6 +31,7 @@ export function SeoWorkspaceHeader({
   datesButton,
   actions,
   checksCard,
+  githubSuggestion,
 }: {
   model: SeoWorkspaceModel;
   listProjectId: string | null;
@@ -44,6 +45,8 @@ export function SeoWorkspaceHeader({
   actions?: ReactNode;
   /** The checks card follows: the header keeps its room over it. */
   checksCard: boolean;
+  /** The GitHub connection suggestion, with the notices. */
+  githubSuggestion?: ReactNode;
 }) {
   const t = useTranslations("App.Seo");
   const findSlot = useSeoFindSlot();
@@ -203,6 +206,7 @@ export function SeoWorkspaceHeader({
             {t("readOnly")}
           </p>
         ) : null}
+        {githubSuggestion}
       </div>
     </>
   );

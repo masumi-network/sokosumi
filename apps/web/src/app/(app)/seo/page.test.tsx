@@ -1,6 +1,6 @@
 import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
@@ -30,6 +30,7 @@ const m = vi.hoisted(() => ({
   push: vi.fn(),
   locale: vi.fn<() => Promise<"en" | "de">>(),
   connection: vi.fn(async () => {}),
+  githubOffer: vi.fn(),
 }));
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
@@ -48,6 +49,9 @@ vi.mock("next-intl/server", () => ({
 }));
 vi.mock("@/lib/services/seo.service", () => ({
   seoService: { listAudits: m.listAudits, getWorkspace: m.getWorkspace },
+}));
+vi.mock("./seo-github-data", () => ({
+  loadSeoGithubOffer: m.githubOffer,
 }));
 vi.mock("@/lib/services/coworker.service", () => ({
   coworkerService: { listCoworkers: m.coworkers },
@@ -90,22 +94,25 @@ async function show(
   });
   clients.push(client);
   const page = await SeoPage({ searchParams: Promise.resolve(params) });
-  return render(
-    <QueryClientProvider client={client}>
-      <NextIntlClientProvider
-        locale={locale}
-        timeZone="UTC"
-        formats={createFormats()}
-        messages={locale === "en" ? messages : german}
-      >
-        <NuqsTestingAdapter
-          searchParams={new URLSearchParams(params)}
-          hasMemory
+  // The GitHub offer streams in: render inside act so its promise settles.
+  return act(async () =>
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale={locale}
+          timeZone="UTC"
+          formats={createFormats()}
+          messages={locale === "en" ? messages : german}
         >
-          {page}
-        </NuqsTestingAdapter>
-      </NextIntlClientProvider>
-    </QueryClientProvider>,
+          <NuqsTestingAdapter
+            searchParams={new URLSearchParams(params)}
+            hasMemory
+          >
+            {page}
+          </NuqsTestingAdapter>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    ),
   );
 }
 beforeEach(() => {
@@ -116,6 +123,7 @@ beforeEach(() => {
     pagination: { nextCursor: null },
   });
   m.coworkers.mockResolvedValue([]);
+  m.githubOffer.mockResolvedValue(null);
   m.createAudit.mockResolvedValue({
     ok: true,
     value: {
@@ -165,6 +173,36 @@ describe("native SEO audit entry", () => {
     });
     expect(m.getWorkspace).not.toHaveBeenCalled();
     expect(m.coworkers).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ["list", {}],
+    ["audit", { auditId: SEO_TEST_AUDIT }],
+    ["project", { projectId: SEO_TEST_PROJECT, view: "project" }],
+  ])("offers GitHub on the %s view", async (_view, params) => {
+    const user = userEvent.setup();
+    const copy = messages.App.Seo.github;
+    m.githubOffer.mockResolvedValue({ viewer: "owner:org" });
+    const workspace = {
+      ...seoTestWorkspace(),
+      ...(params.auditId && { auditId: params.auditId, auditName: "Launch" }),
+    };
+    m.getWorkspace.mockResolvedValue(workspace);
+    // The workspace reads itself again after the first render.
+    if (params.auditId || params.projectId)
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json(workspace)),
+      );
+    await show(params);
+    expect(screen.getByRole("region", { name: copy.title })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: copy.dismiss }));
+    expect(screen.queryByRole("region", { name: copy.title })).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("menuitem", { name: copy.manage })).toHaveAttribute(
+      "href",
+      "/connections?provider=github",
+    );
   });
 
   it("clears invalid audit filters without changing a valid project selection", async () => {

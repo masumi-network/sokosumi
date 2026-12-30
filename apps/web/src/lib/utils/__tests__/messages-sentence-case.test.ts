@@ -102,6 +102,7 @@ const PROPER_WORDS = new Set([
   "Preprod",
   "Sokosumi",
   "Google",
+  "GitHub",
   "Microsoft",
   "Stripe",
   "WhatsApp",

@@ -17328,6 +17328,13 @@
         "scope": "Gilt für {count, plural, one {# Seite} other {# Seiten}}: {name}"
       },
       "historyLimited": "Es werden die neuesten {limit} Prüfungen und die neuesten {limit} Synchronisierungen für diese Seiten gezeigt. Ältere Einträge fehlen.",
+      "github": {
+        "title": "Passt deine Seite zu ihrer Absicht?",
+        "body": "Gib in CMO eine private GitHub-Datei frei und vergleiche deine beabsichtigte Botschaft mit dem, was Crawler sehen.",
+        "connect": "GitHub verbinden",
+        "dismiss": "GitHub-Vorschlag ausblenden",
+        "manage": "GitHub-Verbindung"
+      },
       "audits": {
         "searchTruncated": "Es werden die {count} besten Treffer angezeigt. Verfeinere deine Suche, um mehr zu sehen.",
         "archive": "Audit archivieren",
