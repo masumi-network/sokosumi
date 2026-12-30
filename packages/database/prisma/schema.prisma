@@ -144,6 +144,11 @@ model Organization {
   /// each change). Not a Better Auth field: never writable by a client.
   preprodEnabled Boolean @default(false)
 
+  /// Whether the free plan's periods give this Organization credits: false
+  /// when its creator had created one before. Set once, when its first period
+  /// is made. Not a Better Auth field: never writable by a client.
+  freeCreditsEligible Boolean @default(true)
+
   // Credit Buckets
   creditBuckets CreditBucket[]
 

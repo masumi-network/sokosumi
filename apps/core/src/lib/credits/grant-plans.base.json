@@ -11325,6 +11325,22 @@
             "values": []
           },
           {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["<new Organization>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\" FROM \"shared\".\"member\" WHERE \"shared\".\"member\".\"organizationId\" = $1 ORDER BY \"shared\".\"member\".\"createdAt\" ASC, \"shared\".\"member\".\"id\" ASC LIMIT $2 OFFSET $3",
+            "values": ["<new Organization>", "1", "0"]
+          },
+          {
+            "sql": "UPDATE \"shared\".\"user\" SET \"firstOrganizationCreatedAt\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND \"shared\".\"user\".\"firstOrganizationCreatedAt\" IS NULL)",
+            "values": ["<time>", "<new Organization's owner>"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<new Organization>", "1", "0"]
+          },
+          {
             "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"periodEnd\" = $1 AND \"shared\".\"subscription\".\"periodStart\" = $2 AND \"shared\".\"subscription\".\"plan\" = $3 AND \"shared\".\"subscription\".\"referenceId\" = $4 AND \"shared\".\"subscription\".\"stripeSubscriptionId\" IS NULL) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $5 OFFSET $6",
             "values": [
               "<time>",
@@ -11397,7 +11413,7 @@
       ],
       "outsideTransactions": []
     },
-    "sendOrder": ["8 call in transaction 0", "6 call in transaction 1"],
+    "sendOrder": ["8 call in transaction 0", "10 call in transaction 1"],
     "sentBeforeAnswered": [],
     "rows": {
       "transactions": [
@@ -11514,6 +11530,14 @@
             "values": []
           },
           {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["<again Organization>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<again Organization>", "1", "0"]
+          },
+          {
             "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"periodEnd\" = $1 AND \"shared\".\"subscription\".\"periodStart\" = $2 AND \"shared\".\"subscription\".\"plan\" = $3 AND \"shared\".\"subscription\".\"referenceId\" = $4 AND \"shared\".\"subscription\".\"stripeSubscriptionId\" IS NULL) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $5 OFFSET $6",
             "values": [
               "<time>",
@@ -11539,7 +11563,7 @@
       ],
       "outsideTransactions": []
     },
-    "sendOrder": ["4 call in transaction 0", "4 call in transaction 1"],
+    "sendOrder": ["4 call in transaction 0", "6 call in transaction 1"],
     "sentBeforeAnswered": [],
     "rows": {
       "transactions": [
@@ -11636,12 +11660,7 @@
         "whileHeld": "waits"
       }
     },
-    "captured": [
-      {
-        "name": "PrismaClientKnownRequestError",
-        "message": "Unique constraint failed on the constraint: `credit_bucket_referenceId_referenceType_key`"
-      }
-    ],
+    "captured": [],
     "logged": [],
     "statements": {
       "transactions": [
@@ -12166,6 +12185,22 @@
             "values": []
           },
           {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["<doubled Organization>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\" FROM \"shared\".\"member\" WHERE \"shared\".\"member\".\"organizationId\" = $1 ORDER BY \"shared\".\"member\".\"createdAt\" ASC, \"shared\".\"member\".\"id\" ASC LIMIT $2 OFFSET $3",
+            "values": ["<doubled Organization>", "1", "0"]
+          },
+          {
+            "sql": "UPDATE \"shared\".\"user\" SET \"firstOrganizationCreatedAt\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND \"shared\".\"user\".\"firstOrganizationCreatedAt\" IS NULL)",
+            "values": ["<time>", "<doubled Organization's owner>"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<doubled Organization>", "1", "0"]
+          },
+          {
             "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"periodEnd\" = $1 AND \"shared\".\"subscription\".\"periodStart\" = $2 AND \"shared\".\"subscription\".\"plan\" = $3 AND \"shared\".\"subscription\".\"referenceId\" = $4 AND \"shared\".\"subscription\".\"stripeSubscriptionId\" IS NULL) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $5 OFFSET $6",
             "values": [
               "<time>",
@@ -12259,6 +12294,26 @@
             "values": []
           },
           {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["<doubled Organization>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\" FROM \"shared\".\"member\" WHERE \"shared\".\"member\".\"organizationId\" = $1 ORDER BY \"shared\".\"member\".\"createdAt\" ASC, \"shared\".\"member\".\"id\" ASC LIMIT $2 OFFSET $3",
+            "values": ["<doubled Organization>", "1", "0"]
+          },
+          {
+            "sql": "UPDATE \"shared\".\"user\" SET \"firstOrganizationCreatedAt\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND \"shared\".\"user\".\"firstOrganizationCreatedAt\" IS NULL)",
+            "values": ["<time>", "<doubled Organization's owner>"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["<doubled Organization>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<doubled Organization>", "1", "0"]
+          },
+          {
             "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"periodEnd\" = $1 AND \"shared\".\"subscription\".\"periodStart\" = $2 AND \"shared\".\"subscription\".\"plan\" = $3 AND \"shared\".\"subscription\".\"referenceId\" = $4 AND \"shared\".\"subscription\".\"stripeSubscriptionId\" IS NULL) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $5 OFFSET $6",
             "values": [
               "<time>",
@@ -12270,24 +12325,6 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"subscription\" (\"id\",\"createdAt\",\"updatedAt\",\"plan\",\"referenceId\",\"stripeCustomerId\",\"stripeSubscriptionId\",\"status\",\"periodStart\",\"periodEnd\",\"cancelAtPeriodEnd\",\"seats\",\"billingInterval\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\"",
-            "values": [
-              "<id 49>",
-              "<time>",
-              "<time>",
-              "free",
-              "<doubled Organization>",
-              null,
-              null,
-              "active",
-              "<time>",
-              "<time>",
-              false,
-              1,
-              "month"
-            ]
-          },
-          {
             "sql": "SELECT id, \"activatesAt\", \"expiresAt\" FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $1 AND \"referenceType\" = CAST($2::text AS \"mainnet\".\"CreditBucketReferenceType\") LIMIT 1",
             "values": [
               "org:<doubled Organization>:local-free:<time>:subscription",
@@ -12295,36 +12332,7 @@
             ]
           },
           {
-            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\", NULL, NULL, NULL FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
-            "values": [
-              null,
-              null,
-              "<doubled Organization>",
-              "<doubled Organization>",
-              null,
-              null,
-              null,
-              null,
-              "org:<doubled Organization>:local-free:<time>:subscription",
-              "STRIPE_SUBSCRIPTION_PERIOD",
-              "<id 50>",
-              "<time>",
-              "<time>",
-              "2500000000000",
-              "<time>",
-              null,
-              "org:<doubled Organization>:local-free:<time>:subscription",
-              "STRIPE_SUBSCRIPTION_PERIOD",
-              null,
-              "<id 51>",
-              null,
-              "<doubled Organization>",
-              null,
-              null
-            ]
-          },
-          {
-            "sql": "ROLLBACK",
+            "sql": "COMMIT",
             "values": []
           }
         ]
@@ -12337,12 +12345,12 @@
     "flows": {
       "first": {
         "transactions": 2,
-        "sendOrder": ["8 first in transaction 0", "6 first in transaction 1"],
+        "sendOrder": ["8 first in transaction 0", "10 first in transaction 1"],
         "sentBeforeAnswered": []
       },
       "second": {
         "transactions": 2,
-        "sendOrder": ["4 second in transaction 0", "6 second in transaction 1"],
+        "sendOrder": ["4 second in transaction 0", "9 second in transaction 1"],
         "sentBeforeAnswered": []
       }
     },
@@ -12958,6 +12966,22 @@
             "values": []
           },
           {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\" FROM \"shared\".\"member\" WHERE \"shared\".\"member\".\"organizationId\" = $1 ORDER BY \"shared\".\"member\".\"createdAt\" ASC, \"shared\".\"member\".\"id\" ASC LIMIT $2 OFFSET $3",
+            "values": ["", "1", "0"]
+          },
+          {
+            "sql": "UPDATE \"shared\".\"user\" SET \"firstOrganizationCreatedAt\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND \"shared\".\"user\".\"firstOrganizationCreatedAt\" IS NULL)",
+            "values": ["<time>", "<Organization with an empty id's owner>"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["", "1", "0"]
+          },
+          {
             "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"periodEnd\" = $1 AND \"shared\".\"subscription\".\"periodStart\" = $2 AND \"shared\".\"subscription\".\"plan\" = $3 AND \"shared\".\"subscription\".\"referenceId\" = $4 AND \"shared\".\"subscription\".\"stripeSubscriptionId\" IS NULL) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $5 OFFSET $6",
             "values": ["<time>", "<time>", "free", "", "1", "0"]
           },
@@ -13023,7 +13047,7 @@
       ],
       "outsideTransactions": []
     },
-    "sendOrder": ["8 call in transaction 0", "6 call in transaction 1"],
+    "sendOrder": ["8 call in transaction 0", "10 call in transaction 1"],
     "sentBeforeAnswered": [],
     "rows": {
       "transactions": [
@@ -13122,6 +13146,22 @@
             "values": []
           },
           {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["<customer Organization>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\" FROM \"shared\".\"member\" WHERE \"shared\".\"member\".\"organizationId\" = $1 ORDER BY \"shared\".\"member\".\"createdAt\" ASC, \"shared\".\"member\".\"id\" ASC LIMIT $2 OFFSET $3",
+            "values": ["<customer Organization>", "1", "0"]
+          },
+          {
+            "sql": "UPDATE \"shared\".\"user\" SET \"firstOrganizationCreatedAt\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND \"shared\".\"user\".\"firstOrganizationCreatedAt\" IS NULL)",
+            "values": ["<time>", "<customer Organization's owner>"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<customer Organization>", "1", "0"]
+          },
+          {
             "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"periodEnd\" = $1 AND \"shared\".\"subscription\".\"periodStart\" = $2 AND \"shared\".\"subscription\".\"plan\" = $3 AND \"shared\".\"subscription\".\"referenceId\" = $4 AND \"shared\".\"subscription\".\"stripeSubscriptionId\" IS NULL) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $5 OFFSET $6",
             "values": [
               "<time>",
@@ -13194,12 +13234,12 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "UPDATE \"shared\".\"organization\" SET \"stripeCustomerId\" = $1 WHERE (\"shared\".\"organization\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\"",
+          "sql": "UPDATE \"shared\".\"organization\" SET \"stripeCustomerId\" = $1 WHERE (\"shared\".\"organization\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\", \"shared\".\"organization\".\"freeCreditsEligible\"",
           "values": ["cus_<customer Organization>", "<customer Organization>"]
         }
       ]
     },
-    "sendOrder": ["1 call outside", "6 call in transaction 0"],
+    "sendOrder": ["1 call outside", "10 call in transaction 0"],
     "sentBeforeAnswered": [],
     "rows": {
       "transactions": [
@@ -13298,6 +13338,14 @@
             "values": []
           },
           {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["<again customer Organization>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<again customer Organization>", "1", "0"]
+          },
+          {
             "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"periodEnd\" = $1 AND \"shared\".\"subscription\".\"periodStart\" = $2 AND \"shared\".\"subscription\".\"plan\" = $3 AND \"shared\".\"subscription\".\"referenceId\" = $4 AND \"shared\".\"subscription\".\"stripeSubscriptionId\" IS NULL) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $5 OFFSET $6",
             "values": [
               "<time>",
@@ -13323,7 +13371,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "UPDATE \"shared\".\"organization\" SET \"stripeCustomerId\" = $1 WHERE (\"shared\".\"organization\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\"",
+          "sql": "UPDATE \"shared\".\"organization\" SET \"stripeCustomerId\" = $1 WHERE (\"shared\".\"organization\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\", \"shared\".\"organization\".\"freeCreditsEligible\"",
           "values": [
             "cus_<again customer Organization>",
             "<again customer Organization>"
@@ -13331,7 +13379,7 @@
         }
       ]
     },
-    "sendOrder": ["1 call outside", "4 call in transaction 0"],
+    "sendOrder": ["1 call outside", "6 call in transaction 0"],
     "sentBeforeAnswered": [],
     "rows": {
       "transactions": [
@@ -13425,10 +13473,7 @@
         "held": "held"
       },
       "second": {
-        "whileHeld": "waits",
-        "answer": {
-          "threw": "Unique constraint failed on the constraint: `credit_bucket_referenceId_referenceType_key`"
-        }
+        "whileHeld": "waits"
       }
     },
     "captured": [],
@@ -13439,6 +13484,22 @@
           {
             "sql": "BEGIN",
             "values": []
+          },
+          {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["<doubled customer Organization>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\" FROM \"shared\".\"member\" WHERE \"shared\".\"member\".\"organizationId\" = $1 ORDER BY \"shared\".\"member\".\"createdAt\" ASC, \"shared\".\"member\".\"id\" ASC LIMIT $2 OFFSET $3",
+            "values": ["<doubled customer Organization>", "1", "0"]
+          },
+          {
+            "sql": "UPDATE \"shared\".\"user\" SET \"firstOrganizationCreatedAt\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND \"shared\".\"user\".\"firstOrganizationCreatedAt\" IS NULL)",
+            "values": ["<time>", "<doubled customer Organization's owner>"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<doubled customer Organization>", "1", "0"]
           },
           {
             "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"periodEnd\" = $1 AND \"shared\".\"subscription\".\"periodStart\" = $2 AND \"shared\".\"subscription\".\"plan\" = $3 AND \"shared\".\"subscription\".\"referenceId\" = $4 AND \"shared\".\"subscription\".\"stripeSubscriptionId\" IS NULL) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $5 OFFSET $6",
@@ -13516,6 +13577,26 @@
             "values": []
           },
           {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["<doubled customer Organization>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\" FROM \"shared\".\"member\" WHERE \"shared\".\"member\".\"organizationId\" = $1 ORDER BY \"shared\".\"member\".\"createdAt\" ASC, \"shared\".\"member\".\"id\" ASC LIMIT $2 OFFSET $3",
+            "values": ["<doubled customer Organization>", "1", "0"]
+          },
+          {
+            "sql": "UPDATE \"shared\".\"user\" SET \"firstOrganizationCreatedAt\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND \"shared\".\"user\".\"firstOrganizationCreatedAt\" IS NULL)",
+            "values": ["<time>", "<doubled customer Organization's owner>"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"subscription\".\"id\" FROM \"shared\".\"subscription\" WHERE \"shared\".\"subscription\".\"referenceId\" = $1 LIMIT $2 OFFSET $3",
+            "values": ["<doubled customer Organization>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<doubled customer Organization>", "1", "0"]
+          },
+          {
             "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"periodEnd\" = $1 AND \"shared\".\"subscription\".\"periodStart\" = $2 AND \"shared\".\"subscription\".\"plan\" = $3 AND \"shared\".\"subscription\".\"referenceId\" = $4 AND \"shared\".\"subscription\".\"stripeSubscriptionId\" IS NULL) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $5 OFFSET $6",
             "values": [
               "<time>",
@@ -13527,24 +13608,6 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"subscription\" (\"id\",\"createdAt\",\"updatedAt\",\"plan\",\"referenceId\",\"stripeCustomerId\",\"stripeSubscriptionId\",\"status\",\"periodStart\",\"periodEnd\",\"cancelAtPeriodEnd\",\"seats\",\"billingInterval\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\"",
-            "values": [
-              "<id 4>",
-              "<time>",
-              "<time>",
-              "free",
-              "<doubled customer Organization>",
-              "cus_<doubled customer Organization>",
-              null,
-              "active",
-              "<time>",
-              "<time>",
-              false,
-              1,
-              "month"
-            ]
-          },
-          {
             "sql": "SELECT id, \"activatesAt\", \"expiresAt\" FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $1 AND \"referenceType\" = CAST($2::text AS \"mainnet\".\"CreditBucketReferenceType\") LIMIT 1",
             "values": [
               "org:<doubled customer Organization>:local-free:<time>:subscription",
@@ -13552,36 +13615,7 @@
             ]
           },
           {
-            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\", NULL, NULL, NULL FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
-            "values": [
-              null,
-              null,
-              "<doubled customer Organization>",
-              "<doubled customer Organization>",
-              null,
-              null,
-              null,
-              null,
-              "org:<doubled customer Organization>:local-free:<time>:subscription",
-              "STRIPE_SUBSCRIPTION_PERIOD",
-              "<id 5>",
-              "<time>",
-              "<time>",
-              "2500000000000",
-              "<time>",
-              null,
-              "org:<doubled customer Organization>:local-free:<time>:subscription",
-              "STRIPE_SUBSCRIPTION_PERIOD",
-              null,
-              "<id 6>",
-              null,
-              "<doubled customer Organization>",
-              null,
-              null
-            ]
-          },
-          {
-            "sql": "ROLLBACK",
+            "sql": "COMMIT",
             "values": []
           }
         ]
@@ -13589,7 +13623,7 @@
       "outsideTransactions": {
         "first": [
           {
-            "sql": "UPDATE \"shared\".\"organization\" SET \"stripeCustomerId\" = $1 WHERE (\"shared\".\"organization\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\"",
+            "sql": "UPDATE \"shared\".\"organization\" SET \"stripeCustomerId\" = $1 WHERE (\"shared\".\"organization\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\", \"shared\".\"organization\".\"freeCreditsEligible\"",
             "values": [
               "cus_<doubled customer Organization>",
               "<doubled customer Organization>"
@@ -13598,7 +13632,7 @@
         ],
         "second": [
           {
-            "sql": "UPDATE \"shared\".\"organization\" SET \"stripeCustomerId\" = $1 WHERE (\"shared\".\"organization\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\"",
+            "sql": "UPDATE \"shared\".\"organization\" SET \"stripeCustomerId\" = $1 WHERE (\"shared\".\"organization\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\", \"shared\".\"organization\".\"freeCreditsEligible\"",
             "values": [
               "cus_<doubled customer Organization>",
               "<doubled customer Organization>"
@@ -13610,12 +13644,12 @@
     "flows": {
       "first": {
         "transactions": 1,
-        "sendOrder": ["1 first outside", "6 first in transaction 0"],
+        "sendOrder": ["1 first outside", "10 first in transaction 0"],
         "sentBeforeAnswered": []
       },
       "second": {
         "transactions": 1,
-        "sendOrder": ["1 second outside", "6 second in transaction 0"],
+        "sendOrder": ["1 second outside", "9 second in transaction 0"],
         "sentBeforeAnswered": []
       }
     },
@@ -13791,7 +13825,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<overdue person>", "1", "0"]
           },
           {
@@ -14096,7 +14130,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<overdue Organization>", "1", "0"]
           },
           {
@@ -14404,7 +14438,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<upcoming Organization>", "1", "0"]
           },
           {
@@ -14927,7 +14961,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<doubly renewed person>", "1", "0"]
           },
           {
@@ -15294,7 +15328,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["", "1", "0"]
           },
           {
@@ -15460,7 +15494,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<downgraded Organization>", "1", "0"]
           },
           {
@@ -15698,7 +15732,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<downgraded person>", "1", "0"]
           },
           {
@@ -15927,7 +15961,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<again downgraded Organization>", "1", "0"]
           },
           {
@@ -16129,7 +16163,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<doubly downgraded Organization>", "1", "0"]
           },
           {
@@ -16238,7 +16272,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<doubly downgraded Organization>", "1", "0"]
           },
           {
@@ -16490,7 +16524,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["", "1", "0"]
           },
           {
@@ -23820,7 +23854,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["", "1", "0"]
           },
           {
@@ -24125,7 +24159,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["", "1", "0"]
           },
           {
@@ -24410,7 +24444,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["", "1", "0"]
           },
           {
@@ -24645,7 +24679,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["", "1", "0"]
           },
           {
@@ -24876,7 +24910,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"organization\".\"id\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["", "1", "0"]
           },
           {
@@ -25569,7 +25603,7 @@
             ]
           },
           {
-            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
+            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"firstOrganizationCreatedAt\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
             "values": [null, ""]
           },
           {

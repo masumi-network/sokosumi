@@ -31,6 +31,8 @@ function createTransactionClient(params?: {
   members?: Array<{ role?: string; userId: string }>;
   existingBucketReferenceIds?: string[];
   existingSubscriptionId?: null | string;
+  /** Whether the creator had created an Organization before. */
+  createdOneBefore?: boolean;
 }) {
   const findSubscriptionMock = vi.fn().mockImplementation(() =>
     Promise.resolve(
@@ -66,8 +68,10 @@ function createTransactionClient(params?: {
     id: "tx_local_free",
   });
   const findManyMembersMock = vi.fn().mockResolvedValue(params?.members ?? []);
+  const updateOrganizationMock = vi.fn().mockResolvedValue({});
 
   return {
+    updateOrganizationMock,
     createSubscriptionMock,
     createTransactionMock,
     findSubscriptionMock,
@@ -78,7 +82,17 @@ function createTransactionClient(params?: {
         findUnique: findUniqueBucketMock,
       },
       member: {
+        findFirst: vi.fn().mockResolvedValue(params?.members?.[0] ?? null),
         findMany: findManyMembersMock,
+      },
+      organization: {
+        findUnique: vi.fn().mockResolvedValue({ freeCreditsEligible: true }),
+        update: updateOrganizationMock,
+      },
+      user: {
+        updateMany: vi
+          .fn()
+          .mockResolvedValue({ count: params?.createdOneBefore ? 0 : 1 }),
       },
       subscription: {
         create: createSubscriptionMock,
@@ -93,7 +107,7 @@ function createTransactionClient(params?: {
 
 function createTransitionClient(params?: {
   members?: Array<{ userId: string }>;
-  organization?: { id: string } | null;
+  organization?: { id: string; freeCreditsEligible: boolean } | null;
   user?: { id: string } | null;
 }) {
   const findManyMembersMock = vi.fn().mockResolvedValue(params?.members ?? []);
@@ -266,6 +280,7 @@ describe("ensureLocalFreeSubscriptionPeriod", () => {
       {
         grantCredits: writing(tx),
         billingAnchorDate: new Date("2026-04-01T00:00:00.000Z"),
+        freeCreditsEligible: true,
         organizationId: "org-1",
         periodEnd: new Date("2026-05-01T00:00:00.000Z"),
         periodStart: new Date("2026-04-01T00:00:00.000Z"),
@@ -310,6 +325,7 @@ describe("ensureLocalFreeSubscriptionPeriod", () => {
       {
         grantCredits: writing(tx),
         billingAnchorDate: new Date("2026-04-01T00:00:00.000Z"),
+        freeCreditsEligible: true,
         organizationId: "org-1",
         periodEnd,
         periodStart: new Date("2026-04-01T00:00:00.000Z"),
@@ -333,6 +349,7 @@ describe("ensureLocalFreeSubscriptionPeriod", () => {
       {
         grantCredits: writing(tx),
         billingAnchorDate: new Date("2026-04-01T00:00:00.000Z"),
+        freeCreditsEligible: true,
         organizationId: "org-1",
         periodEnd: new Date("2026-05-01T00:00:00.000Z"),
         periodStart: new Date("2026-04-01T00:00:00.000Z"),
@@ -357,6 +374,7 @@ describe("ensureLocalFreeSubscriptionPeriod", () => {
       {
         grantCredits: writing(tx),
         billingAnchorDate: new Date("2026-04-01T00:00:00.000Z"),
+        freeCreditsEligible: true,
         organizationId: "org-1",
         periodEnd: new Date("2026-05-01T00:00:00.000Z"),
         periodStart: new Date("2026-04-01T00:00:00.000Z"),
@@ -387,6 +405,7 @@ describe("ensureLocalFreeSubscriptionPeriod", () => {
       {
         grantCredits: writing(tx),
         billingAnchorDate: new Date("2026-04-01T00:00:00.000Z"),
+        freeCreditsEligible: true,
         organizationId: "org-1",
         periodEnd: new Date("2026-05-01T00:00:00.000Z"),
         periodStart: new Date("2026-04-01T00:00:00.000Z"),
@@ -407,6 +426,7 @@ describe("ensureLocalFreeSubscriptionPeriod", () => {
         {
           grantCredits: writing(tx),
           billingAnchorDate: new Date("2026-04-01T00:00:00.000Z"),
+          freeCreditsEligible: true,
           organizationId: "org-1",
           periodEnd: new Date("2026-05-01T00:00:00.000Z"),
           periodStart: new Date("2026-04-01T00:00:00.000Z"),
@@ -643,6 +663,36 @@ describe("ensureInitialLocalFreeSubscriptionPeriod", () => {
       "org-1",
     );
   });
+
+  it("opens a later organization's period without credits", async () => {
+    const {
+      createSubscriptionMock,
+      createTransactionMock,
+      tx,
+      updateOrganizationMock,
+    } = createTransactionClient({
+      members: [{ userId: "user-1" }],
+      createdOneBefore: true,
+    });
+
+    const result = await ensureInitialLocalFreeSubscriptionPeriod(
+      {
+        grantCredits: writing(tx),
+        createdAt: new Date("2026-04-01T10:00:00.000Z"),
+        kind: "organization",
+        organizationId: "org-2",
+        stripeCustomerId: null,
+      },
+      tx,
+    );
+
+    assert.equal(result.grantsCreated, 0);
+    assert.equal(createSubscriptionMock.mock.calls.length, 1);
+    assert.equal(createTransactionMock.mock.calls.length, 0);
+    assert.deepEqual(updateOrganizationMock.mock.calls, [
+      [{ where: { id: "org-2" }, data: { freeCreditsEligible: false } }],
+    ]);
+  });
 });
 
 describe("transitionToNextLocalFreeSubscriptionPeriod", () => {
@@ -816,7 +866,7 @@ describe("transitionToNextLocalFreeSubscriptionPeriod", () => {
       tx,
       updateSubscriptionMock,
     } = createTransitionClient({
-      organization: { id: "org-1" },
+      organization: { id: "org-1", freeCreditsEligible: true },
       user: null,
     });
 

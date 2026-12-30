@@ -48,6 +48,11 @@ model User {
   /// by a client.
   preprodEnabled Boolean @default(false)
 
+  /// When this person created their first Organization, the only one that gets
+  /// the free plan's credits. Kept when that Organization is deleted or handed
+  /// over. Not a Better Auth field: never writable by a client.
+  firstOrganizationCreatedAt DateTime?
+
   // Notifications
   notificationsOptIn Boolean @default(true) // Whether the user wants to receive notifications
   pushOptIn          Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed

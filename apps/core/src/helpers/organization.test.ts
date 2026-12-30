@@ -27,6 +27,7 @@ function createOrganization(overrides: Record<string, unknown> = {}) {
     metadata: null,
     stripeCustomerId: null,
     preprodEnabled: false,
+    freeCreditsEligible: true,
     ...overrides,
   };
 }

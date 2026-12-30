@@ -1266,7 +1266,7 @@
           ]
         },
         {
-          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1325,7 +1325,7 @@
           ]
         }
       ],
-      "digest": "9b2cfd3b2b285177f1e4486ef48abe9ee84a7e79165400546a802af43fcb9fbb"
+      "digest": "2debe1c8b55c907c9465bc6ded5ebb1723cdc97054c2a8442e78bf32d35f837f"
     },
     "message": {
       "outcome": {
@@ -1378,7 +1378,7 @@
           ]
         },
         {
-          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\", \"shared\".\"organization\".\"freeCreditsEligible\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1416,7 +1416,7 @@
           ]
         }
       ],
-      "digest": "43c3c887bfe24dc5acf1903423090b322c2bb616d67440b5e022a910fca275c6"
+      "digest": "b80d5557fdf87b9816ab16f6af5950423e392c1c854415af235e582c79b49f9e"
     },
     "turn-results": {
       "outcome": {
