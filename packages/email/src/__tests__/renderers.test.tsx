@@ -5,6 +5,7 @@ import {
   renderChatRoomInvitationEmail,
   renderCmoMonthReadyEmail,
   renderCusoLowCreditsEmail,
+  renderEmailChangeRequestedEmail,
   renderEmailCodeEmail,
   renderJobFailureNotificationEmail,
   renderLowBalanceEmail,
@@ -57,6 +58,18 @@ describe("email renderers", () => {
     expect(rendered.html).toContain('lang="de"');
     expect(rendered.html).toContain("Hallo Andreas");
     expect(rendered.html).toContain("Dein Passwort zur\u00fccksetzen");
+  });
+
+  it("tells the current address about an email change and links to a password reset", async () => {
+    const rendered = await renderEmailChangeRequestedEmail({
+      locale: "en",
+      name: "Andreas",
+      resetLink: "https://example.com/forgot-password",
+    });
+
+    expect(rendered.subject).toBe("Sokosumi - Email change requested");
+    expect(rendered.html).toContain("Hello Andreas");
+    expect(rendered.html).toContain("https://example.com/forgot-password");
   });
 
   it("falls back to a generic auth greeting for blank names", async () => {

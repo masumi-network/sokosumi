@@ -6,8 +6,6 @@ const FALLBACK_UI_MESSAGES = {
   close: "Close",
   commandPaletteTitle: "Command palette",
   commandPaletteDescription: "Search for a command to run…",
-  sidebarTitle: "Sidebar",
-  sidebarDescription: "Displays the mobile sidebar.",
   pagination: "Pagination",
   colorPlaceholder: "Select color",
   presetColors: "Preset colors",

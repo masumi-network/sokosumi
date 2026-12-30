@@ -28,6 +28,7 @@ const STRATEGY_1_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const BOT_1_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
 const {
+  queryRawMock,
   socialPostFindManyMock,
   socialPostFindUniqueMock,
   socialPostUpdateManyMock,
@@ -38,6 +39,7 @@ const {
   authContextState,
 } = vi.hoisted(() => ({
   authContextState: { current: null as AuthenticationContext | null },
+  queryRawMock: vi.fn(),
   socialPostFindManyMock: vi.fn(),
   socialPostFindUniqueMock: vi.fn(),
   socialPostUpdateManyMock: vi.fn(),
@@ -60,6 +62,7 @@ vi.mock("@/lib/db/prisma", () => {
   };
   return {
     default: {
+      $queryRaw: queryRawMock,
       $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) =>
         fn(tx),
       ),
@@ -107,13 +110,38 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   };
 });
 
-/** Serves the queue's reads the way Postgres would: by status, at most `take` rows. */
-function queueRows<Row extends { status: string }>(rows: Row[]) {
+/** Serves the queue's reads the way Postgres would: by status or id, at most `take` rows. */
+function queueRows<
+  Row extends { id: string; status: string; planning?: unknown },
+>(rows: Row[]) {
   socialPostFindManyMock.mockImplementation(
-    async (args: { where: { status: { in: string[] } }; take: number }) =>
+    async (args: {
+      where: { status?: { in: string[] }; id?: { in: string[] } };
+      take: number;
+    }) =>
       rows
-        .filter((row) => args.where.status.in.includes(row.status))
+        .filter((row) =>
+          args.where.id
+            ? args.where.id.in.includes(row.id)
+            : args.where.status?.in.includes(row.status),
+        )
         .slice(0, args.take),
+  );
+  queryRawMock.mockImplementation(
+    async (_sql: TemplateStringsArray, ...values: unknown[]) => {
+      const [statuses, path, value] = values.filter(
+        (v) => Array.isArray(v) || typeof v === "string",
+      ) as [string[], [string, string], string];
+      return rows
+        .filter((row) => {
+          const planning = row.planning as Record<string, unknown> | undefined;
+          const field = planning?.[path[0]] as
+            | Record<string, unknown>
+            | undefined;
+          return statuses.includes(row.status) && field?.[path[1]] === value;
+        })
+        .map(({ id }) => ({ id }));
+    },
   );
 }
 
@@ -146,6 +174,7 @@ function buildApp() {
 describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    queryRawMock.mockResolvedValue([]);
     authContextState.current = createAdminContext("admin");
   });
 
@@ -358,9 +387,25 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
       format: "reel",
     });
     expect(body.data.projects).toEqual([
-      { projectId: PROJECT_1_ID, businessName: "Acme Labs", pendingCount: 2 },
-      { projectId: PROJECT_2_ID, businessName: "beta.co", pendingCount: 1 },
+      {
+        projectId: PROJECT_1_ID,
+        businessName: "Acme Labs",
+        pendingCount: 2,
+        dueSoonCount: 2,
+      },
+      {
+        projectId: PROJECT_2_ID,
+        businessName: "beta.co",
+        pendingCount: 1,
+        dueSoonCount: 0,
+      },
     ]);
+    // The remake in flight stays visible instead of vanishing.
+    expect(
+      (body.data as unknown as { remaking: { id: string }[] }).remaking.map(
+        (remake) => remake.id,
+      ),
+    ).toEqual([POST_5_ID]);
   });
 
   it("keeps a regenerating partial carousel out of the queue and blocks both approvals", async () => {

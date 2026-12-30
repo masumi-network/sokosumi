@@ -68,11 +68,12 @@ export async function runGenericCommand({
       : method !== "GET" && row.noBody !== true;
   if (!takesBody && input)
     throw new Error(`\`${row.command}\` takes no --input-json or --input-file`);
-  if (takesBody && !input)
+  if (takesBody && !input && row.optionalBody !== true)
     throw new Error(`\`${row.command}\` needs --input-json or --input-file`);
-  const body = takesBody
-    ? await readJsonObject(inputJson, inputFile, "--input")
-    : undefined;
+  const body =
+    takesBody && input
+      ? await readJsonObject(inputJson, inputFile, "--input")
+      : undefined;
   // Only GET /tasks/{id} resolves a short identifier such as SOK-12.
   const values = template.startsWith("/tasks/{id}/")
     ? [await resolveTaskId(client, args[0]!, signal), ...args.slice(1)]

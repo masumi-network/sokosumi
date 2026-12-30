@@ -175,9 +175,10 @@ import { testSchemaNames } from "@/test/split-layout";
 import {
   createApiKey,
   createCoreApp,
-  createOAuthToken,
   createPasswordUser,
+  credentialHeaders,
   ORIGIN,
+  signIn,
 } from "@/test-fixtures/core-session";
 import {
   client,
@@ -351,7 +352,7 @@ async function request(
     signal: options.signal,
     headers: {
       origin: ORIGIN,
-      authorization: `Bearer ${options.token ?? operator.token}`,
+      ...credentialHeaders(options.token ?? operator.token),
       ...(network && { [NETWORK_HEADER]: network }),
       ...(method === "POST" && { "content-type": "application/json" }),
       ...options.headers,
@@ -495,11 +496,7 @@ beforeAll(async () => {
     "@/helpers/personal-workspace"
   );
   await createPersonalWorkspace(admin.id);
-  const oauth = await createOAuthToken(admin.id);
-  record.removals.push(() =>
-    prisma.oauthClient.deleteMany({ where: { clientId: oauth.clientId } }),
-  );
-  operator = { id: admin.id, token: oauth.token };
+  operator = { id: admin.id, token: await signIn(app, admin.email) };
   payer = await owner(record, 0);
   twinPayer = await owner(record, 0);
   otherPayer = await owner(record, 0);
@@ -544,6 +541,8 @@ afterEach(async () => {
   seeded.events.length = 0;
 });
 
+const SESSION_REQUIRED = "Interactive admin session required for this action";
+
 describe.runIf(enabled)("Preprod claims for the operator", () => {
   it(
     "refuses every route when the key and the header name different Networks, before any read of a claim",
@@ -577,10 +576,15 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
             token,
             network: header,
           });
-          expect([path, answer.status, answer.body.kind]).toEqual([
+          // An admin's API key is refused before its Network matters.
+          expect([path, answer.status, answer.body]).toEqual([
             path,
             403,
-            "api_key_network_mismatch",
+            expect.objectContaining(
+              path.startsWith(LIST)
+                ? { message: SESSION_REQUIRED }
+                : { kind: "api_key_network_mismatch" },
+            ),
           ]);
         }
       }
@@ -588,20 +592,24 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
       expect(await claimOf("preprod", id)).toEqual(claim);
       expect(await actionsOf("preprod", id)).toEqual([]);
       expect(await ledgers()).toEqual(before);
-      // Without the header an admin's Preprod key is a Preprod request.
-      const listed = await request(`${LIST}?limit=100`, {
-        method: "GET",
-        token: operatorKeys.preprod,
-        network: null,
-      });
+      // Without the header, and with the matching one, too.
+      for (const network of [null, "preprod"] as const) {
+        const refused = await request(`${LIST}/${id}/retry`, {
+          token: operatorKeys.preprod,
+          network,
+        });
+        expect([refused.status, refused.body.message]).toEqual([
+          403,
+          SESSION_REQUIRED,
+        ]);
+      }
+      expect(await claimOf("preprod", id)).toEqual(claim);
+      const listed = await request(`${LIST}?limit=100`, { method: "GET" });
       expect(listed.status).toBe(200);
       expect(listed.body.data).toContainEqual(
         expect.objectContaining({ id, network: "Preprod" }),
       );
-      const retried = await request(`${LIST}/${id}/retry`, {
-        token: operatorKeys.preprod,
-        network: null,
-      });
+      const retried = await request(`${LIST}/${id}/retry`);
       expect(retried.status).toBe(200);
       expect((await claimOf("preprod", id))?.reviewRequiredAt).toBeNull();
       expect((await claimOf("mainnet", id))?.reviewRequiredAt).not.toBeNull();

@@ -50,9 +50,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     // Platform admins with user auth (session or API key) can read org billing
     // without membership. Org members / orch+ctx still use membership checks below.
-    // Contextual actors have no platform role on the context payload.
+    // Contextual actors have no platform role on the context payload, and an
+    // OAuth token does not carry the admin's platform-wide access.
     const isPlatformAdmin =
-      userContext.source === "session" && hasAdminRole(userContext.role);
+      userContext.source === "session" &&
+      userContext.authenticationMethod !== "oauth" &&
+      hasAdminRole(userContext.role);
 
     const billingDetails = isPlatformAdmin
       ? await stripeCustomerBillingService.getOrganizationBillingDetailsById(id)

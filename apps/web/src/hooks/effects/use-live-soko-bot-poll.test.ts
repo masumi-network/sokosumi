@@ -75,4 +75,41 @@ describe("useLiveSokoBotPoll", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ["window focus", () => window.dispatchEvent(new Event("focus"))],
+    ["tab return", () => document.dispatchEvent(new Event("visibilitychange"))],
+  ])("stops asking after a 401 and resumes on %s", async (_name, comeBack) => {
+    let status = 401;
+    const fetchMock = vi.fn(async () =>
+      Response.json(
+        {
+          activity: { status: "IDLE", activeTurnId: null, lastTurnAt: null },
+        },
+        { status },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const bot = { id: "bot-1" };
+    const { unmount } = renderHook(() => useLiveSokoBotPoll(bot));
+
+    await act(() => vi.advanceTimersByTimeAsync(50000));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Still signed out: one ask, then quiet again.
+    comeBack();
+    await act(() => vi.advanceTimersByTimeAsync(50000));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    status = 200;
+    comeBack();
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+
+    // Any other failure keeps the interval.
+    status = 502;
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+    unmount();
+  });
 });

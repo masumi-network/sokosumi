@@ -2340,6 +2340,42 @@ describe("advanceCmoMedia", () => {
     expect(scheduleSocialPost).not.toHaveBeenCalled();
   });
 
+  it("does not attach a remake's result once review replaced the media by hand", async () => {
+    const p1 = piece({ id: "post-1", socialPostId: "post-1" });
+    jobFindMany.mockResolvedValue([
+      {
+        id: "job-1",
+        idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(p1)}:1`,
+        status: "SUCCEEDED",
+        prompt: "prompt",
+        error: null,
+        asset: { id: "asset-1" },
+      },
+    ]);
+    ensureDriveFile.mockResolvedValueOnce({
+      id: "file-1",
+      name: "asset-1.png",
+      pathname: "drive/asset-1.png",
+      mimeType: "image/png",
+      size: 1234,
+    });
+    postFindUnique.mockResolvedValue({
+      id: "post-1",
+      provider: "x",
+      text: "Caption",
+      media: [],
+      revision: 3,
+      status: "DRAFT",
+      scheduledAt: new Date(Date.now() + 86_400_000),
+      planning: { textAuthored: true, reviewMediaRegenVersion: 0 },
+    });
+
+    await advanceCmoMedia(context, [p1]);
+
+    expect(updateSocialPost).not.toHaveBeenCalled();
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
+  });
+
   it("skips a piece on deterministic 422 (recording a FAILED attempt) without starving later pieces, while stopping on 429", async () => {
     const p1 = piece({ id: "post-1", socialPostId: "post-1" });
     const p2 = piece({ id: "post-2", socialPostId: "post-2" });

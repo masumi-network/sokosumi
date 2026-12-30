@@ -82,7 +82,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarMenuButton,
   SidebarMenuItem,
@@ -140,8 +139,6 @@ export interface ChatRoomSidebarRowProps {
   isActive: boolean;
   leading: ReactNode;
   onRoomUpdated: (room: ChatRoom) => void;
-  /** When false, render plain Link (page-mounted list outside Sheet). */
-  dismissSheetOnNavigate?: boolean;
   /**
    * Props for the row's `<li>`: a drop slot that moves in a drag in Pinned,
    * a dimmed read room in the All unreads filter. Without the handlers motion
@@ -332,7 +329,6 @@ export function ChatRoomSidebarRow({
   isActive: routeIsActive,
   leading,
   onRoomUpdated,
-  dismissSheetOnNavigate = true,
   itemProps,
   itemMotion,
   reorderHandle,
@@ -651,11 +647,7 @@ export function ChatRoomSidebarRow({
       // An Elsewhere row's workspace line is the same.
       lines={subtitle ? 2 : 1}
     >
-      {dismissSheetOnNavigate ? (
-        <SheetClose asChild>{roomLink}</SheetClose>
-      ) : (
-        roomLink
-      )}
+      {roomLink}
     </SidebarMenuButton>
   );
 
@@ -783,21 +775,13 @@ export function ChatRoomSidebarRow({
                     {canEditRoom ? (
                       <>
                         <DropdownMenuSeparator />
-                        {dismissSheetOnNavigate ? (
-                          <SheetClose asChild>{editRoomItem}</SheetClose>
-                        ) : (
-                          editRoomItem
-                        )}
+                        {editRoomItem}
                       </>
                     ) : null}
                     {botSettingsItem ? (
                       <>
                         <DropdownMenuSeparator />
-                        {dismissSheetOnNavigate ? (
-                          <SheetClose asChild>{botSettingsItem}</SheetClose>
-                        ) : (
-                          botSettingsItem
-                        )}
+                        {botSettingsItem}
                       </>
                     ) : null}
                     {canLeave ? (
@@ -825,16 +809,7 @@ export function ChatRoomSidebarRow({
           the pointer would make that harder to aim. An Elsewhere row says it
           with a number. */}
       {isMuted || reorderHandle || elsewhere ? null : (
-        <ChatRoomThreadRows
-          room={room}
-          roomLabel={label}
-          isActive={isActive}
-          wrapLink={
-            dismissSheetOnNavigate
-              ? (link) => <SheetClose asChild>{link}</SheetClose>
-              : undefined
-          }
-        />
+        <ChatRoomThreadRows room={room} roomLabel={label} isActive={isActive} />
       )}
 
       <AlertDialog

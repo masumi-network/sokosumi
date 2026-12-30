@@ -2,38 +2,16 @@
 
 import { resolveAccountDisplayName, type SessionUser } from "@sokosumi/utils";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useChromePathname } from "@/app/chat/components/room-cache-provider";
+import { mobileTabPath } from "@/app/components/mobile-app-chrome";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
 import { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/utils/text";
 
-import {
-  CHAT_MOBILE_TABS,
-  type ChatMobileTabId,
-} from "./chat-mobile-tab-registry";
-
-type SearchParamsLike =
-  | URLSearchParams
-  | { get?: (key: string) => string | null }
-  | null
-  | undefined;
-
-export function resolveChatMobileActiveTabId(
-  pathname: string,
-  searchParams?: SearchParamsLike,
-): ChatMobileTabId | null {
-  for (const tab of CHAT_MOBILE_TABS) {
-    if (!tab.isActive(pathname, searchParams)) {
-      continue;
-    }
-    return tab.id;
-  }
-  return null;
-}
+import { CHAT_MOBILE_TABS } from "./chat-mobile-tab-registry";
 
 function YouTabAvatar({ sessionUser }: { sessionUser: SessionUser | null }) {
   if (!sessionUser) {
@@ -71,9 +49,8 @@ export function ChatMobileBottomNav({
   showUnreadDot,
 }: ChatMobileBottomNavProps): React.ReactElement {
   const pathname = useChromePathname();
-  const searchParams = useSearchParams();
   const t = useTranslations("App.Channels.MobileNav");
-  const activeTabId = resolveChatMobileActiveTabId(pathname, searchParams);
+  const activeTabPath = mobileTabPath(pathname);
   const isApple = useIsApplePlatform();
   const { data: session } = useSession();
   const sessionUser = session?.user ?? null;
@@ -97,7 +74,7 @@ export function ChatMobileBottomNav({
       >
         {CHAT_MOBILE_TABS.map((tab) => {
           const label = t(tab.labelKey);
-          const isActive = activeTabId === tab.id;
+          const isActive = activeTabPath === tab.href;
           const showChatsUnreadDot = tab.id === "chats" && showUnreadDot;
 
           return (

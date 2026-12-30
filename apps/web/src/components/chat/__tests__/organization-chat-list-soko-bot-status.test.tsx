@@ -6,6 +6,7 @@ import {
   publishLiveSokoBot,
   SokoBotDirectRowContext,
 } from "@/components/chat/personal-assistant-chrome-store";
+import { SidebarProvider } from "@/components/ui/sidebar";
 
 import { makeUser } from "./chat-room-fixtures";
 import {
@@ -16,6 +17,15 @@ import {
   renderOrganizationChatList,
   resetOrganizationChatListMocks,
 } from "./organization-chat-list-harness";
+
+// The harness mocks both. Loaded here, not in a test: a mounted row updates
+// while a first import runs, and outside act() that fails the test.
+const { ChatRoomSidebarRow } = await vi.importActual<
+  typeof import("@/components/chat/chat-room-sidebar-row")
+>("@/components/chat/chat-room-sidebar-row");
+const { DirectRoomAvatarStack } = await vi.importActual<
+  typeof import("@/components/chat/direct-room-avatar-stack")
+>("@/components/chat/direct-room-avatar-stack");
 
 const sokoBot = {
   id: "bot-1",
@@ -77,10 +87,6 @@ describe("OrganizationChatList your Soko Bot's Direct", () => {
   // props, not the bot row's. The face's dot is aria-hidden, so the row's
   // link must still say an idle bot's status, after its name.
   it("says an idle bot's status after its name on a pinned Direct", async () => {
-    const { ChatRoomSidebarRow } = await vi.importActual<
-      typeof import("@/components/chat/chat-room-sidebar-row")
-    >("@/components/chat/chat-room-sidebar-row");
-    const { SidebarProvider } = await import("@/components/ui/sidebar");
     const pinnedBotDirect = makeRoom({
       id: "bot-direct",
       kind: "direct",
@@ -105,7 +111,7 @@ describe("OrganizationChatList your Soko Bot's Direct", () => {
     render(
       <SidebarProvider defaultOpen>
         <ul>
-          <ChatRoomSidebarRow {...props} dismissSheetOnNavigate={false} />
+          <ChatRoomSidebarRow {...props} />
         </ul>
       </SidebarProvider>,
     );
@@ -194,10 +200,6 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
   // "Online Juno"). A folded section unmounts the row the same way, but
   // Radix keeps closed content mounted while it animates here.
   it("keeps the bot's status on its Direct under the All unreads filter", async () => {
-    const { ChatRoomSidebarRow } = await vi.importActual<
-      typeof import("@/components/chat/chat-room-sidebar-row")
-    >("@/components/chat/chat-room-sidebar-row");
-    const { SidebarProvider } = await import("@/components/ui/sidebar");
     const unreadBotDirect = makeRoom({
       ...botDirect,
       starredAt: new Date("2026-08-01T00:00:00.000Z"),
@@ -223,7 +225,7 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
       container = render(
         <SidebarProvider defaultOpen>
           <ul>
-            <ChatRoomSidebarRow {...props} dismissSheetOnNavigate={false} />
+            <ChatRoomSidebarRow {...props} />
           </ul>
         </SidebarProvider>,
       ).container;
@@ -235,9 +237,6 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
     );
     // The face beside it: the bot's own dot, not a person's presence (the
     // harness stubs the face, so draw the real one for the same room).
-    const { DirectRoomAvatarStack } = await vi.importActual<
-      typeof import("@/components/chat/direct-room-avatar-stack")
-    >("@/components/chat/direct-room-avatar-stack");
     const face = render(
       <DirectRoomAvatarStack room={unreadBotDirect} currentUserId="user-1" />,
     ).container;
@@ -252,9 +251,6 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
   // starts no new poll and never puts an older status back. The rows only
   // show what that one poll published.
   it("keeps one poll for the bot across the filter and a fold, live throughout", async () => {
-    const { DirectRoomAvatarStack } = await vi.importActual<
-      typeof import("@/components/chat/direct-room-avatar-stack")
-    >("@/components/chat/direct-room-avatar-stack");
     const answers = [SokoBotStatus.RUNNING, SokoBotStatus.ERROR];
     const fetchMock = vi.fn((_url: string) => {
       const status = answers.shift();

@@ -48,7 +48,7 @@ export interface SidebarAccountChipProps
 }
 
 /**
- * Desktop sidebar account/credits control. Mobile uses the You tab/page
+ * Desktop sidebar account/credits control. Mobile uses the Menu tab/page
  * for account actions, so this returns null on mobile.
  *
  * Open state lives in the desktop-only child so mobile unmount drops it and
@@ -148,7 +148,7 @@ function SidebarAccountChipDesktop({
             }
             alt=""
           />
-          <AvatarFallback className="bg-muted text-muted-foreground text-2xs font-medium">
+          <AvatarFallback className="bg-sidebar-accent text-muted-foreground text-2xs font-medium">
             {getInitials(displayName)}
           </AvatarFallback>
         </Avatar>

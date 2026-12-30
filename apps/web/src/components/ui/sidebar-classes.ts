@@ -20,7 +20,7 @@ export const SIDEBAR_HIDE_TRANSITION =
  * the same list, so the rule that keeps rows aligned has to reach them.
  *
  * `h-11 md:h-7` is the vertical half of it: 28px with a pointer, so more rooms
- * and destinations fit above the fold, and 44px on the phone sheet so a thumb
+ * and destinations fit above the fold, and 44px on phones so a thumb
  * keeps its target there. The matching `min-h` is the floor a two-line row
  * keeps when `SidebarMenuButton lines={2}` releases the height, so no list
  * ever names a row height of its own.
@@ -64,15 +64,6 @@ export const SIDEBAR_ROW_LINK_CLASS =
  */
 export const SIDEBAR_CONTROL_INTERACTION_CLASS =
   "ring-sidebar-ring outline-hidden hover:bg-sidebar-hover focus-visible:ring-2 data-[state=open]:bg-sidebar-accent data-[state=open]:hover:bg-sidebar-accent";
-
-/**
- * What the project scope scopes: the nav groups under the project title, tied
- * to it by a hairline down their leading side. The line starts 16px in, under
- * the title's first letter, so the groups read as inside the project; the
- * chat sections below sit outside it. Phone sheet only: from md the header
- * names the scope and the nav is flat.
- */
-export const SIDEBAR_PROJECT_SCOPED_CLASS = "border-sidebar-border max-md:ms-4 max-md:border-s";
 
 /**
  * An icon action beside a row or a section's title (+ new channel, the team

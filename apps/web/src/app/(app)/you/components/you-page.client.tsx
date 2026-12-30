@@ -2,31 +2,18 @@
 
 import { resolveAccountDisplayName, type SessionUser } from "@sokosumi/utils";
 import {
-  AudioLines,
-  Binoculars,
-  Bot,
-  CalendarDays,
-  Clapperboard,
+  Building2,
   Code2,
   Coins,
-  HardDrive,
   History,
-  ImagePlus,
   LifeBuoy,
   LogOut,
-  Mail,
-  Megaphone,
-  Repeat,
   Scale,
-  SearchCheck,
-  Share2,
   ShieldCheck,
-  Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ComponentProps, type ReactElement } from "react";
-import { withYouEntry } from "@/app/components/mobile-app-chrome";
+import type { ReactElement } from "react";
 import {
   MobileStackedMenuGroup,
   MobileStackedMenuLink,
@@ -37,9 +24,20 @@ import type {
   AccountAdminSettingsChrome,
   AccountSummaryCreditProps,
 } from "@/app/components/sidebar/components/account-summary-types";
+import { AnnouncementCard } from "@/app/components/sidebar/components/announcement-cards";
 import { CreditsCycleOverview } from "@/app/components/sidebar/components/credits-cycle-overview.client";
-import { TASK_SCHEDULES_PATH } from "@/app/tasks/utils/task-schedule-view";
+import { DestinationLabel } from "@/app/components/sidebar/components/destination-label";
+import { useMailboxesWithUnread } from "@/app/components/sidebar/components/mailbox-unread.client";
 import {
+  destinationTarget,
+  mailboxRows,
+  NAV_GROUPS,
+  type NavDestination,
+  type SidebarDestinationAccess,
+  visibleSidebarDestinations,
+} from "@/app/components/sidebar/components/sidebar-sections";
+import {
+  YOU_COMPANY_PATH,
   YOU_DEVELOPER_PATH,
   YOU_HELP_PATH,
   YOU_LEGAL_PATH,
@@ -52,21 +50,13 @@ import { useSelfPresence } from "@/hooks/effects/use-self-presence";
 import { getInitials } from "@/lib/utils/text";
 
 const ADMIN_HREF = "/admin";
-const AGENTS_HREF = "/agents";
-const CONTACTS_HREF = "/contacts";
-const TIKTOK_STUDIO_HREF = "/tiktok-studio";
-const DRIVE_HREF = "/drive";
 const HISTORY_HREF = "/history";
-const STUDIO_HREF = "/studio";
-const SOCIAL_HREF = "/social";
-const SEO_HREF = "/seo";
-const ADS_HREF = "/ads";
 
-export interface YouPageClientProps extends AccountSummaryCreditProps {
+export interface YouPageClientProps
+  extends AccountSummaryCreditProps,
+    SidebarDestinationAccess {
   sessionUser: SessionUser;
   adminSettingsChrome: AccountAdminSettingsChrome;
-  newsletterEnabled?: boolean;
-  omiBetaEnabled?: boolean;
 }
 
 export function YouPageClient({
@@ -79,8 +69,8 @@ export function YouPageClient({
   buyCreditsLabel,
   buyCreditsPath,
   adminSettingsChrome,
-  newsletterEnabled = false,
-  omiBetaEnabled = false,
+  mailboxes,
+  ...access
 }: YouPageClientProps): ReactElement {
   const t = useTranslations("App.Sidebar.Account");
   const tCredit = useTranslations("Components.UserAvatar");
@@ -101,7 +91,22 @@ export function YouPageClient({
   const accountNavItems = getAccountNavItems({
     activeOrganizationId: adminSettingsChrome.activeOrganizationId,
     members: adminSettingsChrome.members,
-  });
+    // Connections is a destination under Work.
+  }).filter(({ key }) => key !== "connections");
+
+  const mailboxesWithUnread = useMailboxesWithUnread(mailboxes);
+  const visible = visibleSidebarDestinations({ ...access, mailboxes }, true);
+  const groups = NAV_GROUPS.map(({ id }) => ({
+    id,
+    items: (id === "mailboxes"
+      ? mailboxRows(mailboxesWithUnread, true)
+      : visible.filter(({ group }) => group === id)) as NavDestination[],
+  })).filter(
+    ({ id, items }) =>
+      items.length > 0 &&
+      // A personal workspace has no Company (docs/adr/0088-company-tab.md).
+      (id !== "company" || adminSettingsChrome.activeOrganizationId !== null),
+  );
 
   function handleLogout() {
     showLogoutModal({ id: sessionUser.id, email: sessionUser.email });
@@ -120,6 +125,8 @@ export function YouPageClient({
   return (
     <div className="w-full pb-6 md:pb-8" data-testid="you-page">
       <div className="space-y-6">
+        {/* From md the sidebar holds the announcement. */}
+        <AnnouncementCard className="md:hidden" />
         <header className="flex items-start gap-4">
           <YouPageAvatar sessionUser={sessionUser} displayName={displayName} />
           <div className="min-w-0 flex-1 space-y-1">
@@ -179,7 +186,7 @@ export function YouPageClient({
 
         <nav aria-label={tYou("title")} className="space-y-6">
           <MobileStackedMenuGroup>
-            <YouRowLink
+            <MobileStackedMenuLink
               href={HISTORY_HREF}
               icon={<History className="size-4 shrink-0" aria-hidden />}
               label={tMenu("history")}
@@ -187,96 +194,56 @@ export function YouPageClient({
             />
           </MobileStackedMenuGroup>
 
-          <MobileStackedMenuGroup>
-            {/* The sidebar's Agents, TikTok Studio and Contacts rows: phones
-                have no other way in. */}
-            <YouRowLink
-              href={AGENTS_HREF}
-              icon={<Bot className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("exploreAgents")}
-              testId="you-agents"
-            />
-            <YouRowLink
-              href={TASK_SCHEDULES_PATH}
-              icon={<Repeat className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("schedules")}
-              testId="you-schedules"
-            />
-            {/* The sidebar's Calendar row: phones have no other way in. */}
-            <YouRowLink
-              href="/calendar"
-              icon={<CalendarDays className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("calendarPage")}
-              testId="you-calendar"
-            />
-            <YouRowLink
-              href={STUDIO_HREF}
-              icon={<ImagePlus className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("contentStudio")}
-              testId="you-studio"
-            />
-            <YouRowLink
-              href={hrefFor(TIKTOK_STUDIO_HREF)}
-              icon={<Clapperboard className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("tiktokStudio")}
-              testId="you-tiktok-studio"
-            />
-            {/* The sidebar's Social, SEO and Ads rows, for phones, where the
-                You page is the menu. */}
-            <YouRowLink
-              href={SOCIAL_HREF}
-              icon={<Share2 className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("social")}
-              testId="you-social"
-            />
-            <YouRowLink
-              href={SEO_HREF}
-              icon={<SearchCheck className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("seo")}
-              testId="you-seo"
-            />
-            <YouRowLink
-              href={ADS_HREF}
-              icon={<Megaphone className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("ads")}
-              testId="you-ads"
-            />
-            {/* The sidebar's Competitors row, scoped to the project like it. */}
-            <YouRowLink
-              href={hrefFor("/competitors")}
-              icon={<Binoculars className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("competitors")}
-              testId="you-competitors"
-            />
-            {newsletterEnabled ? (
-              <YouRowLink
-                href="/newsletter"
-                icon={<Mail className="size-4 shrink-0" />}
-                label={tMenu("newsletter")}
-                testId="you-newsletter"
-              />
-            ) : null}
-            {omiBetaEnabled ? (
-              <YouRowLink
-                href="/omi"
-                icon={<AudioLines className="size-4 shrink-0" aria-hidden />}
-                label={tMenu("omi")}
-                testId="you-omi"
-              />
-            ) : null}
-            <YouRowLink
-              href={CONTACTS_HREF}
-              icon={<Users className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("contacts")}
-              testId="you-contacts"
-            />
-            <YouRowLink
-              href={DRIVE_HREF}
-              icon={<HardDrive className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("drive")}
-              testId="you-files"
-            />
-          </MobileStackedMenuGroup>
+          {groups.map(({ id, items }) => {
+            const title = tMenu(`groups.${id}`);
+            // One row, which opens the Company pages' own list.
+            if (id === "company") {
+              return (
+                <MobileStackedMenuGroup key={id}>
+                  <MobileStackedMenuLink
+                    href={YOU_COMPANY_PATH}
+                    icon={<Building2 className="size-4 shrink-0" aria-hidden />}
+                    label={title}
+                    testId="you-company"
+                  />
+                </MobileStackedMenuGroup>
+              );
+            }
+            const headingId = `you-group-${id}`;
+            // A group led by the page of the same name would say it twice.
+            const [first] = items;
+            const repeated = (first.label ?? tMenu(first.labelKey)) === title;
+            return (
+              <section key={id} aria-labelledby={headingId}>
+                <h2
+                  id={headingId}
+                  className={
+                    repeated
+                      ? "sr-only"
+                      : "text-muted-foreground px-3 pb-2 text-xs font-medium"
+                  }
+                >
+                  {title}
+                </h2>
+                <MobileStackedMenuGroup>
+                  {items.map((destination) => (
+                    <MobileStackedMenuLink
+                      key={destination.key}
+                      href={destinationTarget(destination, hrefFor)}
+                      icon={
+                        <destination.Icon
+                          className="size-4 shrink-0"
+                          aria-hidden
+                        />
+                      }
+                      label={<DestinationLabel destination={destination} />}
+                      testId={`you-${destination.key}`}
+                    />
+                  ))}
+                </MobileStackedMenuGroup>
+              </section>
+            );
+          })}
 
           {adminSettingsChrome.adminMenuEnabled ? (
             <MobileStackedMenuGroup>
@@ -337,14 +304,6 @@ export function YouPageClient({
       </div>
     </div>
   );
-}
-
-/** A destination row: the page it opens keeps You on phones. */
-function YouRowLink({
-  href,
-  ...props
-}: ComponentProps<typeof MobileStackedMenuLink>) {
-  return <MobileStackedMenuLink {...props} href={withYouEntry(href)} />;
 }
 
 function YouPageAvatar({

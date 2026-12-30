@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { serviceUnavailable } from "@/helpers/error";
 import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import type { AuthenticationContext } from "@/middleware/auth";
 
 /** Changing a Cuso's CMO plan and opening Polar's portal (ADR 0068). */
 
@@ -172,6 +173,8 @@ let claimed = false;
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 let app: OpenAPIHonoWithAuth;
+/** Replaces CMO's own sign-in for one test. */
+let credential: Record<string, unknown>;
 beforeAll(async () => {
   const [{ default: mountPlan }, { default: mountPortal }] = await Promise.all([
     import("./post"),
@@ -187,7 +190,9 @@ beforeAll(async () => {
       role: "user",
       authenticationMethod: "oauth",
       oauthClientId: "cmo-oauth-client",
-    });
+      firstPartyClient: true,
+      ...credential,
+    } as AuthenticationContext);
     return await next();
   });
   mountPlan(app);
@@ -218,6 +223,7 @@ function callerIs(role: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  credential = {};
   m.listPolarProducts.mockResolvedValue(PRODUCTS);
   m.changePolarSubscriptionPlan.mockResolvedValue(ok(polarSubscription()));
   m.clearPolarPendingPlanChange.mockResolvedValue(ok(polarSubscription()));
@@ -256,6 +262,29 @@ beforeEach(() => {
     if (claimed) return { count: 0 };
     claimed = true;
     return { count: 1 };
+  });
+});
+
+describe("who may change the plan and open the portal", () => {
+  it.each([
+    ["an API key", { authenticationMethod: "api_key" }],
+    ["another app's token", { firstPartyClient: undefined }],
+  ])("refuses an owner's %s", async (_name, used) => {
+    callerIs("owner");
+    credential = used;
+
+    expect((await changePlan("scale")).status).toBe(403);
+    expect((await openPortal()).status).toBe(403);
+    expect(m.changePolarSubscriptionPlan).not.toHaveBeenCalled();
+    expect(m.createPolarCustomerPortalUrl).not.toHaveBeenCalled();
+  });
+
+  it("lets an owner's browser session do both", async () => {
+    callerIs("owner");
+    credential = { authenticationMethod: "session" };
+
+    expect((await changePlan("scale")).status).toBe(200);
+    expect((await openPortal()).status).toBe(200);
   });
 });
 
@@ -627,6 +656,7 @@ describe("POST /v1/cmo/projects/{projectId}/plan", () => {
         role: "user",
         authenticationMethod: "oauth",
         oauthClientId: "cmo-oauth-client",
+        firstPartyClient: true,
       });
       return await next();
     });

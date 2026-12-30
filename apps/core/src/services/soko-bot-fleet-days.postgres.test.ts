@@ -18,6 +18,9 @@ describe.skipIf(!enabled)("sokoBotFleetDays", () => {
   const evalOrganizationId = randomUUID();
   const ada = randomUUID();
   const ben = randomUUID();
+  // One instant for every row: a run that crosses midnight UTC keeps them on
+  // the days the assertions name.
+  const seededAt = new Date();
   const lane = 9_000 + Math.floor(Math.random() * 1_000);
   let workspaceId: string;
   let evalWorkspaceId: string;
@@ -45,6 +48,7 @@ describe.skipIf(!enabled)("sokoBotFleetDays", () => {
         clientTurnId: randomUUID(),
         userMessage: "hi",
         capabilityNames: [],
+        createdAt: seededAt,
         deadlineAt: new Date(Date.now() + 60_000),
         usage: { inputTokens: 100, outputTokens: 20 },
         overheadCostUsdMicros: 1_000n,
@@ -94,7 +98,7 @@ describe.skipIf(!enabled)("sokoBotFleetDays", () => {
     });
     await turn({
       requestedByUserId: ben,
-      createdAt: new Date(Date.now() - 86_400_000),
+      createdAt: new Date(seededAt.getTime() - 86_400_000),
       costUsdMicros: 5_000n,
     });
 
@@ -172,7 +176,7 @@ describe.skipIf(!enabled)("sokoBotFleetDays", () => {
     const oldLabRoot = await turn({
       requestedByUserId: ada,
       clientTurnId: `lab:${randomUUID()}`,
-      createdAt: new Date(Date.now() - 40 * 86_400_000),
+      createdAt: new Date(seededAt.getTime() - 40 * 86_400_000),
       costUsdMicros: 0n,
     });
     await turn({
@@ -207,10 +211,17 @@ describe.skipIf(!enabled)("sokoBotFleetDays", () => {
   });
 
   it("counts customers' people, turns and turn cost per UTC day, CMO.xyz and evals apart", async () => {
-    const days = await sokoBotFleetDays(3);
+    const seededDay = seededAt.toISOString().slice(0, 10);
+    const dayBeforeQuery = new Date().toISOString().slice(0, 10);
+    // One day more than asserted, in case the UTC day changed since seeding.
+    const days = await sokoBotFleetDays(4);
 
-    expect(days).toHaveLength(3);
-    const [before, yesterday, today] = days;
+    expect(days).toHaveLength(4);
+    expect([dayBeforeQuery, new Date().toISOString().slice(0, 10)]).toContain(
+      days.at(-1)?.day,
+    );
+    const seeded = days.findIndex(({ day }) => day === seededDay);
+    const [before, yesterday, today] = days.slice(seeded - 2, seeded + 1);
     expect(before).toMatchObject({
       users: 0,
       messages: 0,
@@ -220,7 +231,7 @@ describe.skipIf(!enabled)("sokoBotFleetDays", () => {
     expect(yesterday).toMatchObject({ users: 1, messages: 1, turns: 1 });
     expect(yesterday?.costUsd).toBeCloseTo(0.006);
     expect(today).toMatchObject({
-      day: new Date().toISOString().slice(0, 10),
+      day: seededDay,
       users: 2,
       messages: 3,
       // Five chat and schedule turns plus the customer's run and its child.

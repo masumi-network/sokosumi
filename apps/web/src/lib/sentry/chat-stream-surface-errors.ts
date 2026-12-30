@@ -1,6 +1,7 @@
 import type { ErrorEvent } from "@sentry/nextjs";
 
 import { getSentryErrorEventMessage } from "@/lib/sentry/error-event-message";
+import { getStackFrameFilenames } from "@/lib/sentry/stack-frame-filenames";
 
 /**
  * Core coworker chat streams return this copy from
@@ -10,14 +11,6 @@ import { getSentryErrorEventMessage } from "@/lib/sentry/error-event-message";
 const GENERIC_CHAT_STREAM_ERROR = /^an error occurred\.?$/i;
 
 const AI_SDK_STACK_FILENAME = /ai\/dist\/index\.js/i;
-
-function getStackFrameFilenames(event: ErrorEvent): string[] {
-  const frames = event.exception?.values?.[0]?.stacktrace?.frames ?? [];
-
-  return frames
-    .map((frame) => frame.filename)
-    .filter((filename): filename is string => typeof filename === "string");
-}
 
 function isChatTransaction(event: ErrorEvent): boolean {
   return (

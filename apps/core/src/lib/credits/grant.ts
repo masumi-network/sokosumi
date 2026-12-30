@@ -104,6 +104,8 @@ export interface FreeGrant
   grantId: string;
   /** Shown with the credits. */
   note: string | null;
+  /** The admin who made the grant, when one did. */
+  grantedByUserId?: string;
 }
 
 /**
@@ -167,6 +169,8 @@ export interface StripeInvoiceGrant extends GrantCommon, InCents {
   referenceType: CreditBucketReferenceType;
   /** Null never expires. */
   expiresAt: Date | null;
+  /** The admin who made the invoice, for an admin invoice's top-up. */
+  grantedByUserId?: string;
 }
 
 /** Every kind of grant accepted by the credits module. */
@@ -295,7 +299,7 @@ export async function grant(
     if (existing) {
       return { outcome: "already_granted", bucketId: null };
     }
-    const { cents } = input;
+    const { cents, grantedByUserId } = input;
     const userId = owner.userId ?? null;
     const organizationId = owner.organizationId ?? null;
     if (txNetworkDb) {
@@ -306,6 +310,7 @@ export async function grant(
         referenceType,
         userId,
         organizationId,
+        ...(grantedByUserId && { grantedByUserId }),
       };
       await txNetworkDb.transaction.create({
         data: {
@@ -321,6 +326,7 @@ export async function grant(
         {
           amount: cents,
           expiresAt: input.expiresAt,
+          grantedByUserId,
           organizationId,
           referenceId,
           referenceType,
@@ -483,6 +489,7 @@ export async function grant(
       // As given: absent, null, or an id, for the helper to check and write.
       projectId: input.projectId,
       referenceNote: input.note,
+      grantedByUserId: input.grantedByUserId,
       referenceType: input.kind === "free" ? "FREE" : "CMO_TESTER_CREDITS",
       targetId:
         target.targetType === "user" ? target.userId : target.organizationId,

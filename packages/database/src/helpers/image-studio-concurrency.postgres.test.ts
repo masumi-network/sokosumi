@@ -12,15 +12,19 @@ import { Prisma } from "../generated/prisma/client.js";
  * the per-project cap and the version counter rely on. An independent review
  * called that out, correctly.
  *
- * Run with IMAGE_STUDIO_TEST_DATABASE_URL pointing at a disposable database
- * that has the repository's migrations applied. Skipped otherwise, so CI stays
- * green without a database.
+ * Runs with RUN_DATABASE_INTEGRATION_TESTS=true and DATABASE_URL pointing at a
+ * disposable database built from the Network baselines.
  */
 
-const databaseUrl = process.env.IMAGE_STUDIO_TEST_DATABASE_URL;
+const databaseUrl =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true"
+    ? process.env.DATABASE_URL
+    : undefined;
 
 describe.skipIf(!databaseUrl)("image studio PostgreSQL concurrency", () => {
-  const db = createPrismaClient(databaseUrl ?? "");
+  const db = createPrismaClient(databaseUrl ?? "", {
+    schema: process.env.DATABASE_SCHEMA_SHARED ?? "public",
+  });
   afterAll(() => db.$disconnect());
 
   const suffix = Math.random().toString(36).slice(2, 8);

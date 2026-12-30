@@ -526,7 +526,6 @@ export function createOrganizationChatList({
         currentUserId="user-1"
         organizationId={organizationId}
         isOrgOwnerOrAdmin={false}
-        dismissSheetOnNavigate={false}
         paintOnly={paintOnly}
         directFooter={directFooter}
         elsewherePins={elsewherePins}

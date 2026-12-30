@@ -4,10 +4,8 @@ import { useSyncExternalStore } from "react";
 import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 
 /**
- * Shared by the header chip, which owns the sheet and the Create dialog, and
- * the sidebar row. The row can unmount under an open dialog: the sidebar is a
- * sheet on mobile, and the whole sidebar remounts when the width crosses md.
- * The header chip is always mounted, so the dialog lives there.
+ * The header chip is always mounted, so it owns the sheet and the Create
+ * dialog.
  *
  * It is also how any page asks for a project: a page or action that needs one
  * opens this same selector (the header's menu from md, the sheet below it)
@@ -75,10 +73,6 @@ export function setScopeSheetOpen(sheetOpen: boolean) {
 export function setScopeMenuOpen(menuOpen: boolean) {
   if (menuOpen) update({ menuOpen, request: null });
   else dismissProjectScope();
-}
-
-export function openScopeSheet() {
-  setScopeSheetOpen(true);
 }
 
 /**

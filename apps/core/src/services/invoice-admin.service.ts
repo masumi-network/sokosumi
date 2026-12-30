@@ -541,6 +541,7 @@ export const invoiceAdminService = {
     credits: number;
     ttlDays: number | null;
     priceId: string | null;
+    grantedByUserId: string;
   }): Promise<InvoiceSummary> {
     if (!isPositiveIntegerCredits(params.credits)) {
       throw new InvoiceValidationError("Credits must be a positive integer");
@@ -585,6 +586,7 @@ export const invoiceAdminService = {
       priceId: price.id,
       currency: price.currency,
       ttlDays: params.ttlDays ?? undefined,
+      grantedByUserId: params.grantedByUserId,
     });
 
     // A non-free grant must cost something. Billing `quantity × price` lets

@@ -54,7 +54,6 @@ async function layout({
           <ChatUnreadNavRows
             rooms={rooms}
             markAllRooms={rooms}
-            dismissSheetOnNavigate={false}
             unreadOnly={unreadOnly}
             onUnreadOnlyChange={() => {}}
           />

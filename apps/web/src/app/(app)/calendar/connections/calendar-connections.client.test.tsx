@@ -87,9 +87,10 @@ describe("CalendarConnections", () => {
 
   it("leads back to the Calendar from its header", () => {
     render(<CalendarConnections connections={[GOOGLE]} prefs={PREFS} />);
-    expect(
-      screen.getByRole("link", { name: "connections.back" }),
-    ).toHaveAttribute("href", "/calendar");
+    const back = screen.getByRole("link", { name: "connections.back" });
+    expect(back).toHaveAttribute("href", "/calendar");
+    // The phone's top bar has Back already.
+    expect(back).toHaveClass("hidden", "md:inline-flex");
   });
 
   it("starts the connect flow and comes back to this page", async () => {

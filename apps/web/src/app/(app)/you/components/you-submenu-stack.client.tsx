@@ -9,6 +9,7 @@ import {
   MobileStackedMenuLink,
 } from "@/app/components/mobile-stacked-menu/mobile-stacked-menu";
 import { MobileStackedMenuScreen } from "@/app/components/mobile-stacked-menu/mobile-stacked-menu-screen";
+import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
 import {
   HELP_LINKS,
   type HelpLinkItem,
@@ -16,6 +17,11 @@ import {
   type LegalLinkItem,
 } from "@/app/components/sidebar/components/account-menu-config";
 import { getDeveloperNavItems } from "@/app/components/sidebar/components/developer-menu-config";
+import {
+  destinationTarget,
+  type SidebarDestinationAccess,
+  visibleSidebarDestinations,
+} from "@/app/components/sidebar/components/sidebar-sections";
 import { openConsentPreferences } from "@/components/analytics/cookie-banner";
 
 function openExternalUrl(url: string): void {
@@ -24,6 +30,34 @@ function openExternalUrl(url: string): void {
     return;
   }
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/** The Company pages the reader can open, from the sidebar's own list. */
+export function YouCompanyStackClient({
+  companyManage,
+}: Pick<SidebarDestinationAccess, "companyManage">): ReactElement {
+  const tMenu = useTranslations("App.Sidebar.Content.MenuItems");
+  const { hrefFor } = useProjectScope();
+
+  return (
+    <MobileStackedMenuScreen title={tMenu("groups.company")}>
+      <MobileStackedMenuGroup>
+        {visibleSidebarDestinations({ companyManage }, true)
+          .filter(({ group }) => group === "company")
+          .map((destination) => (
+            <MobileStackedMenuLink
+              key={destination.key}
+              href={destinationTarget(destination, hrefFor)}
+              icon={
+                <destination.Icon className="size-4 shrink-0" aria-hidden />
+              }
+              label={tMenu(destination.labelKey)}
+              testId={`you-${destination.key}`}
+            />
+          ))}
+      </MobileStackedMenuGroup>
+    </MobileStackedMenuScreen>
+  );
 }
 
 export function YouDeveloperStackClient({

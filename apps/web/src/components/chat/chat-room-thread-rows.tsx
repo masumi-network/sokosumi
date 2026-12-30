@@ -3,7 +3,6 @@
 import type { ChatRoom } from "@sokosumi/core-client";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
 import { chatRoomThreadListHref } from "@/app/chat/utils/chat-route-base";
 import {
   type RoomMentionRoster,
@@ -34,8 +33,6 @@ interface ChatRoomThreadRowsProps {
    * reason.
    */
   isActive?: boolean;
-  /** Wraps each link, so a mobile sheet can close when one is followed. */
-  wrapLink?: (link: ReactNode) => ReactNode;
 }
 
 type UnreadThread = NonNullable<ChatRoom["unreadThreads"]>[number];
@@ -61,7 +58,6 @@ export function ChatRoomThreadRows({
   room,
   roomLabel,
   isActive = false,
-  wrapLink = (link) => link,
 }: ChatRoomThreadRowsProps) {
   const t = useTranslations("App.Channels.ThreadRows");
   const tChannels = useTranslations("App.Channels");
@@ -98,74 +94,70 @@ export function ChatRoomThreadRows({
         const mentions = mentionCount(thread);
         return (
           <SidebarMenuSubItem key={thread.parentMessageId}>
-            {wrapLink(
-              <SidebarMenuSubButton asChild size="sm" className="pr-1">
-                <Link
-                  href={chatRoomMessageHref(room.id, thread.firstUnreadReplyId)}
-                  replace={isActive}
-                  data-mention={mentions > 0 ? "true" : undefined}
-                >
-                  {/* The icon is the extra signal. An unread Thread gets a
-                      neutral circle, so the list under a room stays quiet; a
-                      Thread that names the reader gets the primary one with
-                      an `@`, the only colour on the row besides its pill. */}
-                  <ThreadIconCircle
-                    tone={mentions > 0 ? "attention" : "quiet"}
-                    glyph={mentions > 0 ? "mention" : "thread"}
-                  />
-                  <span className="min-w-0 flex-1 truncate font-semibold">
-                    {formatUnreadThreadsPreview(
-                      thread.parentContent,
-                      mentionNames,
-                    ) || t("untitled")}
+            <SidebarMenuSubButton asChild size="sm" className="pr-1">
+              <Link
+                href={chatRoomMessageHref(room.id, thread.firstUnreadReplyId)}
+                replace={isActive}
+                data-mention={mentions > 0 ? "true" : undefined}
+              >
+                {/* The icon is the extra signal. An unread Thread gets a
+                    neutral circle, so the list under a room stays quiet; a
+                    Thread that names the reader gets the primary one with
+                    an `@`, the only colour on the row besides its pill. */}
+                <ThreadIconCircle
+                  tone={mentions > 0 ? "attention" : "quiet"}
+                  glyph={mentions > 0 ? "mention" : "thread"}
+                />
+                <span className="min-w-0 flex-1 truncate font-semibold">
+                  {formatUnreadThreadsPreview(
+                    thread.parentContent,
+                    mentionNames,
+                  ) || t("untitled")}
+                </span>
+                {/* One number per row, in the room pill's own column: a
+                    28px box ending 4px from the row's edge, its content
+                    centred, so it stacks under its room's. A muted number
+                    for unread replies, as a room shows for its messages;
+                    the `@` pill instead where the reader was named. Both
+                    are still announced. */}
+                <span className="flex w-7 shrink-0 justify-center">
+                  <span aria-hidden>
+                    {mentions > 0 ? (
+                      <MentionCountPill count={mentions} />
+                    ) : (
+                      <span
+                        data-slot="thread-unread-count"
+                        className="text-muted-foreground text-2xs leading-4 font-semibold tabular-nums"
+                      >
+                        {roomCountLabel(thread.unreadReplyCount)}
+                      </span>
+                    )}
                   </span>
-                  {/* One number per row, in the room pill's own column: a
-                      28px box ending 4px from the row's edge, its content
-                      centred, so it stacks under its room's. A muted number
-                      for unread replies, as a room shows for its messages;
-                      the `@` pill instead where the reader was named. Both
-                      are still announced. */}
-                  <span className="flex w-7 shrink-0 justify-center">
-                    <span aria-hidden>
-                      {mentions > 0 ? (
-                        <MentionCountPill count={mentions} />
-                      ) : (
-                        <span
-                          data-slot="thread-unread-count"
-                          className="text-muted-foreground text-2xs leading-4 font-semibold tabular-nums"
-                        >
-                          {roomCountLabel(thread.unreadReplyCount)}
-                        </span>
-                      )}
-                    </span>
-                    <span className="sr-only">
-                      {mentions > 0
-                        ? `${t("mentions", { count: mentions })}, `
-                        : null}
-                      {t("unreadReplies", { count: thread.unreadReplyCount })}
-                    </span>
+                  <span className="sr-only">
+                    {mentions > 0
+                      ? `${t("mentions", { count: mentions })}, `
+                      : null}
+                    {t("unreadReplies", { count: thread.unreadReplyCount })}
                   </span>
-                </Link>
-              </SidebarMenuSubButton>,
-            )}
+                </span>
+              </Link>
+            </SidebarMenuSubButton>
           </SidebarMenuSubItem>
         );
       })}
       {remainder > 0 ? (
         <SidebarMenuSubItem>
-          {wrapLink(
-            <SidebarMenuSubButton asChild size="sm">
-              <Link
-                href={chatRoomThreadListHref(room.id)}
-                replace={isActive}
-                // Starts on the labels' column: past the row's padding, the
-                // icon circle and the gap after it.
-                className="text-muted-foreground pl-[2.125rem]"
-              >
-                <span>{t("moreThreads", { count: remainder })}</span>
-              </Link>
-            </SidebarMenuSubButton>,
-          )}
+          <SidebarMenuSubButton asChild size="sm">
+            <Link
+              href={chatRoomThreadListHref(room.id)}
+              replace={isActive}
+              // Starts on the labels' column: past the row's padding, the
+              // icon circle and the gap after it.
+              className="text-muted-foreground pl-[2.125rem]"
+            >
+              <span>{t("moreThreads", { count: remainder })}</span>
+            </Link>
+          </SidebarMenuSubButton>
         </SidebarMenuSubItem>
       ) : null}
     </SidebarMenuSub>

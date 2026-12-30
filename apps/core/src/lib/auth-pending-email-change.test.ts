@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ACKNOWLEDGE_EMAIL_CHANGE_PATH,
   CANCEL_EMAIL_CHANGE_PATH,
+  cancelPendingEmailChange,
   EMAIL_CHANGE_STATUS_PATH,
   pendingEmailChange,
   REQUEST_EMAIL_CHANGE_PATH,
@@ -18,6 +19,7 @@ const DONE = `${ACCOUNT}?emailChange=1`;
 const REFUSED = `${ACCOUNT}?emailChange=1&error=INVALID_TOKEN`;
 const SECRET = "test-secret-that-is-long-enough-for-better-auth";
 const EXPIRES_IN = 3600;
+const FRESH_AGE = 15 * 60;
 
 /** A promise the test opens by hand, to stop Better Auth mid-flow. */
 function gate() {
@@ -35,6 +37,7 @@ function gate() {
 // A real Better Auth instance with Core's email change setup.
 async function signedInAuth() {
   const links: string[] = [];
+  const notified: string[] = [];
   const hooks: { beforeUpdate?: () => Promise<void> } = {};
   const auth = betterAuth({
     baseURL: "https://auth.example.com",
@@ -42,6 +45,7 @@ async function signedInAuth() {
     secret: SECRET,
     trustedOrigins: ["https://app.example.com"],
     rateLimit: { enabled: false },
+    session: { freshAge: FRESH_AGE },
     // As Core: with UUID ids the adapter replaces any other id it is given.
     advanced: { database: { generateId: "uuid" } },
     // Each write goes straight to the store, as each statement does to the
@@ -79,7 +83,13 @@ async function signedInAuth() {
     user: { changeEmail: { enabled: true } },
     disabledPaths: ["/change-email"],
     plugins: [
-      pendingEmailChange({ expiresIn: EXPIRES_IN, accountUrl: ACCOUNT }),
+      pendingEmailChange({
+        expiresIn: EXPIRES_IN,
+        accountUrl: ACCOUNT,
+        notifyCurrentAddress: async (user) => {
+          notified.push(user.email);
+        },
+      }),
     ],
   });
 
@@ -154,8 +164,10 @@ async function signedInAuth() {
     ada,
     call,
     cancel,
+    context,
     email,
     hooks,
+    notified,
     open,
     pendingRows,
     request,
@@ -260,6 +272,43 @@ describe("pendingEmailChange", () => {
     expect((await status()).completed).toEqual({
       newEmail: "slow@new.example",
     });
+  });
+
+  it("refuses the link once Core cancelled the change for the person", async () => {
+    const { ada, context, email, open, request, status } = await signedInAuth();
+    const link = await request("ada@new.example");
+
+    await cancelPendingEmailChange(context.adapter, ada.id);
+
+    expect((await status()).pending).toBeNull();
+    expect(await open(link)).toBe(REFUSED);
+    expect(await email()).toBe("ada@example.com");
+  });
+
+  it("asks for a recent sign-in before it takes a request", async () => {
+    const { call, notified, pendingRows } = await signedInAuth();
+    const ask = () =>
+      call(REQUEST_EMAIL_CHANGE_PATH, {
+        method: "POST",
+        body: JSON.stringify({ newEmail: "ada@new.example" }),
+      });
+
+    vi.advanceTimersByTime(FRESH_AGE * 1000);
+    const refused = await ask();
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: "SESSION_NOT_FRESH" });
+    expect(await pendingRows()).toBe(0);
+    expect(notified).toEqual([]);
+  });
+
+  it("tells the current address about each request, also for a taken address", async () => {
+    const { notified, request, signUp } = await signedInAuth();
+    await signUp("taken@new.example");
+
+    await request("ada@new.example");
+    await request("taken@new.example");
+
+    expect(notified).toEqual(["ada@example.com", "ada@example.com"]);
   });
 
   it("refuses a link opened after a cancel", async () => {

@@ -142,15 +142,6 @@ export const EVIDENCE_LABELS: Record<BrandFinding["evidence"], string> = {
   inference: `${AGENT_NAME}'s read`,
 };
 
-/** Every open question with the section it belongs to, in profile order. */
-export function openQuestions(
-  profile: BrandProfile,
-): { key: BrandSectionKey; question: string }[] {
-  return BRAND_GROUPS.flatMap((group) => group.keys).flatMap((key) =>
-    (profile[key]?.openQuestions ?? []).map((question) => ({ key, question })),
-  );
-}
-
 export function sourceHost(url: string): string {
   try {
     const parsed = new URL(url);

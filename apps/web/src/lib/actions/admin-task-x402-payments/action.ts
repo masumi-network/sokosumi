@@ -8,10 +8,8 @@ import {
   toActionResult,
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
-import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
+import { toAdminActionError } from "@/lib/actions/errors/admin-action-error";
 import { assertAdminSession } from "@/lib/auth/admin-access";
-import { isAdminAccessRequiredError } from "@/lib/auth/errors";
-import { toCoreApiActionError } from "@/lib/clients/core.request";
 import {
   type AdminTaskX402RefundReason,
   type AdminTaskX402ResolveReason,
@@ -21,13 +19,6 @@ import {
   type AuthenticatedRequest,
   withSession,
 } from "@/middleware/auth-middleware";
-
-function mapError(error: unknown): ActionError {
-  if (isAdminAccessRequiredError(error)) {
-    return { code: CommonErrorCode.UNAUTHORIZED, message: error.message };
-  }
-  return toCoreApiActionError(error);
-}
 
 interface RefundTaskX402PaymentParameters extends AuthenticatedRequest {
   paymentId: string;
@@ -44,7 +35,7 @@ export const refundTaskX402PaymentAction = withSession<
     revalidatePath("/admin/x402-payments");
     return toActionResult(ok(undefined));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -63,6 +54,6 @@ export const resolveTaskX402PaymentAction = withSession<
     revalidatePath("/admin/x402-payments");
     return toActionResult(ok(undefined));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });

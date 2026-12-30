@@ -7,6 +7,7 @@ import {
   isCoworkerAuthContext,
   isSokoBotAuthContext,
   isUserAuthContext,
+  requireInteractiveAdminAuthContext,
   requireUserContext,
   type UserContext,
 } from "@/middleware/auth";
@@ -70,7 +71,7 @@ function requireEffectiveUserPathContext(
 
 /**
  * Ensures the caller may access or mutate data for `resolvedUserId`:
- * - session user matches `resolvedUserId`, or session user has admin role
+ * - user matches `resolvedUserId`, or is an admin in an interactive session
  * - agent owner context whose `userId` matches `resolvedUserId`
  *
  * Agent callers still need an allowlisted subpath (profile, credits,
@@ -85,7 +86,10 @@ export function requireAccessToTargetUserData(
       return { source: "session", ...authContext };
     }
     if (hasAdminRole(authContext.role)) {
-      return { source: "session", ...authContext };
+      return {
+        source: "session",
+        ...requireInteractiveAdminAuthContext(authContext),
+      };
     }
     throw forbidden("You are not allowed to access this user's data");
   }

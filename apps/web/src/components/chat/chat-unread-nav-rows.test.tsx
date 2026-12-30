@@ -133,7 +133,6 @@ function renderRows(
       <ChatUnreadNavRows
         rooms={rooms}
         markAllRooms={rooms}
-        dismissSheetOnNavigate={false}
         unreadOnly={filter.unreadOnly ?? false}
         onUnreadOnlyChange={filter.onUnreadOnlyChange ?? vi.fn()}
       />
@@ -271,7 +270,6 @@ describe("ChatUnreadNavRows", () => {
         <ChatUnreadNavRows
           rooms={[]}
           markAllRooms={[pinned]}
-          dismissSheetOnNavigate={false}
           unreadOnly
           onUnreadOnlyChange={vi.fn()}
         />
@@ -385,7 +383,6 @@ describe("ChatUnreadNavRows", () => {
         <ChatUnreadNavRows
           rooms={[makeRoom({ id: "a", unreadNeedsYouCount: 3 })]}
           markAllRooms={[makeRoom({ id: "a", unreadNeedsYouCount: 3 })]}
-          dismissSheetOnNavigate={false}
           unreadOnly={false}
         />
       </NextIntlClientProvider>,
@@ -412,7 +409,6 @@ describe("ChatUnreadNavRows", () => {
           markAllRooms={[
             makeRoom({ id: "a", unreadCount: 2, channelUnreadCount: 2 }),
           ]}
-          dismissSheetOnNavigate={false}
           unreadOnly
         />
       </NextIntlClientProvider>,

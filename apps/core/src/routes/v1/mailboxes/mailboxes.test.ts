@@ -85,7 +85,7 @@ const mocks = vi.hoisted(() => ({
 
 /**
  * The thread cache's write script over `mocks.cache` and `mocks.zsets`; the
- * script itself runs against Redis in `src/lib/mailbox/redis-scripts.test.ts`.
+ * script itself runs against Redis in `src/lib/mailbox/scripts.redis.test.ts`.
  */
 let clock = 0;
 function fakeRedis() {

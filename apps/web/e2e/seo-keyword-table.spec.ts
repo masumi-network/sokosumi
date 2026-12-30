@@ -43,7 +43,7 @@ test("a user copies tracked keywords into a Files table", async ({
       .click();
     await dialog.getByRole("combobox", { name: "Search language" }).click();
     await page.getByRole("option", { name: "English", exact: true }).click();
-    await dialog.getByRole("button", { name: "Save" }).click();
+    await dialog.getByRole("button", { name: "Track a keyword" }).click();
     await expect(dialog).toBeHidden();
   }
 

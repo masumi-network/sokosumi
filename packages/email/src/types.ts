@@ -18,6 +18,12 @@ export interface ResetPasswordEmailProps extends LocalizedEmailProps {
   resetLink: string;
 }
 
+export interface EmailChangeRequestedEmailProps extends LocalizedEmailProps {
+  name: string;
+  /** Where the reader asks for a password reset. */
+  resetLink: string;
+}
+
 /** A product that signs people in through Sokosumi and mails under its own name. */
 type EmailBrand = "cmo";
 
@@ -241,6 +247,21 @@ export interface CmoSiteBuilderEmailProps {
   changeCount: number;
   locale: string;
   ownerName?: null | string;
+  recipientName?: null | string;
+}
+
+/** An agent asked for something only a person may approve; the action opens the approval page. */
+export interface CmoApprovalRequestEmailProps {
+  actionUrl: string;
+  businessName: string;
+  expiresInMinutes: number;
+  item:
+    | "apply_ad_tuning"
+    | "approve_draft"
+    | "approve_strategy"
+    | "resume_ad_campaign"
+    | "send_newsletter_issue";
+  locale: string;
   recipientName?: null | string;
 }
 

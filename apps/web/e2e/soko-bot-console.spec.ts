@@ -20,19 +20,19 @@ const ANSWER_TIMEOUT = 120_000;
 test.use(touchBelowDesktop);
 
 /**
- * Agents through the app's own navigation: the phone's You tab lists it as
- * Marketplace, the tablet rail's Work panel lists Agents, and the desktop
+ * Agents through the app's own navigation: the phone's Menu tab and
+ * the tablet rail's Work panel list Agents, and the desktop
  * Chats sidebar links Soko Bots to /agents.
  */
 async function openAgents(page: Page, size: string) {
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   const agentsUrl = /\/agents(\?.*)?$/;
   if (size === "phone") {
-    await nav.getByRole("link", { name: "You" }).click();
+    await nav.getByRole("link", { name: "Menu" }).click();
     await page.waitForURL(/\/you(\?.*)?$/);
     await page
-      .getByRole("navigation", { name: "You" })
-      .getByRole("link", { name: "Marketplace", exact: true })
+      .getByRole("navigation", { name: "Menu" })
+      .getByRole("link", { name: "Agents", exact: true })
       .click();
   } else if (size === "tablet") {
     const work = nav.getByRole("button", { name: "Work" });

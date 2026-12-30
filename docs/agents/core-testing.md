@@ -56,9 +56,7 @@ A module that every route loads (middleware that `OpenAPIHonoWithAuth` mounts, s
 
 `Test Core PostgreSQL` builds its database from the two Network baselines (`prisma:apply-baselines`: tables in `shared`, `mainnet` and `preprod`, Core given those names) and runs every `*.postgres.test.ts` that is not in `src/test/split-layout-pending.txt`; a new file must pass there. A listed file waits for the ticket on its line; the same job also runs the listed files and fails when one passes, so delete its line then. The list can grow: a new test that fails on the split layout only, and that you cannot make pass there, gets a line with the ticket it waits for, where review sees it. Trigger and function bodies are no reason any more: each has its body for the split layout (`packages/database/prisma/network-layout/`). A file whose tests all skip counts as passing. A test of Preprod behaviour wraps its `describe` in `describe.runIf(onSplitLayout)` (`src/test/split-layout.ts`), which is true only with `RUN_DATABASE_INTEGRATION_TESTS=true`, a PostgreSQL `DATABASE_URL` and three different `DATABASE_SCHEMA_*` names, none `public`. A local run can lack these: with the three names unset they are all `public`, so Preprod's schema is Mainnet's and the block skips. Which model belongs to a Network is `packages/database/prisma/network-tables.json`.
 
-## Opt-in Soko Bot reliability suites
-
-`src/services/soko-bot-*.integration.test.ts` skip unless `LOCAL_RELIABILITY_DATABASE_URL` names a disposable PostgreSQL at `127.0.0.1:55439` with a database name the file allows (`soko_reliability_verified`); the native-table suites are in [docs/native-tables.md](../../docs/native-tables.md). CI runs neither, so they can already fail on `main`: compare failing test names with a `main` run before you blame your diff.
+`*.redis.test.ts` files run in the same job against a real Redis named by `REDIS_TEST_URL`. Point it only at a server you started: a suite flushes database 1.
 
 ## Order-dependent failures
 

@@ -10,15 +10,22 @@ import pTimeout from "p-timeout";
 import { getEnv } from "@/config/env";
 import { uploadProfileImage } from "@/lib/blob";
 import { recordCoreError } from "@/lib/evlog";
-import { CLAUDE_PROVIDER_ID, rememberClaudeProfile } from "./auth-x-identity";
+import {
+  CLAUDE_PROVIDER_ID,
+  MICROSOFT_PROVIDER_ID,
+  rememberClaudeProfile,
+} from "./auth-x-identity";
 
 const env = getEnv();
 
-const TRUSTED_SOCIAL_PROVIDER_IDS = ["google", "microsoft"] as const;
+// Every address from a trusted provider counts as proven. Microsoft proves
+// some addresses only (`isMicrosoftEmailProven`), so it is not one.
+const TRUSTED_SOCIAL_PROVIDER_IDS = ["google"] as const;
 
 /** The providers a person can sign in or sign up with, besides email. */
 export const SOCIAL_PROVIDER_IDS = [
   ...TRUSTED_SOCIAL_PROVIDER_IDS,
+  MICROSOFT_PROVIDER_ID,
   "twitter",
   CLAUDE_PROVIDER_ID,
 ] as const;
@@ -153,7 +160,7 @@ export const socialProviderOptions = {
     clientSecret: env.MICROSOFT_CLIENT_SECRET,
     disableIdTokenSignIn: true,
     overrideUserInfoOnSignIn: false,
-    mapProfileToUser,
+    mapProfileToUser: mapMicrosoftProfileToUser,
   },
   twitter: getTwitterProviderOptions(env),
 } satisfies BetterAuthOptions["socialProviders"];
@@ -181,17 +188,58 @@ interface MappedProfileNameImage {
 }
 
 interface MappedSocialProfile extends MappedProfileNameImage {
-  emailVerified: true;
+  emailVerified: boolean;
 }
 
-// Better Auth spreads this after its provider emailVerified. Microsoft Entra
-// omits email_verified by default and would otherwise insert unverified users.
-async function mapProfileToUser(profile: {
+interface SocialProfile {
   name: string;
   picture: string;
   given_name?: string;
   family_name?: string;
-}): Promise<MappedSocialProfile> {
+}
+
+interface MicrosoftEmailClaims {
+  email?: string | undefined;
+  xms_edov?: unknown;
+  verified_primary_email?: unknown;
+  verified_secondary_email?: unknown;
+}
+
+/**
+ * Whether Microsoft's ID token proves its `email`: `xms_edov` says the
+ * domain's owner is verified, the `verified_*_email` lists hold proven
+ * addresses. All are optional claims of the Entra app registration
+ * (https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference).
+ * `email_verified` is not an Entra claim, so it is not read.
+ */
+function isMicrosoftEmailProven(claims: MicrosoftEmailClaims): boolean {
+  const email = claims.email?.toLowerCase();
+  if (!email) return false;
+  // Documented as a boolean, but tokens also carry it as 1 or a string.
+  if ([true, 1, "1", "true"].some((value) => value === claims.xms_edov)) {
+    return true;
+  }
+  return [claims.verified_primary_email, claims.verified_secondary_email]
+    .flat()
+    .some(
+      (address) =>
+        typeof address === "string" && address.toLowerCase() === email,
+    );
+}
+
+async function mapMicrosoftProfileToUser(
+  profile: SocialProfile & MicrosoftEmailClaims,
+): Promise<MappedSocialProfile> {
+  return {
+    ...(await mapProfileToUser(profile)),
+    emailVerified: isMicrosoftEmailProven(profile),
+  };
+}
+
+// Better Auth spreads this after its provider emailVerified.
+async function mapProfileToUser(
+  profile: SocialProfile,
+): Promise<MappedSocialProfile> {
   const mapped = await mapProfileNameAndImage(profile);
   // Prefills the onboarding form. A provider may leave either claim out.
   const firstName = profile.given_name?.trim() || undefined;

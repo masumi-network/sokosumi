@@ -131,7 +131,7 @@ describe("social provider options", () => {
   it("links accounts of the trusted providers, leaving requireLocalEmailVerified at its default", () => {
     expect(accountOptions.accountLinking).toEqual({
       enabled: true,
-      trustedProviders: ["google", "microsoft"],
+      trustedProviders: ["google"],
     });
   });
 
@@ -224,7 +224,7 @@ describe("social provider options", () => {
 
   it("maps the provider's given and family name to first and last name", async () => {
     await expect(
-      socialProviderOptions.microsoft.mapProfileToUser({
+      socialProviderOptions.google.mapProfileToUser({
         name: "Ada Lovelace",
         picture: "",
         given_name: " Ada ",

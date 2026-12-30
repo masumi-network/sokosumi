@@ -2,6 +2,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CmoMcpCaller } from "./auth";
+import { resetCmoMcpRateLimitForTests } from "./rate-limit";
 
 const PROJECT_A = "11111111-1111-4111-8111-111111111111";
 const PROJECT_B = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -78,6 +79,9 @@ const h = vi.hoisted(() => ({
   getNewsletterIssueAnalytics: vi.fn(),
   generateNewsletterDraft: vi.fn(),
   createCmoHumanApprovalLink: vi.fn(),
+  sendEmail: vi.fn(),
+  userFindUnique: vi.fn(),
+  findCusoOverviewForMember: vi.fn(),
   socialPostFindFirst: vi.fn(),
   newsletterIssueFindFirst: vi.fn(),
   projectSocialConnectionFindFirst: vi.fn(),
@@ -85,8 +89,11 @@ const h = vi.hoisted(() => ({
   newsletterSubscriberCount: vi.fn(),
 }));
 
+vi.mock("@/clients/email.client", () => ({ sendEmail: h.sendEmail }));
+
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    user: { findUnique: h.userFindUnique },
     socialPost: { findFirst: h.socialPostFindFirst },
     newsletterIssue: { findFirst: h.newsletterIssueFindFirst },
     projectSocialConnection: {
@@ -126,6 +133,7 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
     ...actual,
     cmoPayer: h.cmoPayer,
     cmoOrganizationId: h.cmoOrganizationId,
+    findCusoOverviewForMember: h.findCusoOverviewForMember,
   };
 });
 vi.mock("@/services/cmo-results.service", () => ({
@@ -421,9 +429,25 @@ const GOOGLE_SPEC = {
   descriptions: ["First description", "Second description"],
 };
 
+/** The agent learns that the link was sent; only the owner's inbox gets it. */
+function expectEmailedOnly(payload: Record<string, unknown>) {
+  expect(payload).toMatchObject({
+    status: "approval_required",
+    expiresAt: "2026-12-19T12:00:00.000Z",
+  });
+  expect(JSON.stringify(payload)).not.toContain("token=");
+  expect(h.sendEmail).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      to: "owner@acme.example",
+      html: expect.stringContaining(APPROVAL_URL),
+    }),
+  );
+}
+
 describe("CMO MCP direct Brain-to-CMO primitives", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetCmoMcpRateLimitForTests();
     h.requireCmoMcpCuso.mockResolvedValue(CUSO);
     h.requireAdsOwner.mockResolvedValue(CUSO);
     h.requireNewsletterOwner.mockResolvedValue(CUSO);
@@ -453,6 +477,11 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
       token: "signed",
       expiresAt: "2026-12-19T12:00:00.000Z",
     });
+    h.userFindUnique.mockResolvedValue({
+      email: "owner@acme.example",
+      name: "Owner",
+    });
+    h.sendEmail.mockResolvedValue({ id: "email-1" });
     h.listCmoAdCampaigns.mockResolvedValue(adAccounts());
     h.newsletterIssueFindFirst.mockResolvedValue(newsletterIssueRow());
     h.newsletterSendingDomainFindUnique.mockResolvedValue({
@@ -938,6 +967,81 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
     },
   );
 
+  it.each([
+    {
+      name: "not a strategy post for a member",
+      memberRole: "member",
+      change: { marketingStrategyId: "strategy-1" },
+      error: "forbidden",
+    },
+    {
+      name: "not a commercial for a member",
+      memberRole: "member",
+      change: { planning: { commercialJobId: "job-1" } },
+      error: "forbidden",
+    },
+    {
+      name: "not a post held for review, even for the owner",
+      memberRole: "owner",
+      change: {
+        planning: {
+          humanReview: {
+            status: "flagged",
+            reviewerName: "Studio review",
+            reviewedAt: "2026-12-29T12:00:00.000Z",
+            findings: ["Frozen presenter"],
+          },
+        },
+      },
+      error: "conflict",
+    },
+    {
+      name: "a member's own post",
+      memberRole: "member",
+      change: {},
+      error: null,
+    },
+  ])(
+    "emails a draft approval link only to someone who can approve: $name",
+    async ({ memberRole, change, error }) => {
+      const post = {
+        id: POST_ID,
+        provider: "x",
+        status: "NEEDS_APPROVAL",
+        revision: 3,
+        text: "Launch post",
+        media: [],
+        threadParts: [],
+        marketingStrategyId: null,
+        planning: null,
+        ...change,
+      };
+      h.socialPostFindFirst.mockResolvedValueOnce(post);
+      h.getSocialPost.mockResolvedValue(post);
+      h.findCusoOverviewForMember.mockResolvedValue({
+        cuso: CUSO,
+        project: {},
+        memberRole,
+      });
+
+      const answer = await callTool(ACTIVE_OWNER_CALLER, "cuso_draft_manage", {
+        projectId: PROJECT_A,
+        postId: POST_ID,
+        action: "approve",
+        expectedRevision: 3,
+      });
+
+      if (error) {
+        expect(answer.isError).toBe(true);
+        expect(answer.payload.error).toBe(error);
+        expect(h.createCmoHumanApprovalLink).not.toHaveBeenCalled();
+        expect(h.sendEmail).not.toHaveBeenCalled();
+      } else {
+        expectEmailedOnly(answer.payload);
+      }
+    },
+  );
+
   it("binds a draft approval link to the whole post", async () => {
     const post = {
       id: POST_ID,
@@ -963,8 +1067,14 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
         expectedRevision: 3,
       });
 
+    h.findCusoOverviewForMember.mockResolvedValue({
+      cuso: CUSO,
+      project: {},
+      memberRole: "owner",
+    });
+    h.getSocialPost.mockResolvedValue(post);
     h.socialPostFindFirst.mockResolvedValueOnce(post);
-    expect((await approve()).payload.approvalUrl).toBe(APPROVAL_URL);
+    expectEmailedOnly((await approve()).payload);
     h.socialPostFindFirst.mockResolvedValueOnce({
       ...post,
       firstComment: "A comment added later",
@@ -1172,10 +1282,10 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
     expect(resumeReq.isError).toBe(false);
     expect(resumeReq.payload).toMatchObject({
       status: "approval_required",
-      approvalUrl: APPROVAL_URL,
       dailyBudget: 35,
       currency: "USD",
     });
+    expectEmailedOnly(resumeReq.payload);
     expect(String(resumeReq.payload.campaignName).length).toBeLessThan(310);
     expect(h.assertCmoAdCampaignLaunchable).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1208,7 +1318,7 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
     expect(h.setCmoAdCampaignStatus).not.toHaveBeenCalled();
   });
 
-  it("dismisses a tuning proposal directly and sends an apply through a person", async () => {
+  it("dismisses a tuning proposal directly and refuses to request an apply", async () => {
     h.cmoAdReviews.mockResolvedValue([adReview()]);
 
     const dismissed = await callTool(ACTIVE_OWNER_CALLER, "cuso_ads_manage", {
@@ -1237,14 +1347,12 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
       reviewId: REVIEW_ID,
       index: 0,
     });
-    expect(tuningReq.isError).toBe(false);
-    expect(h.createCmoHumanApprovalLink).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "apply_ad_tuning",
-        campaignName: "Core Search",
-        text: "free pdf",
-      }),
+    expect(tuningReq.isError).toBe(true);
+    expect(tuningReq.payload.error).toBe("conflict");
+    expect(tuningReq.payload.message).toBe(
+      "Keyword changes are unavailable for managed Google Ads.",
     );
+    expect(h.createCmoHumanApprovalLink).not.toHaveBeenCalled();
     expect(h.decideCmoAdChange).not.toHaveBeenCalled();
   });
 
@@ -1615,8 +1723,8 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
       status: "approval_required",
       activeSubscribers: 120,
       fromAddress: "team@acme.example",
-      approvalUrl: APPROVAL_URL,
     });
+    expectEmailedOnly(sendReq.payload);
 
     h.newsletterSubscriberCount.mockResolvedValueOnce(121);
     await request();

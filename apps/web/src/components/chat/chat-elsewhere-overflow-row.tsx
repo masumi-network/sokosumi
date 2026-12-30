@@ -4,7 +4,6 @@ import { Ellipsis } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { CHAT_CATCH_UP_PATH } from "@/app/chat/utils/chat-route-base";
-import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarMenuButton,
   SidebarMenuItem,
@@ -17,8 +16,6 @@ import {
 
 interface ChatElsewhereOverflowRowProps {
   count: number;
-  /** When false, render a plain Link (page-mounted list outside a Sheet). */
-  dismissSheetOnNavigate: boolean;
 }
 
 /**
@@ -28,7 +25,6 @@ interface ChatElsewhereOverflowRowProps {
  */
 export function ChatElsewhereOverflowRow({
   count,
-  dismissSheetOnNavigate,
 }: ChatElsewhereOverflowRowProps) {
   const t = useTranslations("App.Channels.UnreadNav");
   const link = (
@@ -45,11 +41,7 @@ export function ChatElsewhereOverflowRow({
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild className="text-muted-foreground">
-        {dismissSheetOnNavigate ? (
-          <SheetClose asChild>{link}</SheetClose>
-        ) : (
-          link
-        )}
+        {link}
       </SidebarMenuButton>
     </SidebarMenuItem>
   );

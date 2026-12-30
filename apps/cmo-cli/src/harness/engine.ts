@@ -951,7 +951,6 @@ export class CmoHarness {
       const res = await this.client.callTool<{
         status?: string;
         strategyId?: string;
-        approvalUrl?: string;
         nextAction?: string;
       }>("cuso_strategy_approve", {
         projectId,
@@ -969,20 +968,14 @@ export class CmoHarness {
           data: res.data,
         };
       }
-      const approvalUrl = res.data?.approvalUrl;
-      if (approvalUrl) {
-        callbacks.openUrl?.(approvalUrl);
-      }
       return {
         kind: "tool",
         toolName: "cuso_strategy_approve",
         title: "Approve Strategy",
-        text: approvalUrl
-          ? [
-              "Review and approve your strategy in your browser:",
-              approvalUrl,
-            ].join("\n")
-          : formatJsonCompact(res.data ?? res.text),
+        text:
+          res.data?.status === "approval_required"
+            ? "Check your email: open the approval link to review and approve your strategy."
+            : formatJsonCompact(res.data ?? res.text),
         data: res.data,
       };
     }

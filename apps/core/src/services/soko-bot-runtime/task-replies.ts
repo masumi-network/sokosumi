@@ -242,7 +242,7 @@ export async function replyToTask(
         select: { id: true, comment: true },
       });
       const recent = events.filter((event) => {
-        const match = /^\[Open table\]\(\/drive\/tables\/([0-9a-f-]+)\)$/.exec(
+        const match = /^\[Open table\]\(\/tables\/([0-9a-f-]+)\)$/.exec(
           event.comment ?? "",
         );
         const tableId = z.uuid().safeParse(match?.[1]);

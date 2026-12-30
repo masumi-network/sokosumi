@@ -108,6 +108,13 @@ export async function signIn(
   }
 }
 
+/** The header a session cookie from `signIn`, or else a bearer token, goes in. */
+export function credentialHeaders(credential: string): Record<string, string> {
+  return credential.includes("session_token=")
+    ? { cookie: credential }
+    : { authorization: `Bearer ${credential}` };
+}
+
 /**
  * A Better Auth API key of the user, minted by the plugin with the
  * deployment's prefix. With `prefix`, the row and the key text are made over

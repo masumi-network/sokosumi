@@ -11,7 +11,7 @@ Schedules lets a signed-in user open `/schedules` and see workspace task schedul
 
 ## How to get to it (user POV)
 
-- Choose **Schedules** in app navigation (desktop sidebar after Tasks; also on the You page).
+- Choose **Schedules** in app navigation (desktop sidebar after Tasks; on phones in **Menu**).
 - Open `/schedules` directly.
 
 ## Driving it with agent-browser

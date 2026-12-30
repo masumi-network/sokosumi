@@ -359,6 +359,7 @@ describe("creative-harness-renderer", () => {
           teamId: "team-1",
           projectId: "proj-1",
           name: "cmo-creative-job123",
+          persistent: false,
           source: { type: "snapshot", snapshotId: "snap_creative_v1" },
           region: "fra1",
           resources: { vcpus: 2 },

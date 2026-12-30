@@ -148,6 +148,7 @@ interface CreatedTransactionCall {
         referenceId: string;
         referenceType?: string;
         userId?: string | null;
+        grantedByUserId?: string;
       };
     };
     organization?: {
@@ -258,6 +259,8 @@ function createInvoice(params: {
     periodStart?: number | null;
     periodEnd?: number | null;
     productId: string;
+    proration?: boolean;
+    prorationParent?: "invoice_item_details" | "subscription_item_details";
     quantity?: number;
   }>;
 }) {
@@ -272,6 +275,11 @@ function createInvoice(params: {
     lines: {
       data: params.lines.map((line) => ({
         amount: line.amount ?? 1000,
+        parent: {
+          [line.prorationParent ?? "subscription_item_details"]: {
+            proration: line.proration ?? false,
+          },
+        },
         pricing: {
           price_details: {
             product: line.productId,
@@ -885,6 +893,29 @@ describe("handleInvoicePaidEvent", () => {
       },
     });
     expect(createTransactionMock).not.toHaveBeenCalled();
+  });
+
+  it("records on a top-up the admin who made its invoice", async () => {
+    mockOrganizationInvoiceContext([{ role: "owner", userId: "owner-1" }]);
+
+    const { handleInvoicePaidEvent } = await import(
+      "./stripe-invoice-credit.service"
+    );
+
+    await handleInvoicePaidEvent(
+      createInvoice({
+        billingReason: "manual",
+        id: "in_admin_topup",
+        lines: [{ productId: "prod_credit", quantity: 1 }],
+        metadata: { credits: "100", granted_by_user_id: "admin-1" },
+      }) as never,
+    );
+
+    const createCall = createTransactionMock.mock
+      .calls[0][0] as CreatedTransactionCall;
+    expect(createCall.data.sourceCreditBucket.create.grantedByUserId).toBe(
+      "admin-1",
+    );
   });
 
   it("keeps organization top-up grants shared", async () => {
@@ -1586,6 +1617,65 @@ describe("handleInvoicePaidEvent", () => {
       BigInt("35000000000000"),
     );
   });
+
+  it.each([
+    {
+      name: "an added seat, billed as an invoice item",
+      prorations: [
+        { amount: 1250, prorationParent: "invoice_item_details" as const },
+      ],
+      // 2 seats * 1750, plus half a month of one seat
+      credits: 4375,
+    },
+    {
+      name: "an added seat, billed as a subscription item",
+      prorations: [{ amount: 1250 }],
+      credits: 4375,
+    },
+    {
+      name: "a plan switch that returned part of the old plan",
+      prorations: [
+        { amount: -1250 },
+        { amount: 3750, productId: "prod_standard" },
+      ],
+      credits: 3500 - 875 + 2625,
+    },
+    {
+      name: "a return worth more than the renewal",
+      prorations: [{ amount: -10_000, productId: "prod_pro" }],
+      credits: 0,
+    },
+  ])(
+    "prices prorations on a renewal by their amount: $name",
+    async ({ prorations, credits }) => {
+      mockSubscriptionCatalog();
+
+      const { handleInvoicePaidEvent } = await import(
+        "./stripe-invoice-credit.service"
+      );
+
+      await handleInvoicePaidEvent(
+        createInvoice({
+          billingReason: "subscription_cycle",
+          id: "in_sub_cycle_prorated",
+          lines: [
+            { amount: 5000, productId: "prod_starter", quantity: 2 },
+            ...prorations.map((line) => ({
+              productId: "prod_starter",
+              proration: true,
+              quantity: 2,
+              ...line,
+            })),
+          ],
+        }) as never,
+      );
+
+      const granted = createTransactionMock.mock.calls.map(
+        ([call]) => (call as CreatedTransactionCall).data.amount,
+      );
+      expect(granted).toEqual(credits ? [convertCreditsToCents(credits)] : []);
+    },
+  );
 
   it("skips unknown subscription products and grants credits for known lines", async () => {
     mockSubscriptionCatalog();

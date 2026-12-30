@@ -3,11 +3,12 @@ import {
   getCurrentAdapter,
   runWithTransaction,
 } from "@better-auth/core/context";
-import type { BetterAuthPlugin, DBAdapter } from "better-auth";
+import type { BetterAuthPlugin, DBAdapter, User } from "better-auth";
 import {
   APIError,
   createAuthEndpoint,
   createAuthMiddleware,
+  freshSessionMiddleware,
   getSessionFromCtx,
   sensitiveSessionMiddleware,
   sessionMiddleware,
@@ -106,6 +107,17 @@ async function putRow(
   }
 }
 
+/** Takes back the person's waiting change, so its link stops working. */
+export function cancelPendingEmailChange(
+  adapter: Pick<DBAdapter, "deleteMany">,
+  userId: string,
+): Promise<number> {
+  return adapter.deleteMany({
+    model: MODEL,
+    where: [{ field: "id", value: pendingRowId(userId) }],
+  });
+}
+
 const linkClaims = z.object({
   purpose: z.literal(LINK_PURPOSE),
   userId: z.string(),
@@ -129,17 +141,23 @@ const linkClaims = z.object({
  * The change also writes a completion row in that transaction; the account
  * page reads it before it says the email changed.
  *
+ * A request needs a recent sign-in and tells the current address, which can
+ * still reset the password; the reset cancels the request.
+ *
  * An address that already has an account gets a request with no mail, as in
  * Better Auth: answering differently would tell the person it is taken.
  */
 export function pendingEmailChange({
   expiresIn,
   accountUrl,
+  notifyCurrentAddress,
 }: {
   /** Seconds a link stays valid. */
   expiresIn: number;
   /** Absolute account page URL; every link returns there. */
   accountUrl: string;
+  /** Tells the address the account signs in with today about a request. */
+  notifyCurrentAddress: (user: User, request?: Request) => Promise<void>;
 }) {
   return {
     id: "pending-email-change",
@@ -149,7 +167,8 @@ export function pendingEmailChange({
         {
           method: "POST",
           body: z.object({ newEmail: z.email() }),
-          use: [sensitiveSessionMiddleware],
+          // The pair the passkey plugin puts on registration.
+          use: [sensitiveSessionMiddleware, freshSessionMiddleware],
         },
         async (ctx) => {
           const { user } = ctx.context.session;
@@ -173,6 +192,7 @@ export function pendingEmailChange({
             requestValue(target, generation),
             expiresIn,
           );
+          await notifyCurrentAddress(user, ctx.request);
           if (await ctx.context.internalAdapter.findUserByEmail(target)) {
             return ctx.json({ status: true });
           }
@@ -285,12 +305,10 @@ export function pendingEmailChange({
         CANCEL_EMAIL_CHANGE_PATH,
         { method: "POST", use: [sessionMiddleware] },
         async (ctx) => {
-          const removed = await ctx.context.adapter.deleteMany({
-            model: MODEL,
-            where: [
-              { field: "id", value: pendingRowId(ctx.context.session.user.id) },
-            ],
-          });
+          const removed = await cancelPendingEmailChange(
+            ctx.context.adapter,
+            ctx.context.session.user.id,
+          );
           // False when a link already applied the change, or none waited.
           return ctx.json({ cancelled: removed > 0 });
         },

@@ -18,6 +18,15 @@
       "linkInstructions": "Oder kopiere diese URL und füge sie in deinen Browser ein:",
       "footer": "Wenn du kein Konto erstellt hast, kannst du diese E-Mail ignorieren."
     },
+    "emailChangeRequested": {
+      "subject": "Sokosumi - Änderung der E-Mail-Adresse angefordert",
+      "title": "Änderung der E-Mail-Adresse angefordert",
+      "greeting": "Hallo {name}",
+      "message": "Jemand, der in deinem Account angemeldet ist, möchte die E-Mail-Adresse ändern. Wenn du das warst, musst du hier nichts tun. Wenn nicht, setze jetzt dein Passwort zurück. Das bricht die Änderung ab und meldet alle Geräte ab.",
+      "button": "Passwort zurücksetzen",
+      "linkInstructions": "Oder kopiere diese URL und füge sie in deinen Browser ein:",
+      "footer": "Du bekommst diese E-Mail, weil du dich mit dieser Adresse bei Sokosumi anmeldest. Kontaktiere unseren Support, wenn du dich nicht mehr anmelden kannst."
+    },
     "invitation": {
       "subject": "Sokosumi - Organisationseinladung",
       "title": "Tritt {invitorUsername} bei {organizationName} bei",
@@ -415,6 +424,21 @@
       "newFromCuso": "Neu von Cuso",
       "siteChanges": "Änderungen",
       "postToday": "Heute posten"
+    },
+    "approvalRequest": {
+      "subject": "{businessName}: Deine Freigabe fehlt noch ({item})",
+      "preview": "Es passiert nichts, bis du es freigibst.",
+      "title": "Deine Freigabe wird gebraucht",
+      "body": "Dein Agent bittet um deine Freigabe für {businessName}: {item}. Öffne die Seite, um genau zu sehen, was du freigibst. Vorher passiert nichts. Der Link funktioniert einmal, {minutes} Minuten lang.",
+      "button": "Prüfen und freigeben",
+      "footer": "Du bekommst diese E-Mail, weil ein mit deinem CMO.xyz-Konto verbundener Agent um deine Freigabe gebeten hat. Wenn du das nicht erwartet hast, gib nichts frei.",
+      "item": {
+        "approve_strategy": "Marketingstrategie",
+        "approve_draft": "Post",
+        "resume_ad_campaign": "Werbekampagne",
+        "apply_ad_tuning": "Anzeigenänderung",
+        "send_newsletter_issue": "Newsletter"
+      }
     },
     "postToday": {
       "subject": "{businessName}: {count} Posts für heute",

@@ -1896,6 +1896,10 @@ model CreditBucket {
   referenceType CreditBucketReferenceType?
   referenceNote String?
 
+  // The admin who made this grant; null for every grant no admin made. A plain
+  // id with no foreign key. Never returned to the credit owner.
+  grantedByUserId String?
+
   // Link to the transaction that created this bucket (topup)
   sourceTransactionId String      @unique
   sourceTransaction   Transaction @relation("CreditBucketSource", fields: [sourceTransactionId], references: [id], onDelete: Cascade)

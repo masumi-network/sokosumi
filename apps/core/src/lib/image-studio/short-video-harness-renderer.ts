@@ -1422,7 +1422,8 @@ async function renderWebsiteVideoClip(input: {
     Number.isFinite(input.startSec) && input.startSec > 0 ? input.startSec : 0;
   const { onShortClip } = input;
   const runClip = async (seekSec: number) => {
-    const scaleCrop = `scale=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}:force_original_aspect_ratio=increase,crop=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT},fps=${SHORT_VIDEO_FPS},setpts=PTS-STARTPTS${onShortClip === "hold" ? `,tpad=stop_mode=clone:stop_duration=${input.durationSec.toFixed(3)}` : ""}`;
+    // setpts comes first: since FFmpeg 7 it drops the frame rate, and tpad then holds nothing.
+    const scaleCrop = `setpts=PTS-STARTPTS,scale=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}:force_original_aspect_ratio=increase,crop=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT},fps=${SHORT_VIDEO_FPS}${onShortClip === "hold" ? `,tpad=stop_mode=clone:stop_duration=${input.durationSec.toFixed(3)}` : ""}`;
     const args = ["-y", "-protocol_whitelist", "file"];
     if (onShortClip === "loop") {
       args.push("-stream_loop", "-1");

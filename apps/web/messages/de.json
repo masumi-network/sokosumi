@@ -4,8 +4,6 @@
       "close": "Schließen",
       "commandPaletteTitle": "Befehlspalette",
       "commandPaletteDescription": "Nach einem Befehl suchen…",
-      "sidebarTitle": "Seitenleiste",
-      "sidebarDescription": "Zeigt die mobile Seitenleiste an.",
       "pagination": "Seitennummerierung",
       "colorPlaceholder": "Farbe auswählen",
       "presetColors": "Voreingestellte Farben",
@@ -1183,7 +1181,7 @@
       "kind": {
         "task": "Aufgabe",
         "task_schedule": "Aufgabenzeitplan",
-        "bot_schedule": "Bot-Nachverfolgung",
+        "bot_schedule": "Zeitplan",
         "social_post": "Social-Media-Beitrag",
         "studio_job": "Studio-Generierung",
         "job": "Agent-Ergebnis",
@@ -1793,7 +1791,7 @@
           "description": "Lege ein neues Passwort für dein Konto fest"
         },
         "title": "Passwort zurücksetzen",
-        "description": "Gib dein neues Passwort ein",
+        "description": "Gib dein neues Passwort ein. Damit wirst du auf allen Geräten abgemeldet und deine API-Keys werden ausgeschaltet. Die API-Keys kannst du unter „Entwickler“ wieder einschalten.",
         "Form": {
           "submit": "Passwort zurücksetzen",
           "success": "Passwort zurückgesetzt. Du wurdest auf allen Geräten abgemeldet.",
@@ -1837,21 +1835,19 @@
       "backTo": "Zurück zu {client}"
     },
     "XEmailSignUp": {
-      "title": "Bestätige deine E-Mail-Adresse, um mit X fortzufahren",
+      "title": "Bestätige deine E-Mail",
       "description": "Gib eine E-Mail-Adresse für dein Sokosumi-Konto ein. Wir senden dir einen Bestätigungscode.",
       "verify": "E-Mail-Adresse bestätigen",
       "changeEmail": "E-Mail-Adresse ändern",
-      "expired": "Diese Registrierung mit X ist abgelaufen. Starte erneut mit X, um einen neuen Code zu erhalten.",
+      "expired": "Diese Registrierung ist abgelaufen. Starte neu, um einen neuen Code zu erhalten.",
       "restart": "Neu starten",
       "signIn": "Anmelden",
       "alreadyRegistered": "E-Mail-Adresse bereits registriert",
-      "titleCmo": "Bestätige deine E-Mail",
       "descriptionCmo": "Gib die E-Mail für dein CMO.xyz-Konto ein. Wir schicken dir einen Code.",
-      "expiredCmo": "Diese Registrierung ist abgelaufen. Starte neu, um einen neuen Code zu erhalten.",
       "signInCmo": "Anmelden"
     },
     "SignInError": {
-      "xAccountExists": "Für diese E-Mail-Adresse gibt es bereits ein Sokosumi-Konto. Melde dich wie gewohnt an und verbinde X in den Kontoeinstellungen.",
+      "xAccountExists": "Für diese E-Mail-Adresse gibt es bereits ein Sokosumi-Konto. Melde dich zuerst wie gewohnt an. Danach kannst du in den Kontoeinstellungen weitere Anmeldekonten verbinden.",
       "accountNotLinked": "Für diese E-Mail-Adresse gibt es bereits ein Konto. Melde dich zuerst mit deinem Passwort oder einem E-Mail-Code an und verbinde Google oder Microsoft danach in den Kontoeinstellungen.",
       "cancelled": "Die Anmeldung wurde abgebrochen. Wähle, wie du fortfahren möchtest.",
       "generic": "Wir konnten dich nicht anmelden. Bitte versuche es erneut.",
@@ -2067,6 +2063,8 @@
           "suggestions": {
             "catchUp": "Bring mich auf den Stand",
             "teamWins": "Was haben wir geschafft?",
+            "whatCanYouDo": "Was kannst du für mich tun?",
+            "weeklyReminder": "Wöchentliche Erinnerung einrichten",
             "planTomorrow": "Morgen planen"
           },
           "failedReply": "{name} konnte die letzte Antwort nicht abschließen",
@@ -6557,7 +6555,7 @@
     },
     "HistorySearchDialog": {
       "title": "Suche",
-      "description": "Suche nach Aufgaben, Tags, Personen, Terminen, Projekten, Kanälen, Zeitplänen, Coworkern, Jobs, Job-Ergebnissen, Bildern oder Dateien",
+      "description": "Suche nach Aufgaben, Tags, Personen, Teammitgliedern, Terminen, Projekten, Kanälen, Zeitplänen, Coworkern, Jobs, Job-Ergebnissen, Bildern oder Dateien",
       "searchPlaceholder": "Suchen...",
       "empty": "Keine Ergebnisse gefunden",
       "loading": "Lädt...",
@@ -6582,7 +6580,11 @@
       "channelsGroup": "Kanäle",
       "schedulesGroup": "Zeitpläne",
       "coworkersGroup": "Coworker",
-      "newTask": "Neue Aufgabe"
+      "newTask": "Neue Aufgabe",
+      "teammatesGroup": "Teammitglieder",
+      "message": "Nachricht",
+      "messageFailed": "Chat mit {name} konnte nicht geöffnet werden",
+      "messageOpening": "Chat mit {name} wird geöffnet…"
     },
     "NoticeDialog": {
       "defaultTitle": "Hinweis",
@@ -9283,8 +9285,6 @@
         "rewriteSuccess": "Gespeichert und als von Alexa geprüft markiert.",
         "regenerateFailed": "Neugenerierung konnte nicht gestartet werden. Bitte erneut versuchen.",
         "regenerateSuccess": "Zur Neugenerierung zurückgegeben.",
-        "remainingCount": "{count} offen",
-        "pendingCount": "{count} zur Prüfung offen",
         "allCaughtUpBadge": "Alles erledigt",
         "reviewedCount": "{count} in dieser Sitzung geprüft",
         "refresh": "Aktualisieren",
@@ -9327,6 +9327,106 @@
           "facebook": "Facebook",
           "tiktok": "TikTok",
           "youtube": "YouTube"
+        },
+        "dueSoonCount": "{count} in den nächsten 48 Std.",
+        "laterCount": "{count} später",
+        "dueSoonBadge": "In 48 Std. fällig",
+        "dueSoonEmptyTitle": "In den nächsten 48 Stunden ist nichts fällig.",
+        "dueSoonEmptyDescription": "{count, plural, one {# späterer Beitrag wartet} other {# spätere Beiträge warten}} unten.",
+        "showLater": "{count, plural, one {# späteren Beitrag zeigen} other {# spätere Beiträge zeigen}}",
+        "hideLater": "Spätere Beiträge ausblenden",
+        "reasonPlaceholder": "Grund (optional), wird im Verlauf gespeichert",
+        "pieceKindLabel": "Machen als:",
+        "pieceKinds": {
+          "keep": "Gleiche Art",
+          "image": "Bild",
+          "video": "Video",
+          "text": "Nur Text"
+        },
+        "frames": {
+          "play": "Ab {time} abspielen"
+        },
+        "replaceMedia": {
+          "button": "Medien ersetzen",
+          "uploading": "Wird hochgeladen {percent} %",
+          "success": "Medien ersetzt. Der Beitrag bleibt zur Freigabe in der Liste.",
+          "successApproved": "Medien ersetzt. Der Beitrag bleibt freigegeben, jetzt in deinem Namen.",
+          "failed": "Die Medien konnten nicht ersetzt werden."
+        },
+        "history": {
+          "title": "Bereits erledigt",
+          "agent": "Agent",
+          "person": "Person",
+          "actions": {
+            "approved": "{name} hat freigegeben",
+            "rewritten": "{name} hat den Text umgeschrieben",
+            "regenerated": "{name} hat ihn neu machen lassen",
+            "flagged": "{name} bittet um eine Entscheidung",
+            "media_replaced": "{name} hat die Medien ersetzt"
+          },
+          "madeInto": "als {kind, select, image {Bild} video {Video} other {reiner Text}}",
+          "reason": "Grund: {reason}",
+          "before": "Vorher",
+          "after": "Nachher",
+          "mediaBefore": "Alte Medien",
+          "mediaAfter": "Neue Medien"
+        },
+        "humanCalls": {
+          "title": "Braucht eine Entscheidung",
+          "description": "Der Review-Agent hat diese für einen Menschen hinterlassen. Jede Aktion schließt die Frage.",
+          "count": "{count, plural, one {# Entscheidung offen} other {# Entscheidungen offen}}",
+          "flaggedBy": "Gefragt von {name} · {time}",
+          "approve": "Freigeben",
+          "cancelPost": "Beitrag absagen",
+          "remake": "Neu machen",
+          "confirmRemake": "Neu machen lassen",
+          "remakeNotePlaceholder": "Optionaler Hinweis für die neue Version",
+          "cancelTitle": "Diesen Beitrag absagen?",
+          "cancelDescription": "Er wird nicht veröffentlicht. Das ist dieselbe Absage, die der Kunde in Social hat.",
+          "keep": "Behalten",
+          "failed": "Das hat nicht geklappt. Bitte versuche es erneut.",
+          "done": {
+            "approve": "Freigegeben.",
+            "cancel": "Beitrag abgesagt.",
+            "remake": "Zum Neumachen zurückgeschickt."
+          }
+        },
+        "remaking": {
+          "title": "Wird neu gemacht",
+          "description": "An Cuso zurückgeschickt. Jeder Beitrag kommt zurück in die Liste, sobald die neue Version fertig ist.",
+          "requestedBy": "angefragt von {name} · {time}",
+          "job": "Neu machen {step}: {status}",
+          "waiting": "Neu machen: wartet auf Cuso"
+        },
+        "stuck": {
+          "title": "Hängende Beiträge",
+          "description": "Überfällige, fehlgeschlagene oder vom Veröffentlicher zurückgehaltene Beiträge pro Workspace.",
+          "truncated": "Es werden die ersten 2.000 hängenden Beiträge gezeigt.",
+          "postCount": "{count, plural, one {# Beitrag} other {# Beiträge}}",
+          "overdueCount": "{count} überfällig",
+          "cancelOverdue": "Überfällige absagen",
+          "confirmTitle": "{count, plural, one {# überfälligen Beitrag} other {# überfällige Beiträge}} für {name} absagen?",
+          "confirmDescription": "Sie werden nicht veröffentlicht, auch nicht nach dem erneuten Verbinden des Kontos. Jeder wird so abgesagt, wie der Kunde ihn in Social absagen würde.",
+          "confirmAction": "{count, plural, one {# Beitrag absagen} other {# Beiträge absagen}}",
+          "keep": "Behalten",
+          "canceled": "{count, plural, one {# Beitrag abgesagt.} other {# Beiträge abgesagt.}}",
+          "partial": "{canceled} abgesagt, {failed} konnten nicht abgesagt werden.",
+          "failed": "Die überfälligen Beiträge konnten nicht abgesagt werden."
+        },
+        "brand": {
+          "title": "Markenfakten",
+          "loading": "Markenfakten werden geladen…",
+          "loadFailed": "Die Markenfakten konnten nicht geladen werden.",
+          "rules": "Regeln des Kunden",
+          "rulesEmpty": "Noch keine festen Regeln.",
+          "summary": "Marke",
+          "tone": "Ton",
+          "do": "Tun",
+          "dont": "Nicht tun",
+          "neverSay": "Nie sagen",
+          "month": "Plan für {month}",
+          "goals": "Ziele",
+          "brief": "Briefing"
         }
       },
       "CmoWaitlist": {
@@ -9775,7 +9875,7 @@
         "signOutError": "Abmelden hat nicht geklappt. Versuch es noch einmal.",
         "signOutOthers": "Alle anderen Geräte abmelden",
         "confirmTitle": "Alle anderen Geräte abmelden?",
-        "confirmDescription": "Alle Browser außer diesem werden innerhalb weniger Minuten abgemeldet. Sokosumi-Apps und die CLI müssen sich ebenfalls neu anmelden.",
+        "confirmDescription": "Alle Browser außer diesem werden innerhalb weniger Minuten abgemeldet. Sokosumi-Apps und die CLI müssen sich ebenfalls neu anmelden. Eine wartende E-Mail-Änderung wird abgebrochen. Deine API-Keys und Passkeys funktionieren weiter.",
         "confirmSignOut": "Andere abmelden",
         "cancel": "Abbrechen",
         "signedOutOthers": "Andere Geräte abgemeldet. Sie können noch einige Minuten offen bleiben."
@@ -9810,7 +9910,7 @@
         }
       },
       "SocialAccounts": {
-        "xLinkEmailRequired": "Bestätige deine Sokosumi-E-Mail-Adresse, bevor du X verbindest.",
+        "xLinkEmailRequired": "Bestätige deine Sokosumi-E-Mail-Adresse, bevor du dieses Konto verbindest.",
         "title": "Anmeldung",
         "description": "Mit diesen Konten kannst du dich anmelden.",
         "connected": "{provider} ist verbunden",
@@ -11431,18 +11531,17 @@
     },
     "Channels": {
       "MobileNav": {
-        "backToRooms": "Zurück zu den Räumen",
-        "allChats": "Alle Chats",
         "tasks": "Aufgaben",
         "agents": "Agents",
         "chats": "Chats",
         "projects": "Projekte",
         "chatsUnread": "Ungelesene Chats",
-        "you": "Du",
+        "you": "Menü",
         "ariaLabel": "Hauptnavigation",
         "backToChats": "Zurück zu Chats",
         "back": "Zurück",
-        "backToYou": "Zurück zu „Du“",
+        "backTo": "Zurück zu {name}",
+        "backToYou": "Zurück zum Menü",
         "goHome": "Zur Startseite",
         "home": "Startseite"
       },
@@ -13901,8 +14000,8 @@
     },
     "You": {
       "Metadata": {
-        "title": "Du",
-        "description": "Dein Konto, Workspace, Credits und Einstellungen"
+        "title": "Menü",
+        "description": "Alle Seiten, dein Workspace, Konto, Credits und Einstellungen"
       }
     },
     "Tables": {
@@ -17372,7 +17471,7 @@
       "unavailableBody": "Dieses Audit oder diese Auswahl ist in diesem Workspace nicht verfügbar. Prüfe, welcher Workspace geöffnet ist, oder öffne die Audit-Liste.",
       "auditNotHereTitle": "Dieses Audit ist in diesem Workspace nicht verfügbar",
       "projectNotHereTitle": "Dieses Projekt ist in diesem Workspace nicht verfügbar",
-      "notHereBody": "Es gehört möglicherweise zu einem anderen Workspace. Wechsle den Workspace in der Seitenleiste oder öffne die Audits dieses Workspace.",
+      "notHereBody": "Es gehört möglicherweise zu einem anderen Workspace. Wechsle den Workspace oder öffne die Audits dieses Workspace.",
       "workspaceSwitchPrompt": {
         "title": "Dieses Audit liegt in einem anderen Arbeitsbereich",
         "description": "„{auditName}“ liegt im Arbeitsbereich <accountName>{account}</accountName>. Wechsle den Arbeitsbereich, um es zu öffnen, oder füge in diesem Arbeitsbereich eine neue Seite hinzu.",

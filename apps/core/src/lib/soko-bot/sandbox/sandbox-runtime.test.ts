@@ -205,6 +205,7 @@ describe("SandboxSokoBotRuntime", () => {
     const created = createSandboxMock.mock.calls[0]?.[0];
     expect(created).toMatchObject({
       name: "soko-bot-turn-turn_2",
+      persistent: false,
       region: "fra1",
       mounts: { "/vercel/sandbox/workspace": expect.anything() },
     });
@@ -218,6 +219,25 @@ describe("SandboxSokoBotRuntime", () => {
       SOKO_BOT_CORE_URL: "https://core.example.com",
       SOKO_BOT_TURN_ID: "turn_2",
     });
+  });
+
+  it("starts a turn when the workspace's last VM is already deleted", async () => {
+    getSandboxMock.mockRejectedValueOnce(
+      Object.assign(new Error("Not Found"), { response: { status: 404 } }),
+    );
+    driveGetOrCreateMock.mockResolvedValue({
+      currentSandboxName: "soko-bot-turn-turn_1",
+    });
+    createSandboxMock.mockResolvedValue({
+      writeFiles: vi.fn(),
+      runCommand: vi.fn(),
+    });
+
+    await new SandboxSokoBotRuntime().createSession(turn);
+    await Promise.all(pending);
+
+    expect(createSandboxMock).toHaveBeenCalledOnce();
+    expect(createEventMock).not.toHaveBeenCalled();
   });
 
   it("settles a turn whose VM never started, so it does not sit RUNNING", async () => {

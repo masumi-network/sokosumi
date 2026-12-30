@@ -34,6 +34,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useCoreNetwork } from "@/contexts/core-network-context";
+import { forgetProjectScopes } from "@/hooks/effects/use-remembered-project-scope";
 import useModal from "@/hooks/use-modal";
 import { WorkspaceGateErrorCode } from "@/lib/actions/errors/error-codes/workspace-gate";
 import { createPersonalWorkspaceAction } from "@/lib/actions/workspace-gate/action";
@@ -85,14 +86,9 @@ const WorkspaceSwitcherContext = createContext<WorkspaceSwitcherState | null>(
   null,
 );
 
-export function useWorkspaceSwitcherState(): WorkspaceSwitcherState {
-  const state = use(WorkspaceSwitcherContext);
-  if (!state) {
-    throw new Error(
-      "useWorkspaceSwitcherState must be used within WorkspaceSwitcherProvider",
-    );
-  }
-  return state;
+/** Null in `AppShellLoadingFrame`, which renders the page before the provider. */
+export function useWorkspaceSwitcherState(): WorkspaceSwitcherState | null {
+  return use(WorkspaceSwitcherContext);
 }
 
 function getOrderedWorkspaces(
@@ -241,10 +237,14 @@ export function WorkspaceSwitcherProvider({
     if (workspaceId === null && !personalWorkspace) {
       return;
     }
+    // Picking the active workspace again is no switch: its filter stays.
+    const switchesOnPhone =
+      openPlacement === "topBar" && workspaceId !== activeOrganizationId;
     setOpenPlacement(null);
     void sweepWorkspace(async () => {
       const settled = whenSettled();
       await handleSelectWorkspace(workspaceId);
+      if (switchesOnPhone) forgetProjectScopes();
       await settled;
     });
   }

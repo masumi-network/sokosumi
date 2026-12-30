@@ -9,10 +9,9 @@ import {
   toActionResult,
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
+import { toAdminActionError } from "@/lib/actions/errors/admin-action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { assertAdminSession } from "@/lib/auth/admin-access";
-import { isAdminAccessRequiredError } from "@/lib/auth/errors";
-import { toCoreApiActionError } from "@/lib/clients/core.client";
 import { ADMIN_EVALS_ROUTE } from "@/lib/constants/admin-evals";
 import { adminEvalsService } from "@/lib/services/admin-evals.service";
 import {
@@ -27,13 +26,6 @@ const createRunSchema = z.object({
   sokoBotVersionId: z.string().trim().min(1).max(41).optional(),
   cusoVersionId: z.string().trim().min(1).max(41).optional(),
 });
-
-function mapError(error: unknown): ActionError {
-  if (isAdminAccessRequiredError(error)) {
-    return { code: CommonErrorCode.UNAUTHORIZED, message: error.message };
-  }
-  return toCoreApiActionError(error);
-}
 
 interface CreateRunParams extends AuthenticatedRequest {
   suites: unknown;
@@ -62,7 +54,7 @@ export const createAdminEvalRunAction = withSession<
     revalidatePath(ADMIN_EVALS_ROUTE);
     return toActionResult(ok(run));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -87,6 +79,6 @@ export const cancelAdminEvalRunAction = withSession<
     revalidatePath(`${ADMIN_EVALS_ROUTE}/runs/${parsed.data}`);
     return toActionResult(ok(run));
   } catch (error) {
-    return toActionResult(err(mapError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });

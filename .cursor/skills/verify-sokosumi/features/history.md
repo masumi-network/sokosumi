@@ -11,7 +11,7 @@ Credit history lets a signed-in user open `/history` and see their credit ledger
 ## How to get to it (user POV)
 
 - Desktop: open the account menu → **Credit history**.
-- Mobile: You page → **Credit history** (`you-history`).
+- Mobile: **Menu** → **Credit history** (`you-history`).
 - Open `/history` directly.
 - Not a desktop sidebar row.
 

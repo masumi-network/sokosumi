@@ -214,9 +214,10 @@ export function CalendarConnections({
   return (
     <div className="flex w-full flex-col gap-8">
       <div className="flex flex-col gap-1">
-        {/* The sidebar has no row for this page: this link says where it sits. */}
+        {/* The sidebar has no row for this page: this link says where it sits.
+            On phones the top bar has Back. */}
         <Link
-          className="text-muted-foreground hover:text-foreground inline-flex min-h-8 w-fit items-center gap-1.5 text-sm"
+          className="text-muted-foreground hover:text-foreground hidden min-h-8 w-fit items-center gap-1.5 text-sm md:inline-flex"
           href="/calendar"
         >
           <ArrowLeft aria-hidden className="size-4" />

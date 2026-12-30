@@ -1,16 +1,25 @@
 import { expect, type Page } from "@playwright/test";
 
 /**
- * Opens the composer on a workspace with no Tasks, through the control each
- * device has beside the empty state's own New task button: the floating
- * Create task button on a phone, the sidebar's New task on wider screens.
+ * The control that creates the first Task from an empty board: the empty
+ * state's New task button, or on a phone, where that one is hidden, the round
+ * Create task button at the bottom.
+ */
+export function emptyBoardNewTask(page: Page) {
+  const phone = (page.viewportSize()?.width ?? 0) < 768;
+  return page
+    .getByRole("main")
+    .getByRole("button", { name: phone ? "Create task" : "New task" });
+}
+
+/**
+ * Opens the composer on a workspace with no Tasks: the round button on a
+ * phone, the sidebar's New task on wider screens.
  */
 export async function openFirstTask(page: Page, size: string) {
-  await expect(
-    page.getByRole("main").getByRole("button", { name: "New task" }),
-  ).toBeVisible();
+  await expect(emptyBoardNewTask(page)).toBeVisible();
   if (size === "phone") {
-    await page.getByRole("button", { name: "Create task" }).click();
+    await emptyBoardNewTask(page).click();
     return;
   }
   const newTask = page

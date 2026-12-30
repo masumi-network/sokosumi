@@ -5,6 +5,7 @@ import { renderCmoCodeEmail } from "../templates/cmo-emails.js";
 import { renderCodeEmail } from "../templates/code-email.js";
 import type {
   ChatRoomInvitationEmailProps,
+  EmailChangeRequestedEmailProps,
   EmailCodeEmailProps,
   OrganizationInvitationEmailProps,
   RenderedEmail,
@@ -99,6 +100,26 @@ export async function renderResetPasswordEmail({
     linkInstructions: t("auth.resetPassword.linkInstructions"),
     subject: t("auth.resetPassword.subject"),
     title: t("auth.resetPassword.title"),
+  });
+}
+
+export async function renderEmailChangeRequestedEmail({
+  locale,
+  name,
+  resetLink,
+}: EmailChangeRequestedEmailProps): Promise<RenderedEmail> {
+  const { locale: lang, t } = createEmailTranslator(locale);
+
+  return renderAuthActionEmail({
+    lang,
+    actionUrl: resetLink,
+    actionLabel: t("auth.emailChangeRequested.button"),
+    body: t("auth.emailChangeRequested.message"),
+    footer: t("auth.emailChangeRequested.footer"),
+    greeting: formatGreeting(t, "auth.emailChangeRequested.greeting", name),
+    linkInstructions: t("auth.emailChangeRequested.linkInstructions"),
+    subject: t("auth.emailChangeRequested.subject"),
+    title: t("auth.emailChangeRequested.title"),
   });
 }
 

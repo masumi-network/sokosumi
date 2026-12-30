@@ -10,7 +10,7 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
  * A signed-in user's first SEO audit, end to end: reach SEO through the app's
- * own navigation (the You page on a phone, the sidebar elsewhere), start an
+ * own navigation (the Menu page on a phone, the sidebar elsewhere), start an
  * audit from a bare domain, add a second page the same way, and track a keyword
  * with the market picked by name. Saving pages and keywords is free; no check
  * runs.
@@ -18,7 +18,7 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
 test.use(touchBelowDesktop);
 
 async function openSeo(page: Page) {
-  const you = page.getByRole("link", { name: "You", exact: true });
+  const you = page.getByRole("link", { name: "Menu", exact: true });
   const showSidebar = page.getByRole("button", { name: "Show sidebar" });
   const sidebarSeo = page.getByRole("link", { name: "SEO", exact: true });
   const mainNav = page.getByRole("navigation", { name: "Main navigation" });
@@ -62,7 +62,7 @@ test("a user starts an SEO audit from a bare domain", async ({
   // Phones go back to You, where SEO was opened.
   if (size === "phone") {
     await expect(
-      page.getByRole("link", { name: "Back to You", exact: true }),
+      page.getByRole("link", { name: "Back to Menu", exact: true }),
     ).toHaveAttribute("href", "/you");
   }
 
@@ -90,11 +90,11 @@ test("a user starts an SEO audit from a bare domain", async ({
   await page.getByRole("option", { name: "Germany", exact: true }).click();
   await track.getByRole("combobox", { name: "Search language" }).click();
   await page.getByRole("option", { name: "German", exact: true }).click();
-  await track.getByRole("button", { name: "Save" }).click();
+  await track.getByRole("button", { name: "Track a keyword" }).click();
   await expect(page.getByText("Germany · German")).toBeVisible();
   // A keyword without a target page says so once.
   const row = page.getByRole("row").filter({ hasText: "example domain" });
-  await expect(row.getByText(/No target page/)).toHaveCount(1);
+  await expect(row.getByText("No page chosen")).toHaveCount(1);
 
   await expectNoSidewaysScroll(page);
   expect(errors).toEqual([]);

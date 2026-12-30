@@ -67,14 +67,9 @@ const PAGE_CAPACITY = LINE_CHARS * MAX_LINES;
 /**
  * Spread one requested page's text over as many physical pages as it needs.
  *
- * The layout previously stopped at `MAX_LINES` and threw the rest away, so
- * asking for a 10,000 character page produced 2,250 characters and no
- * error. That is the defect this file's own comment says it exists to
- * prevent — "a fixture that drops the tail of its own text makes a cap test
- * pass because the text never arrived" — reintroduced at a different
- * threshold, and it is the direct reason a truncation bug at ~143 KB of
- * extracted output survived: reaching it needs 64 pages and nothing in the
- * suite used more than 12.
+ * No text may be dropped: a fixture that drops the tail of its own text makes
+ * a cap test pass because the text never arrived, and reaching a large cap on
+ * extracted output takes dozens of pages.
  *
  * Paginating rather than throwing, because the callers that matter want to
  * say "give me this much text" without doing the arithmetic themselves.

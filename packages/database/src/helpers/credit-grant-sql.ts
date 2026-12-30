@@ -177,6 +177,8 @@ interface InsertCreditGrantParams {
   referenceId: string;
   referenceType: CreditBucketReferenceType;
   referenceNote?: string | null;
+  /** The admin who made the grant. Absent leaves the column out. */
+  grantedByUserId?: string;
 }
 
 function createInvalidDateError(
@@ -255,6 +257,14 @@ export async function insertCreditGrant(
       : params.transactionUserId;
   const referenceNote = params.referenceNote ?? null;
   const projectId = params.projectId ?? null;
+  // Only admin grants name the column: every other grant sends the SQL it did.
+  const { grantedByUserId } = params;
+  const grantedByColumn = grantedByUserId
+    ? Prisma.sql`, "grantedByUserId"`
+    : Prisma.empty;
+  const grantedByValue = grantedByUserId
+    ? Prisma.sql`, ${grantedByUserId}`
+    : Prisma.empty;
 
   const [row] = await tx.$queryRaw<GrantStatementRow[]>`
     WITH found AS (
@@ -278,7 +288,7 @@ export async function insertCreditGrant(
     ),
     bucket AS (
       INSERT INTO ${netTable("mainnet", "credit_bucket")}
-        (id, "createdAt", "updatedAt", amount, "expiresAt", "activatesAt", "referenceId", "referenceType", "referenceNote", "sourceTransactionId", "userId", "organizationId", "projectId")
+        (id, "createdAt", "updatedAt", amount, "expiresAt", "activatesAt", "referenceId", "referenceType", "referenceNote", "sourceTransactionId", "userId", "organizationId", "projectId"${grantedByColumn})
       SELECT
         ${bucketId},
         ${now},
@@ -292,7 +302,7 @@ export async function insertCreditGrant(
         ${transactionId},
         ${params.userId},
         ${params.organizationId},
-        CAST(${projectId}::text AS uuid)
+        CAST(${projectId}::text AS uuid)${grantedByValue}
       FROM found
       WHERE found."transactionUserOk" AND found."organizationOk"
         AND found."bucketUserOk" AND found."projectOk"

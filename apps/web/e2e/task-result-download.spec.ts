@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import JSZip from "jszip";
-
+import { emptyBoardNewTask } from "./first-task.ts";
 import {
   collectPageErrors,
   coreUrl,
@@ -41,10 +41,7 @@ async function createOwnTask(page: Page) {
   await expect(
     page.getByRole("heading", { name: "No tasks yet" }),
   ).toBeVisible();
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: "New task" })
-    .click();
+  await emptyBoardNewTask(page).click();
   const newTask = page.getByRole("dialog", { name: "New task" });
   await newTask.getByRole("combobox", { name: /^Assignee:/ }).click();
   await page.keyboard.type("Playwright");

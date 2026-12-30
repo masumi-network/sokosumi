@@ -5,6 +5,10 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
 
+vi.mock("@/app/components/project-scope/use-project-scope", () => ({
+  useProjectScope: () => ({ hrefFor: (href: string) => href }),
+}));
+
 const openConsentPreferencesMock = vi.fn();
 
 vi.mock("@/components/analytics/cookie-banner", () => ({
@@ -12,7 +16,10 @@ vi.mock("@/components/analytics/cookie-banner", () => ({
     openConsentPreferencesMock(...args),
 }));
 
+import { resolveMobileAppBackTarget } from "@/app/components/mobile-app-chrome";
+import { NAV_DESTINATIONS } from "@/app/components/sidebar/components/sidebar-sections";
 import {
+  YouCompanyStackClient,
   YouDeveloperStackClient,
   YouHelpStackClient,
   YouLegalStackClient,
@@ -21,6 +28,55 @@ import {
 describe("You submenu stacked screens", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe("Company", () => {
+    // Written out: read from NAV_DESTINATIONS, a wrong address would pass.
+    const all = [
+      ["companyOverview", "/company"],
+      ["companyTeam", "/company/team"],
+      ["companyProfile", "/company/profile"],
+      ["companyHolidays", "/company/holidays"],
+      ["companyDataRooms", "/company/data-rooms"],
+      ["companyFundraising", "/company/fundraising"],
+    ];
+    const rows = () =>
+      screen
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]);
+
+    it("lists every Company page for an owner or admin", () => {
+      render(<YouCompanyStackClient companyManage />);
+
+      expect(rows()).toEqual(all);
+      expect(
+        NAV_DESTINATIONS.filter(({ group }) => group === "company"),
+      ).toHaveLength(all.length);
+      // The page's title, with no group heading under it.
+      expect(
+        screen.getAllByRole("heading").map((heading) => heading.textContent),
+      ).toEqual(["groups.company"]);
+    });
+
+    it("leaves out what only an owner or admin may open", () => {
+      render(<YouCompanyStackClient companyManage={false} />);
+
+      expect(rows()).toEqual(
+        all.filter(
+          ([label]) =>
+            label !== "companyProfile" && label !== "companyFundraising",
+        ),
+      );
+    });
+
+    it("opens only pages whose Back is this list", () => {
+      render(<YouCompanyStackClient companyManage />);
+
+      const backs = rows().map(
+        ([, href]) => resolveMobileAppBackTarget(href)?.href,
+      );
+      expect(new Set(backs)).toEqual(new Set(["/you/company"]));
+    });
   });
 
   it("lists developer destinations in the stacked menu surface", () => {

@@ -40,8 +40,8 @@ const PROPER_PHRASES = [
   "in Files",
   "from Files",
   "From Files",
-  // The You tab, named as a destination ("Back to You").
-  "to You",
+  // The Menu tab, named as a destination ("Back to Menu").
+  "to Menu",
   // Catch up's Decisions tab, named as a destination ("Open in Decisions").
   "in Decisions",
   // Company › Holidays, Schedules and Social, named as destinations from the Calendar.

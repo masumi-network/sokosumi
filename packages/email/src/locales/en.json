@@ -18,6 +18,15 @@
       "linkInstructions": "Or copy and paste this URL into your browser:",
       "footer": "If you didn't create an account, you can safely ignore this email."
     },
+    "emailChangeRequested": {
+      "subject": "Sokosumi - Email change requested",
+      "title": "Email change requested",
+      "greeting": "Hello {name}",
+      "message": "Someone signed in to your account asked to change its email address. If this was you, you don't need to do anything here. If it wasn't you, reset your password now. That cancels the change and signs out every device.",
+      "button": "Reset password",
+      "linkInstructions": "Or copy and paste this URL into your browser:",
+      "footer": "You get this email because this address signs in to your Sokosumi account. Contact support if you can no longer sign in."
+    },
     "invitation": {
       "subject": "Sokosumi - Organization Invitation",
       "title": "Join {invitorUsername} on {organizationName}",
@@ -415,6 +424,21 @@
       "newFromCuso": "New from Cuso",
       "siteChanges": "Site changes",
       "postToday": "To post today"
+    },
+    "approvalRequest": {
+      "subject": "{businessName}: {item} needs your approval",
+      "preview": "Nothing happens until you approve it.",
+      "title": "Your approval is needed",
+      "body": "Your agent asked you to approve {item} for {businessName}. Open the page to see exactly what you approve. Nothing happens until you do. The link works once, for {minutes} minutes.",
+      "button": "Review and approve",
+      "footer": "You got this email because an agent connected to your CMO.xyz account asked for your approval. If you did not expect it, do not approve.",
+      "item": {
+        "approve_strategy": "your marketing strategy",
+        "approve_draft": "a post",
+        "resume_ad_campaign": "an ad campaign",
+        "apply_ad_tuning": "an ad change",
+        "send_newsletter_issue": "a newsletter"
+      }
     },
     "postToday": {
       "subject": "{businessName}: {count} posts to share today",

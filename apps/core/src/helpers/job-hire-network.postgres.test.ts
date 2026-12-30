@@ -477,7 +477,10 @@ async function networkRows(client: Client, schema: string) {
       await client.query(
         `SELECT * FROM "${schema}"."${table}" ORDER BY ${order}`,
       )
-    ).rows;
+    ).rows.map(
+      // Newer than the recording, and no hire writes it.
+      ({ grantedByUserId: _, ...row }) => row,
+    );
   return {
     jobs: await all("Job"),
     events: await all("jobEvent"),

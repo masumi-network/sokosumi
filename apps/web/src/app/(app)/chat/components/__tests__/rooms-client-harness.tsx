@@ -5,13 +5,21 @@ import type {
   Organization,
 } from "@sokosumi/core-client";
 import { type RenderOptions, render } from "@testing-library/react";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { beforeEach, type Mock, vi } from "vitest";
 
 import { TestQueryProvider } from "@/test/query-provider";
 
 import { RoomsClient } from "../rooms-client";
 import { transcriptViewportEnd } from "./transcript-viewport-stub";
+
+/** True under the Ably provider, which is mocked. */
+export const InsideAbly = createContext(false);
 
 /**
  * Shared RoomsClient test wiring. Mocks that every `rooms-client-*.tsx` file
@@ -180,7 +188,9 @@ vi.mock("@/app/components/header/use-header-room-slot-host", () => ({
 }));
 
 vi.mock("@/contexts/lazy-ably-provider", () => ({
-  default: ({ children }: { children: ReactNode }) => <>{children}</>,
+  default: ({ children }: { children: ReactNode }) => (
+    <InsideAbly value>{children}</InsideAbly>
+  ),
 }));
 
 vi.mock("@/hooks/effects/use-chat-room-realtime", () => ({

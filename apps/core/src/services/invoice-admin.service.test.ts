@@ -150,10 +150,15 @@ describe("invoiceAdminService.createInvoice", () => {
       credits: 10,
       ttlDays: null,
       priceId: null,
+      grantedByUserId: "admin_1",
     });
 
     expect(createAdminInvoiceMock).toHaveBeenCalledWith(
-      expect.objectContaining({ customerId: "cus_org", credits: 10 }),
+      expect.objectContaining({
+        customerId: "cus_org",
+        credits: 10,
+        grantedByUserId: "admin_1",
+      }),
     );
     expect(createAdminInvoiceMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "couponId",
@@ -179,6 +184,7 @@ describe("invoiceAdminService.createInvoice", () => {
       credits: 5,
       ttlDays: null,
       priceId: null,
+      grantedByUserId: "admin_1",
     });
 
     expect(createAdminInvoiceMock).toHaveBeenCalledWith(
@@ -207,6 +213,7 @@ describe("invoiceAdminService.createInvoice", () => {
       credits: 5,
       ttlDays: null,
       priceId: null,
+      grantedByUserId: "admin_1",
     });
 
     expect(createUserCustomerMock).toHaveBeenCalledWith({
@@ -237,6 +244,7 @@ describe("invoiceAdminService.createInvoice", () => {
       credits: 10,
       ttlDays: null,
       priceId: null,
+      grantedByUserId: "admin_1",
     });
 
     expect(handleInvoicePaidEventMock).not.toHaveBeenCalled();
@@ -265,6 +273,7 @@ describe("invoiceAdminService.createInvoice", () => {
         credits: 1,
         ttlDays: null,
         priceId: null,
+        grantedByUserId: "admin_1",
       }),
     ).rejects.toThrow(InvoiceValidationError);
     // Must not silently grant free credits for a paid grant.
@@ -278,6 +287,7 @@ describe("invoiceAdminService.createInvoice", () => {
         credits: 1.5,
         ttlDays: null,
         priceId: null,
+        grantedByUserId: "admin_1",
       }),
     ).rejects.toThrow("Credits must be a positive integer");
   });
@@ -289,6 +299,7 @@ describe("invoiceAdminService.createInvoice", () => {
         credits: 10,
         ttlDays: 4000,
         priceId: null,
+        grantedByUserId: "admin_1",
       }),
     ).rejects.toThrow("Expiry must be a positive integer of at most 3650 days");
   });
@@ -314,6 +325,7 @@ describe("invoiceAdminService.createInvoice", () => {
         credits: 10,
         ttlDays: null,
         priceId: null,
+        grantedByUserId: "admin_1",
       }),
     ).rejects.toThrow(
       "Recipient billing address with country is required for invoicing",
@@ -341,6 +353,7 @@ describe("invoiceAdminService.createInvoice", () => {
         credits: 10,
         ttlDays: null,
         priceId: null,
+        grantedByUserId: "admin_1",
       }),
     ).rejects.toThrow(
       "Recipient billing address with country is required for invoicing",

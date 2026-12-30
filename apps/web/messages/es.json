@@ -4,8 +4,6 @@
       "close": "Cerrar",
       "commandPaletteTitle": "Paleta de comandos",
       "commandPaletteDescription": "Buscar un comando para ejecutar…",
-      "sidebarTitle": "Barra lateral",
-      "sidebarDescription": "Muestra la barra lateral móvil.",
       "pagination": "Paginación",
       "colorPlaceholder": "Seleccionar color",
       "presetColors": "Colores predefinidos",
@@ -1183,7 +1181,7 @@
       "kind": {
         "task": "Tarea",
         "task_schedule": "Programación de tarea",
-        "bot_schedule": "Seguimiento del bot",
+        "bot_schedule": "Programación",
         "social_post": "Publicación social",
         "studio_job": "Generación en Studio",
         "job": "Resultado del agente",
@@ -1793,7 +1791,7 @@
           "description": "Establece una nueva contraseña para tu cuenta"
         },
         "title": "Restablecer contraseña",
-        "description": "Introduce tu nueva contraseña",
+        "description": "Introduce tu nueva contraseña. Esto cierra tu sesión en todos los dispositivos y desactiva tus API Keys. Puedes volver a activar las API Keys en Desarrollador.",
         "Form": {
           "submit": "Restablecer contraseña",
           "success": "Contraseña restablecida. Se ha cerrado tu sesión en todos los dispositivos.",
@@ -1837,21 +1835,19 @@
       "backTo": "Volver a {client}"
     },
     "XEmailSignUp": {
-      "title": "Verifica tu correo para continuar con X",
+      "title": "Verifica tu correo",
       "description": "Introduce un correo para tu cuenta de Sokosumi. Te enviaremos un código de verificación.",
       "verify": "Verificar correo",
       "changeEmail": "Cambiar correo",
-      "expired": "Este registro con X ha caducado. Vuelve a empezar con X para obtener un código nuevo.",
+      "expired": "Este registro ha caducado. Empieza de nuevo para recibir un código nuevo.",
       "restart": "Volver a empezar",
       "signIn": "Iniciar sesión",
       "alreadyRegistered": "Correo ya registrado",
-      "titleCmo": "Verifica tu correo",
       "descriptionCmo": "Introduce el correo de tu cuenta de CMO.xyz. Te enviaremos un código.",
-      "expiredCmo": "Este registro ha caducado. Empieza de nuevo para recibir un código nuevo.",
       "signInCmo": "Iniciar sesión"
     },
     "SignInError": {
-      "xAccountExists": "Este correo ya tiene una cuenta de Sokosumi. Inicia sesión con tu método habitual y conecta X en Ajustes de la cuenta.",
+      "xAccountExists": "Este correo ya tiene una cuenta de Sokosumi. Inicia sesión primero con tu método habitual. Después puedes conectar más cuentas de inicio de sesión en Ajustes de la cuenta.",
       "accountNotLinked": "Este correo ya tiene una cuenta. Inicia sesión primero con tu contraseña o con un código por correo y luego conecta Google o Microsoft en Ajustes de la cuenta.",
       "cancelled": "Se canceló el inicio de sesión. Elige cómo quieres continuar.",
       "generic": "No pudimos iniciar tu sesión. Inténtalo de nuevo.",
@@ -2067,6 +2063,8 @@
           "suggestions": {
             "catchUp": "Ponme al día",
             "teamWins": "¿Qué terminamos?",
+            "whatCanYouDo": "¿Qué puedes hacer por mí?",
+            "weeklyReminder": "Crear un recordatorio semanal",
             "planTomorrow": "Planificar mañana"
           },
           "failedReply": "{name} no pudo terminar su última respuesta",
@@ -6557,7 +6555,7 @@
     },
     "HistorySearchDialog": {
       "title": "Buscar",
-      "description": "Buscar tareas, etiquetas, personas, eventos, proyectos, canales, programaciones, coworkers, trabajos, resultados de trabajos, imágenes o archivos",
+      "description": "Buscar tareas, etiquetas, personas, compañeros de equipo, eventos, proyectos, canales, programaciones, coworkers, trabajos, resultados de trabajos, imágenes o archivos",
       "searchPlaceholder": "Buscar...",
       "empty": "No se encontraron resultados",
       "loading": "Cargando...",
@@ -6582,7 +6580,11 @@
       "channelsGroup": "Canales",
       "schedulesGroup": "Programaciones",
       "coworkersGroup": "Coworkers",
-      "newTask": "Nueva tarea"
+      "newTask": "Nueva tarea",
+      "teammatesGroup": "Compañeros de equipo",
+      "message": "Mensaje",
+      "messageFailed": "No se pudo abrir un chat con {name}",
+      "messageOpening": "Abriendo un chat con {name}…"
     },
     "NoticeDialog": {
       "defaultTitle": "Aviso",
@@ -9283,8 +9285,6 @@
         "rewriteSuccess": "Guardado y marcado como aprobado por Alexa.",
         "regenerateFailed": "No se pudo enviar a regenerar. Inténtalo de nuevo.",
         "regenerateSuccess": "Enviado para regeneración.",
-        "remainingCount": "{count} pendientes",
-        "pendingCount": "{count} pendientes de revisión",
         "allCaughtUpBadge": "Todo al día",
         "reviewedCount": "{count} revisadas en esta sesión",
         "refresh": "Actualizar",
@@ -9327,6 +9327,106 @@
           "facebook": "Facebook",
           "tiktok": "TikTok",
           "youtube": "YouTube"
+        },
+        "dueSoonCount": "{count} en las próximas 48 h",
+        "laterCount": "{count} más adelante",
+        "dueSoonBadge": "Sale en 48 h",
+        "dueSoonEmptyTitle": "No sale nada en las próximas 48 horas.",
+        "dueSoonEmptyDescription": "{count, plural, one {# publicación posterior espera} other {# publicaciones posteriores esperan}} abajo.",
+        "showLater": "Mostrar {count, plural, one {# publicación posterior} other {# publicaciones posteriores}}",
+        "hideLater": "Ocultar publicaciones posteriores",
+        "reasonPlaceholder": "Motivo (opcional), queda en el historial",
+        "pieceKindLabel": "Hacerla como:",
+        "pieceKinds": {
+          "keep": "Mismo tipo",
+          "image": "Imagen",
+          "video": "Vídeo",
+          "text": "Solo texto"
+        },
+        "frames": {
+          "play": "Reproducir desde {time}"
+        },
+        "replaceMedia": {
+          "button": "Reemplazar contenido",
+          "uploading": "Subiendo {percent} %",
+          "success": "Contenido reemplazado. La publicación sigue en la cola para aprobarla.",
+          "successApproved": "Contenido reemplazado. La publicación sigue aprobada, ahora a tu nombre.",
+          "failed": "No se pudo reemplazar el contenido."
+        },
+        "history": {
+          "title": "Ya hecho",
+          "agent": "Agente",
+          "person": "Persona",
+          "actions": {
+            "approved": "{name} aprobó",
+            "rewritten": "{name} reescribió el texto",
+            "regenerated": "{name} la mandó a rehacer",
+            "flagged": "{name} pidió una decisión humana",
+            "media_replaced": "{name} reemplazó el contenido"
+          },
+          "madeInto": "como {kind, select, image {imagen} video {vídeo} other {solo texto}}",
+          "reason": "Motivo: {reason}",
+          "before": "Antes",
+          "after": "Después",
+          "mediaBefore": "Contenido anterior",
+          "mediaAfter": "Contenido nuevo"
+        },
+        "humanCalls": {
+          "title": "Necesita una decisión humana",
+          "description": "El agente de revisión dejó estas para una persona. Cualquier acción cierra la pregunta.",
+          "count": "{count, plural, one {# decisión pendiente} other {# decisiones pendientes}}",
+          "flaggedBy": "Preguntado por {name} · {time}",
+          "approve": "Aprobar",
+          "cancelPost": "Cancelar publicación",
+          "remake": "Rehacer",
+          "confirmRemake": "Mandar a rehacer",
+          "remakeNotePlaceholder": "Nota opcional para la nueva versión",
+          "cancelTitle": "¿Cancelar esta publicación?",
+          "cancelDescription": "No se publicará. Es la misma cancelación que el cliente tiene en Social.",
+          "keep": "Mantenerla",
+          "failed": "No se pudo hacer. Inténtalo de nuevo.",
+          "done": {
+            "approve": "Aprobada.",
+            "cancel": "Publicación cancelada.",
+            "remake": "Mandada a rehacer."
+          }
+        },
+        "remaking": {
+          "title": "Rehaciendo",
+          "description": "Devueltas a Cuso. Cada publicación vuelve a la cola cuando su nueva versión está lista.",
+          "requestedBy": "pedido por {name} · {time}",
+          "job": "Rehaciendo {step}: {status}",
+          "waiting": "Rehaciendo: esperando a que Cuso empiece"
+        },
+        "stuck": {
+          "title": "Publicaciones atascadas",
+          "description": "Publicaciones pasadas de hora, fallidas o retenidas por el publicador, por workspace.",
+          "truncated": "Se muestran las primeras 2000 publicaciones atascadas.",
+          "postCount": "{count, plural, one {# publicación} other {# publicaciones}}",
+          "overdueCount": "{count} atrasadas",
+          "cancelOverdue": "Cancelar atrasadas",
+          "confirmTitle": "¿Cancelar {count, plural, one {# publicación atrasada} other {# publicaciones atrasadas}} de {name}?",
+          "confirmDescription": "No se publicarán, ni siquiera después de volver a conectar la cuenta. Cada una se cancela igual que la cancelaría el cliente en Social.",
+          "confirmAction": "Cancelar {count, plural, one {# publicación} other {# publicaciones}}",
+          "keep": "Mantenerlas",
+          "canceled": "{count, plural, one {# publicación cancelada.} other {# publicaciones canceladas.}}",
+          "partial": "{canceled} canceladas, {failed} no se pudieron cancelar.",
+          "failed": "No se pudieron cancelar las publicaciones atrasadas."
+        },
+        "brand": {
+          "title": "Datos de la marca",
+          "loading": "Cargando los datos de la marca…",
+          "loadFailed": "No se pudieron cargar los datos de la marca.",
+          "rules": "Reglas del cliente",
+          "rulesEmpty": "Aún no hay reglas fijas.",
+          "summary": "Marca",
+          "tone": "Tono",
+          "do": "Hacer",
+          "dont": "No hacer",
+          "neverSay": "Nunca decir",
+          "month": "Plan de {month}",
+          "goals": "Objetivos",
+          "brief": "Briefing"
         }
       },
       "CmoWaitlist": {
@@ -9775,7 +9875,7 @@
         "signOutError": "No se pudo cerrar la sesión. Inténtalo de nuevo.",
         "signOutOthers": "Cerrar sesión en los demás dispositivos",
         "confirmTitle": "¿Cerrar sesión en los demás dispositivos?",
-        "confirmDescription": "Todos los navegadores excepto este cierran sesión en unos minutos. Las apps de Sokosumi y la CLI también tendrán que iniciar sesión de nuevo.",
+        "confirmDescription": "Todos los navegadores excepto este cierran sesión en unos minutos. Las apps de Sokosumi y la CLI también tendrán que iniciar sesión de nuevo. Se cancela un cambio de correo pendiente. Tus API Keys y passkeys siguen funcionando.",
         "confirmSignOut": "Cerrar las demás",
         "cancel": "Cancelar",
         "signedOutOthers": "Sesión cerrada en los demás dispositivos. Pueden seguir abiertos unos minutos más."
@@ -9810,7 +9910,7 @@
         }
       },
       "SocialAccounts": {
-        "xLinkEmailRequired": "Verifica tu correo de Sokosumi antes de conectar X.",
+        "xLinkEmailRequired": "Verifica tu correo de Sokosumi antes de conectar esta cuenta.",
         "title": "Inicio de sesión",
         "description": "Usa estas cuentas para iniciar sesión.",
         "connected": "{provider} está conectado",
@@ -11431,18 +11531,17 @@
     },
     "Channels": {
       "MobileNav": {
-        "backToRooms": "Volver a las salas",
-        "allChats": "Todos los chats",
         "tasks": "Tareas",
         "agents": "Agents",
         "chats": "Chats",
         "projects": "Proyectos",
         "chatsUnread": "Chats no leídos",
-        "you": "Tú",
+        "you": "Menú",
         "ariaLabel": "Navegación principal",
         "backToChats": "Volver a chats",
         "back": "Volver",
-        "backToYou": "Volver a «Tú»",
+        "backTo": "Volver a {name}",
+        "backToYou": "Volver al menú",
         "goHome": "Ir al inicio",
         "home": "Inicio"
       },
@@ -13901,8 +14000,8 @@
     },
     "You": {
       "Metadata": {
-        "title": "Tú",
-        "description": "Tu cuenta, workspace, créditos y ajustes"
+        "title": "Menú",
+        "description": "Todas las páginas, tu workspace, cuenta, créditos y ajustes"
       }
     },
     "Tables": {
@@ -17372,7 +17471,7 @@
       "unavailableBody": "Esta auditoría o selección no está disponible en este espacio de trabajo. Comprueba qué espacio tienes abierto o vuelve a la lista de auditorías.",
       "auditNotHereTitle": "Esta auditoría no está disponible en este espacio de trabajo",
       "projectNotHereTitle": "Este proyecto no está disponible en este espacio de trabajo",
-      "notHereBody": "Puede pertenecer a otro espacio de trabajo. Cambia de espacio de trabajo en la barra lateral o abre las auditorías de este espacio de trabajo.",
+      "notHereBody": "Puede pertenecer a otro espacio de trabajo. Cambia de espacio de trabajo o abre las auditorías de este espacio de trabajo.",
       "workspaceSwitchPrompt": {
         "title": "Esta auditoría está en otro espacio de trabajo",
         "description": "“{auditName}” está en el espacio de trabajo <accountName>{account}</accountName>. Cambia de espacio de trabajo para abrirla, o añade una página nueva en este espacio de trabajo.",

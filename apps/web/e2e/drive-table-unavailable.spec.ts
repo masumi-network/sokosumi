@@ -5,6 +5,7 @@ import {
   expectNoSidewaysScroll,
   test,
   touchBelowDesktop,
+  withoutAblyAuthErrors,
 } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
@@ -23,8 +24,13 @@ test.use({
   notFound: /\/v1\/drive\/tables\/[0-9a-f-]+(\/query)?$/,
 });
 
-/** The workspace switcher this width shows: the rail icon or the sidebar row. */
+function isPhone(page: Page) {
+  return page.viewportSize()!.width < 768;
+}
+
+/** The workspace switcher this width shows: the rail icon, the sidebar row or, on a phone, the top bar's on a tab. */
 async function workspaceTrigger(page: Page) {
+  if (isPhone(page) && !page.url().endsWith("/you")) await page.goto("/you");
   const show = page.getByRole("button", { name: "Show sidebar" });
   const rail = page.getByRole("button", { name: "Switch organisation" });
   if (!(await rail.isVisible()) && (await show.isVisible())) await show.click();
@@ -35,16 +41,8 @@ async function workspaceTrigger(page: Page) {
     .first();
 }
 
-/**
- * On a phone the switcher's sheet covers the page, and on a tablet the sidebar
- * opened for it lies over the content.
- */
-async function closeSidebarSheet(page: Page) {
-  const sheet = page.getByRole("dialog", { name: "Sidebar" });
-  if (await sheet.isVisible()) {
-    await page.keyboard.press("Escape");
-    await expect(sheet).toBeHidden();
-  }
+/** On a tablet the sidebar opened for the switcher lies over the content. */
+async function closeSidebar(page: Page) {
   const hide = page.getByRole("button", { name: "Hide sidebar" });
   if (page.viewportSize()!.width < 1024 && (await hide.isVisible())) {
     await hide.click();
@@ -66,7 +64,7 @@ async function expectWorkspace(page: Page, kind: "Personal" | "Organization") {
       await expect(menu).toBeHidden();
     }
   }).toPass({ timeout: 20_000 });
-  await closeSidebarSheet(page);
+  await closeSidebar(page);
 }
 
 test("a table from another workspace says so at once and leads back to Files", async ({
@@ -78,8 +76,15 @@ test("a table from another workspace says so at once and leads back to Files", a
   await page.goto("/tables");
   await rejectNonEssentialCookies(page);
   await expectWorkspace(page, "Personal");
-  await page.getByRole("button", { name: "New table" }).click();
+  if (isPhone(page)) await page.goto("/tables");
   const create = page.getByRole("dialog", { name: "New table" });
+  // A click before the reloaded page hydrates opens nothing.
+  await expect(async () => {
+    await page
+      .getByRole("button", { name: "New table" })
+      .click({ timeout: 2_000 });
+    await expect(create).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await create.getByRole("textbox", { name: "Title" }).fill(TITLE);
   await create.getByRole("button", { name: "Create table" }).click();
   await expect(page).toHaveURL(/\/tables\/[^/?]+$/);
@@ -104,6 +109,8 @@ test("a table from another workspace says so at once and leads back to Files", a
     .click();
   await expect(page.getByRole("menu")).toBeHidden();
   await expectWorkspace(page, "Organization");
+  // A phone switches on Menu, so it comes back to the table by its address.
+  if (isPhone(page)) await page.goto(tableUrl);
   // Reported without a minute of "Loading…".
   await expect(
     page.getByRole("heading", { name: "Can't open this table" }),
@@ -131,5 +138,5 @@ test("a table from another workspace says so at once and leads back to Files", a
     page.getByRole("heading", { level: 1, name: "Tables" }),
   ).toBeVisible();
   await expect(page.getByText(TITLE, { exact: true })).toHaveCount(0);
-  expect(errors).toEqual([]);
+  expect(withoutAblyAuthErrors(errors)).toEqual([]);
 });

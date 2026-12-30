@@ -253,6 +253,12 @@
         "count": 1,
         "reason": "Predates the rule. Raises the headline's revision when it exists; needs INSERT … ON CONFLICT DO UPDATE before Prisma 8."
       }
+    },
+    "omit": {
+      "packages/database/src/client.ts": {
+        "count": 1,
+        "reason": "Keeps credit_bucket.grantedByUserId out of every default read, so an admin id never reaches the credit's owner and reads send the SQL they sent before the column. Prisma 8 needs the fields listed with select instead."
+      }
     }
   },
   "routeQueries": {
@@ -435,7 +441,7 @@
     "apps/core/src/routes/v1/organizations/[id]/invite-links/get.ts": 1,
     "apps/core/src/routes/v1/organizations/[id]/invite-links/post.ts": 1,
     "apps/core/src/routes/v1/organizations/[id]/seat-summary/get.ts": 2,
-    "apps/core/src/routes/v1/organizations/[id]/subscription/seats/put.ts": 3,
+    "apps/core/src/routes/v1/organizations/[id]/subscription/seats/put.ts": 2,
     "apps/core/src/routes/v1/organizations/[id]/vendor-grants/[grantId]/approve/post.ts": 1,
     "apps/core/src/routes/v1/organizations/[id]/vendor-grants/[grantId]/deny/post.ts": 1,
     "apps/core/src/routes/v1/organizations/[id]/vendor-grants/[grantId]/revoke/post.ts": 1,

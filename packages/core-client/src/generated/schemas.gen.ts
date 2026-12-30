@@ -3054,6 +3054,15 @@ export const AdminCmoReviewQueueResponseSchema = {
             type: 'integer',
             minimum: 0
         },
+        dueSoonCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Pending posts that go out within the next 48 hours.'
+        },
+        laterCount: {
+            type: 'integer',
+            minimum: 0
+        },
         projects: {
             type: 'array',
             items: {
@@ -3066,13 +3075,31 @@ export const AdminCmoReviewQueueResponseSchema = {
                 'null'
             ],
             format: 'uuid'
+        },
+        humanCalls: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoReviewQueueItem'
+            },
+            description: 'Posts the review agent flagged for a person, whatever their review state. Not repeated in items.'
+        },
+        remaking: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoReviewRemake'
+            },
+            description: 'Posts sent back to be remade. Each comes back into items once its new words and media are there.'
         }
     },
     required: [
         'items',
         'totalPending',
+        'dueSoonCount',
+        'laterCount',
         'projects',
-        'nextCursor'
+        'nextCursor',
+        'humanCalls',
+        'remaking'
     ]
 } as const;
 
@@ -3135,8 +3162,16 @@ export const AdminCmoReviewQueueItemSchema = {
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z'
         },
+        dueSoon: {
+            type: 'boolean',
+            description: 'Goes out within the next 48 hours.'
+        },
         status: {
             $ref: '#/components/schemas/SocialPostStatus'
+        },
+        revision: {
+            type: 'integer',
+            minimum: 0
         },
         reviewFindings: {
             type: [
@@ -3153,6 +3188,24 @@ export const AdminCmoReviewQueueItemSchema = {
             items: {
                 $ref: '#/components/schemas/AdminCmoReviewMediaItem'
             }
+        },
+        humanCall: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/AdminCmoReviewHumanCall'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The question the review agent left for a person; any review action closes it.'
+        },
+        history: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoReviewHistoryEntry'
+            },
+            description: 'Earlier review steps, oldest first: who acted, why, and the words or media before and after.'
         }
     },
     required: [
@@ -3168,9 +3221,13 @@ export const AdminCmoReviewQueueItemSchema = {
         'textLimit',
         'firstComment',
         'scheduledAt',
+        'dueSoon',
         'status',
+        'revision',
         'reviewFindings',
-        'media'
+        'media',
+        'humanCall',
+        'history'
     ]
 } as const;
 
@@ -3213,6 +3270,181 @@ export const AdminCmoReviewMediaItemSchema = {
     ]
 } as const;
 
+export const AdminCmoReviewHumanCallSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'open'
+            ]
+        },
+        note: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 400
+        },
+        flaggedAt: {
+            type: 'string',
+            maxLength: 40
+        },
+        by: {
+            type: 'object',
+            properties: {
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'agent',
+                        'person'
+                    ]
+                },
+                name: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80
+                }
+            },
+            required: [
+                'kind',
+                'name'
+            ]
+        }
+    },
+    required: [
+        'status',
+        'note',
+        'flaggedAt',
+        'by'
+    ]
+} as const;
+
+export const AdminCmoReviewHistoryEntrySchema = {
+    type: 'object',
+    properties: {
+        action: {
+            type: 'string',
+            enum: [
+                'approved',
+                'rewritten',
+                'regenerated',
+                'flagged',
+                'media_replaced'
+            ]
+        },
+        at: {
+            type: 'string',
+            maxLength: 40
+        },
+        by: {
+            type: 'object',
+            properties: {
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'agent',
+                        'person'
+                    ]
+                },
+                name: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80
+                }
+            },
+            required: [
+                'kind',
+                'name'
+            ]
+        },
+        reason: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 400
+        },
+        textBefore: {
+            type: 'string',
+            maxLength: 4000
+        },
+        textAfter: {
+            type: 'string',
+            maxLength: 4000
+        },
+        mediaBefore: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    url: {
+                        type: 'string',
+                        maxLength: 2000
+                    },
+                    kind: {
+                        type: 'string',
+                        enum: [
+                            'image',
+                            'gif',
+                            'video'
+                        ]
+                    }
+                },
+                required: [
+                    'url',
+                    'kind'
+                ]
+            },
+            maxItems: 20
+        },
+        mediaAfter: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    url: {
+                        type: 'string',
+                        maxLength: 2000
+                    },
+                    kind: {
+                        type: 'string',
+                        enum: [
+                            'image',
+                            'gif',
+                            'video'
+                        ]
+                    }
+                },
+                required: [
+                    'url',
+                    'kind'
+                ]
+            },
+            maxItems: 20
+        },
+        target: {
+            type: 'string',
+            enum: [
+                'copy',
+                'visual',
+                'both'
+            ]
+        },
+        pieceKind: {
+            type: 'string',
+            enum: [
+                'image',
+                'video',
+                'text'
+            ]
+        }
+    },
+    required: [
+        'action',
+        'at',
+        'by'
+    ]
+} as const;
+
 export const AdminCmoReviewProjectFacetSchema = {
     type: 'object',
     properties: {
@@ -3226,12 +3458,255 @@ export const AdminCmoReviewProjectFacetSchema = {
         pendingCount: {
             type: 'integer',
             minimum: 0
+        },
+        dueSoonCount: {
+            type: 'integer',
+            minimum: 0
         }
     },
     required: [
         'projectId',
         'businessName',
-        'pendingCount'
+        'pendingCount',
+        'dueSoonCount'
+    ]
+} as const;
+
+export const AdminCmoReviewRemakeSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        businessName: {
+            type: 'string'
+        },
+        provider: {
+            type: 'string'
+        },
+        title: {
+            type: 'string'
+        },
+        scheduledAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        target: {
+            type: 'string',
+            enum: [
+                'copy',
+                'visual',
+                'both'
+            ]
+        },
+        note: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        requestedAt: {
+            type: 'string'
+        },
+        requestedBy: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/AdminCmoReviewActor'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        job: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                status: {
+                    type: 'string'
+                },
+                step: {
+                    type: 'string'
+                },
+                active: {
+                    type: 'boolean'
+                },
+                createdAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                }
+            },
+            required: [
+                'status',
+                'step',
+                'active',
+                'createdAt'
+            ],
+            description: 'The newest picture or video job the remake started; null until production starts one (or for a words-only remake).'
+        }
+    },
+    required: [
+        'id',
+        'projectId',
+        'businessName',
+        'provider',
+        'title',
+        'scheduledAt',
+        'target',
+        'note',
+        'requestedAt',
+        'requestedBy',
+        'job'
+    ]
+} as const;
+
+export const AdminCmoReviewActorSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'agent',
+                'person'
+            ]
+        },
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 80
+        }
+    },
+    required: [
+        'kind',
+        'name'
+    ]
+} as const;
+
+export const AdminCmoReviewStuckResponseSchema = {
+    type: 'object',
+    properties: {
+        projects: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    projectId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    businessName: {
+                        type: 'string'
+                    },
+                    total: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    overdueCount: {
+                        type: 'integer',
+                        minimum: 0,
+                        description: 'Posts past their time: what Cancel overdue cancels, and what a reconnected account would otherwise send at once.'
+                    },
+                    reasons: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                reason: {
+                                    type: 'string'
+                                },
+                                count: {
+                                    type: 'integer',
+                                    minimum: 1
+                                }
+                            },
+                            required: [
+                                'reason',
+                                'count'
+                            ]
+                        }
+                    },
+                    posts: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                id: {
+                                    type: 'string',
+                                    format: 'uuid'
+                                },
+                                provider: {
+                                    type: 'string'
+                                },
+                                status: {
+                                    $ref: '#/components/schemas/SocialPostStatus'
+                                },
+                                scheduledAt: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ],
+                                    format: 'date-time',
+                                    example: '2021-01-01T00:00:00.000Z'
+                                },
+                                reason: {
+                                    type: 'string'
+                                },
+                                overdue: {
+                                    type: 'boolean'
+                                }
+                            },
+                            required: [
+                                'id',
+                                'provider',
+                                'status',
+                                'scheduledAt',
+                                'reason',
+                                'overdue'
+                            ]
+                        }
+                    }
+                },
+                required: [
+                    'projectId',
+                    'businessName',
+                    'total',
+                    'overdueCount',
+                    'reasons',
+                    'posts'
+                ]
+            }
+        },
+        total: {
+            type: 'integer',
+            minimum: 0
+        },
+        truncated: {
+            type: 'boolean'
+        },
+        overdueBefore: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Posts scheduled before this are counted overdue. Pass it to cancel-overdue as `scheduledBefore` to cancel only what this list showed.'
+        }
+    },
+    required: [
+        'projects',
+        'total',
+        'truncated',
+        'overdueBefore'
     ]
 } as const;
 
@@ -3271,6 +3746,34 @@ export const AdminCmoReviewHumanReviewSchema = {
         reviewedAt: {
             type: 'string',
             maxLength: 40
+        },
+        reviewedBy: {
+            type: 'object',
+            properties: {
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'agent',
+                        'person'
+                    ]
+                },
+                name: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80
+                }
+            },
+            required: [
+                'kind',
+                'name'
+            ]
+        },
+        reason: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 400
         },
         note: {
             type: [
@@ -3316,6 +3819,17 @@ export const AdminCmoReviewHumanReviewSchema = {
         'reviewerName',
         'reviewedAt'
     ]
+} as const;
+
+export const AdminCmoReviewApproveRequestSchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            maxLength: 400,
+            description: 'Why, in a sentence: kept on the post\'s review history next to who acted.'
+        }
+    }
 } as const;
 
 export const AdminCmoReviewRewriteResponseSchema = {
@@ -3369,6 +3883,11 @@ export const AdminCmoReviewRewriteRequestSchema = {
             ],
             example: '#launch',
             description: 'Posted after publishing succeeds. For X threads, replies to the last thread part.'
+        },
+        reason: {
+            type: 'string',
+            maxLength: 400,
+            description: 'Why, in a sentence: kept on the post\'s review history next to who acted.'
         }
     }
 } as const;
@@ -3395,7 +3914,8 @@ export const AdminCmoReviewRegenerateRequestSchema = {
     properties: {
         note: {
             type: 'string',
-            maxLength: 400
+            maxLength: 400,
+            description: 'Direction for the remake, e.g. \'text cards only, no people\'.'
         },
         target: {
             type: 'string',
@@ -3405,6 +3925,443 @@ export const AdminCmoReviewRegenerateRequestSchema = {
                 'both'
             ],
             default: 'both'
+        },
+        pieceKind: {
+            type: 'string',
+            enum: [
+                'image',
+                'video',
+                'text'
+            ],
+            description: 'Make the piece another kind on its network: one picture, one video, or words only. Words only remakes the copy; a picture or video remakes the visual.'
+        },
+        reason: {
+            type: 'string',
+            maxLength: 400,
+            description: 'Why, in a sentence: kept on the post\'s review history next to who acted.'
+        }
+    }
+} as const;
+
+export const AdminCmoReviewFlagResponseSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        humanCall: {
+            $ref: '#/components/schemas/AdminCmoReviewHumanCall'
+        }
+    },
+    required: [
+        'id',
+        'humanCall'
+    ]
+} as const;
+
+export const AdminCmoReviewFlagRequestSchema = {
+    type: 'object',
+    properties: {
+        note: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 400,
+            description: 'The decision a person has to make, e.g. \'commercial due today 20:30 UTC: approve, cancel or remake?\''
+        }
+    },
+    required: [
+        'note'
+    ]
+} as const;
+
+export const AdminCmoReviewCancelResponseSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        status: {
+            $ref: '#/components/schemas/SocialPostStatus'
+        }
+    },
+    required: [
+        'id',
+        'status'
+    ]
+} as const;
+
+export const AdminCmoReviewMediaUploadResponseSchema = {
+    type: 'object',
+    properties: {
+        pathname: {
+            type: 'string'
+        },
+        upload: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/DriveFileUploadSession'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Where to PUT the bytes; null when a file of that name is already in the folder.'
+        }
+    },
+    required: [
+        'pathname',
+        'upload'
+    ]
+} as const;
+
+export const DriveFileUploadSessionSchema = {
+    type: 'object',
+    properties: {
+        uploadUrl: {
+            type: 'string',
+            format: 'uri',
+            example: 'https://store.public.blob.vercel-storage.com/drive/users/user_123/report.pdf?vercel-blob-delegation=…',
+            description: 'Presigned Blob PUT URL (time-scoped, path-scoped)'
+        },
+        pathname: {
+            type: 'string',
+            example: 'drive/users/user_123/report.pdf',
+            description: 'Server-generated upload pathname (no random suffix for Drive)'
+        },
+        access: {
+            type: 'string',
+            enum: [
+                'public',
+                'private'
+            ],
+            example: 'public',
+            description: 'Blob access level for the upload: private inside a data room.'
+        },
+        method: {
+            type: 'string',
+            enum: [
+                'PUT'
+            ],
+            example: 'PUT',
+            description: 'HTTP method for the client upload request'
+        },
+        headers: {
+            type: 'object',
+            properties: {
+                'Content-Type': {
+                    type: 'string',
+                    example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
+                }
+            },
+            required: [
+                'Content-Type',
+                'x-content-type'
+            ],
+            description: 'Headers the client must send on the PUT'
+        },
+        expiresAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2026-08-18T12:00:00.000Z',
+            description: 'When the presigned upload URL expires (ISO-8601)'
+        },
+        maxSizeBytes: {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            example: 104857600,
+            description: 'Maximum supported file size for this upload policy'
+        },
+        addRandomSuffix: {
+            type: 'boolean',
+            example: false,
+            description: 'Drive files use exact pathnames (no random suffix)'
+        }
+    },
+    required: [
+        'uploadUrl',
+        'pathname',
+        'access',
+        'method',
+        'headers',
+        'expiresAt',
+        'maxSizeBytes',
+        'addRandomSuffix'
+    ]
+} as const;
+
+export const AdminCmoReviewMediaUploadRequestSchema = {
+    type: 'object',
+    properties: {
+        filename: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        },
+        contentType: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        },
+        size: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        }
+    },
+    required: [
+        'filename',
+        'contentType',
+        'size'
+    ],
+    additionalProperties: false
+} as const;
+
+export const AdminCmoReviewMediaReplaceResponseSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        media: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoReviewMediaItem'
+            }
+        },
+        approved: {
+            type: 'boolean',
+            description: 'The post was approved and a person replaced its media, so it stays approved in their name. False: it waits in the queue for review.'
+        }
+    },
+    required: [
+        'id',
+        'media',
+        'approved'
+    ]
+} as const;
+
+export const AdminCmoReviewMediaReplaceRequestSchema = {
+    type: 'object',
+    properties: {
+        pathname: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 1000
+        },
+        index: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 19,
+            description: 'Replace only this media item; all of it when left out.'
+        },
+        reason: {
+            type: 'string',
+            maxLength: 400,
+            description: 'Why, in a sentence: kept on the post\'s review history next to who acted.'
+        }
+    },
+    required: [
+        'pathname'
+    ],
+    additionalProperties: false
+} as const;
+
+export const AdminCmoReviewBrandResponseSchema = {
+    type: 'object',
+    properties: {
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        businessName: {
+            type: 'string'
+        },
+        websiteUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        briefing: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        summary: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        voice: {
+            type: 'object',
+            properties: {
+                tone: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                do: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                dont: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                neverSay: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                }
+            },
+            required: [
+                'tone',
+                'do',
+                'dont',
+                'neverSay'
+            ]
+        },
+        strategy: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                month: {
+                    type: 'string'
+                },
+                summary: {
+                    type: 'string'
+                },
+                goals: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                }
+            },
+            required: [
+                'month',
+                'summary',
+                'goals'
+            ]
+        },
+        rules: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'The customer\'s standing decisions and preferences from Cuso\'s memory.'
+        },
+        rulesUpdatedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'projectId',
+        'businessName',
+        'websiteUrl',
+        'briefing',
+        'summary',
+        'voice',
+        'strategy',
+        'rules',
+        'rulesUpdatedAt'
+    ]
+} as const;
+
+export const AdminCmoReviewCancelOverdueResponseSchema = {
+    type: 'object',
+    properties: {
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        canceled: {
+            type: 'integer',
+            minimum: 0
+        },
+        failed: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    message: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'id',
+                    'message'
+                ]
+            }
+        },
+        scheduledBefore: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'The cutoff used; pass it again on the next call.'
+        },
+        more: {
+            type: 'boolean',
+            description: 'This call reached its count, so more overdue posts may be left: call again with the same `scheduledBefore`, the remaining count and the failed ids in `skipIds`.'
+        }
+    },
+    required: [
+        'projectId',
+        'canceled',
+        'failed',
+        'scheduledBefore',
+        'more'
+    ]
+} as const;
+
+export const AdminCmoReviewCancelOverdueRequestSchema = {
+    type: 'object',
+    properties: {
+        scheduledBefore: {
+            type: 'string',
+            format: 'date-time',
+            description: 'Cancel only posts scheduled before this (the stuck list\'s `overdueBefore`). Default and latest: 15 minutes before the call.'
+        },
+        count: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 200,
+            description: 'Cancel at most this many: the count the person confirmed. Default and most: 200.'
+        },
+        skipIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 1000,
+            description: 'Posts that failed to cancel in an earlier call; they are not tried again.'
         }
     }
 } as const;
@@ -6812,86 +7769,6 @@ export const AdminSokoBotMessageRequestSchema = {
         'reason'
     ],
     additionalProperties: false
-} as const;
-
-export const DriveFileUploadSessionSchema = {
-    type: 'object',
-    properties: {
-        uploadUrl: {
-            type: 'string',
-            format: 'uri',
-            example: 'https://store.public.blob.vercel-storage.com/drive/users/user_123/report.pdf?vercel-blob-delegation=…',
-            description: 'Presigned Blob PUT URL (time-scoped, path-scoped)'
-        },
-        pathname: {
-            type: 'string',
-            example: 'drive/users/user_123/report.pdf',
-            description: 'Server-generated upload pathname (no random suffix for Drive)'
-        },
-        access: {
-            type: 'string',
-            enum: [
-                'public',
-                'private'
-            ],
-            example: 'public',
-            description: 'Blob access level for the upload: private inside a data room.'
-        },
-        method: {
-            type: 'string',
-            enum: [
-                'PUT'
-            ],
-            example: 'PUT',
-            description: 'HTTP method for the client upload request'
-        },
-        headers: {
-            type: 'object',
-            properties: {
-                'Content-Type': {
-                    type: 'string',
-                    example: 'application/pdf'
-                },
-                'x-content-type': {
-                    type: 'string',
-                    example: 'application/pdf',
-                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
-                }
-            },
-            required: [
-                'Content-Type',
-                'x-content-type'
-            ],
-            description: 'Headers the client must send on the PUT'
-        },
-        expiresAt: {
-            type: 'string',
-            format: 'date-time',
-            example: '2026-08-18T12:00:00.000Z',
-            description: 'When the presigned upload URL expires (ISO-8601)'
-        },
-        maxSizeBytes: {
-            type: 'integer',
-            exclusiveMinimum: 0,
-            example: 104857600,
-            description: 'Maximum supported file size for this upload policy'
-        },
-        addRandomSuffix: {
-            type: 'boolean',
-            example: false,
-            description: 'Drive files use exact pathnames (no random suffix)'
-        }
-    },
-    required: [
-        'uploadUrl',
-        'pathname',
-        'access',
-        'method',
-        'headers',
-        'expiresAt',
-        'maxSizeBytes',
-        'addRandomSuffix'
-    ]
 } as const;
 
 export const AdminSokoBotUploadRequestSchema = {

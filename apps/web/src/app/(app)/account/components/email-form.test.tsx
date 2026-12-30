@@ -33,6 +33,11 @@ vi.mock("@/components/auth-captcha", () => ({
   }),
 }));
 
+vi.mock("@/components/auth/reauth-dialog", () => ({
+  ReauthDialog: ({ open }: { open: boolean }) =>
+    open ? <div role="dialog" /> : null,
+}));
+
 vi.mock("@/lib/auth/auth.client", () => ({
   authClient: {
     $fetch: (path: string, options: { body?: object }) =>
@@ -51,7 +56,7 @@ describe("EmailForm", () => {
   });
 
   it("names the address the account uses today", () => {
-    render(<EmailForm currentEmail="ada@example.com" />);
+    render(<EmailForm accounts={[]} currentEmail="ada@example.com" />);
 
     expect(
       screen.getByText('descriptionWithCurrent {"email":"ada@example.com"}'),
@@ -60,7 +65,7 @@ describe("EmailForm", () => {
 
   it("tells the reader to confirm from the new inbox instead of claiming the change is done", async () => {
     const user = userEvent.setup();
-    render(<EmailForm currentEmail="ada@example.com" />);
+    render(<EmailForm accounts={[]} currentEmail="ada@example.com" />);
 
     await user.type(screen.getByRole("textbox"), "ada@new.example");
     await user.click(screen.getByRole("button", { name: "submit" }));
@@ -72,10 +77,27 @@ describe("EmailForm", () => {
     });
   });
 
+  it("asks to sign in again when the session is too old, and keeps the address", async () => {
+    changeEmailMock.mockResolvedValue({
+      data: null,
+      error: { code: "SESSION_NOT_FRESH", message: "Session is not fresh" },
+    });
+    const user = userEvent.setup();
+    render(<EmailForm accounts={[]} currentEmail="ada@example.com" />);
+
+    await user.type(screen.getByRole("textbox"), "ada@new.example");
+    await user.click(screen.getByRole("button", { name: "submit" }));
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox")).toHaveValue("ada@new.example");
+  });
+
   it("keeps a waiting change visible and sends its link again", async () => {
     const user = userEvent.setup();
     render(
       <EmailForm
+        accounts={[]}
         currentEmail="ada@example.com"
         emailChange={{
           pending: { newEmail: "ada@new.example" },
@@ -98,6 +120,7 @@ describe("EmailForm", () => {
     const user = userEvent.setup();
     render(
       <EmailForm
+        accounts={[]}
         currentEmail="ada@example.com"
         emailChange={{
           pending: { newEmail: "ada@new.example" },
@@ -122,6 +145,7 @@ describe("EmailForm", () => {
     fetchMock.mockResolvedValue({ data: { cancelled: false }, error: null });
     render(
       <EmailForm
+        accounts={[]}
         currentEmail="ada@example.com"
         emailChange={{
           pending: { newEmail: "ada@new.example" },
@@ -142,6 +166,7 @@ describe("EmailForm", () => {
     searchParams = new URLSearchParams("emailChange=1");
     render(
       <EmailForm
+        accounts={[]}
         currentEmail="ada@new.example"
         emailChange={{
           pending: null,
@@ -171,7 +196,11 @@ describe("EmailForm", () => {
   ])("claims no success for %s", (_case, emailChange) => {
     searchParams = new URLSearchParams("emailChange=1");
     render(
-      <EmailForm currentEmail="ada@example.com" emailChange={emailChange} />,
+      <EmailForm
+        accounts={[]}
+        currentEmail="ada@example.com"
+        emailChange={emailChange}
+      />,
     );
 
     expect(toast.success).not.toHaveBeenCalled();
@@ -182,6 +211,7 @@ describe("EmailForm", () => {
     searchParams = new URLSearchParams("emailChange=1&error=INVALID_TOKEN");
     render(
       <EmailForm
+        accounts={[]}
         currentEmail="ada@example.com"
         emailChange={{ pending: null, completed: null }}
       />,
@@ -192,7 +222,13 @@ describe("EmailForm", () => {
   });
 
   it("tells the reader when the waiting change could not be read", () => {
-    render(<EmailForm currentEmail="ada@example.com" emailChange={null} />);
+    render(
+      <EmailForm
+        accounts={[]}
+        currentEmail="ada@example.com"
+        emailChange={null}
+      />,
+    );
 
     expect(screen.getByText("statusUnavailable")).toBeInTheDocument();
   });

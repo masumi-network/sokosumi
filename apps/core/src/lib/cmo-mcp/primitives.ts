@@ -116,8 +116,8 @@ import {
   listSocialPosts,
 } from "@/services/social-posts.service";
 
+import { emailCmoHumanApprovalLink } from "./approval-email";
 import {
-  createCmoHumanApprovalLink,
   readAdResumeApprovalSnapshot,
   readNewsletterSendApprovalSnapshot,
 } from "./callbacks";
@@ -1192,7 +1192,7 @@ export function registerCmoMcpPrimitivesSurface(
           threadPartCount: created.threadPartCount,
           requiresHumanApproval: true,
           nextAction:
-            "Call cuso_draft_manage(action='approve', postId=..., expectedRevision=...) to mint a single-use human approval link.",
+            "Call cuso_draft_manage(action='approve', postId=..., expectedRevision=...) to email the owner a single-use approval link.",
         });
       }),
   );
@@ -1313,7 +1313,7 @@ export function registerCmoMcpPrimitivesSurface(
       title:
         "Manage paused ad campaigns, pause active spend, or request approval",
       description:
-        "Pauses Google or Meta campaigns. For Meta only, creates paused campaigns, edits a paused budget or requests a single-use resume approval link. Manage Google Ads setup, launch and resume in CMO.",
+        "Pauses Google or Meta campaigns. For Meta only, creates paused campaigns, edits a paused budget or emails the owner a single-use resume approval link. Manage Google Ads setup, launch and resume in CMO.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         action: z.enum([
@@ -1537,17 +1537,20 @@ export function registerCmoMcpPrimitivesSurface(
           if (!campaign.ok) {
             return errorToolResult("conflict", campaign.message);
           }
-          const link = await createCmoHumanApprovalLink({
-            action: "resume_ad_campaign",
-            userId: caller.userId,
-            projectId: cuso.projectId,
-            workspaceId: cuso.workspaceId,
-            accountId: campaign.accountId,
-            campaignId: campaign.campaignId,
-            digest: campaign.digest,
-            requestUrl: context.requestUrl,
-            hostHeader: context.hostHeader,
-          });
+          const link = await emailCmoHumanApprovalLink(
+            {
+              action: "resume_ad_campaign",
+              userId: caller.userId,
+              projectId: cuso.projectId,
+              workspaceId: cuso.workspaceId,
+              accountId: campaign.accountId,
+              campaignId: campaign.campaignId,
+              digest: campaign.digest,
+              requestUrl: context.requestUrl,
+              hostHeader: context.hostHeader,
+            },
+            cuso.businessName,
+          );
           return jsonToolResult({
             status: "approval_required",
             projectId: cuso.projectId,
@@ -1559,65 +1562,17 @@ export function registerCmoMcpPrimitivesSurface(
             ).text,
             dailyBudget: campaign.dailyBudget,
             currency: campaign.currency,
-            approvalUrl: link.approvalUrl,
             expiresAt: link.expiresAt,
             instructions:
-              "Send approvalUrl directly to the human owner. The page shows the Meta campaign's budget, audience, ad texts and landing page; any change to them before approval voids the link (ADR 0077).",
+              "The approval link was emailed to the owner's account address; it is not returned here. Tell them to open that email before it expires. The page shows the Meta campaign's budget, audience, ad texts and landing page; any change to them before approval voids the link (ADR 0077).",
           });
         }
 
-        if (!args.reviewId || args.index === undefined) {
-          return errorToolResult(
-            "invalid_input",
-            "reviewId and index are required for action='request_tuning_approval'.",
-          );
-        }
-        const reviews = await cmoAdReviews({
-          userId: caller.userId,
-          projectId: cuso.projectId,
-        });
-        const review = reviews.find((item) => item.id === args.reviewId);
-        const proposal = review?.proposals[args.index];
-        if (
-          !review ||
-          !proposal ||
-          review.decisions.some((decision) => decision.index === args.index)
-        ) {
-          return errorToolResult(
-            "conflict",
-            "That search optimization proposal has expired or was already reviewed.",
-          );
-        }
-        const link = await createCmoHumanApprovalLink({
-          action: "apply_ad_tuning",
-          userId: caller.userId,
-          projectId: cuso.projectId,
-          workspaceId: cuso.workspaceId,
-          reviewId: review.id,
-          index: args.index,
-          campaignId: review.campaignId,
-          campaignName: review.name,
-          proposalAction: proposal.action,
-          text: proposal.text,
-          criterion: proposal.criterion,
-          fromMicros: proposal.fromMicros,
-          toMicros: proposal.toMicros,
-          requestUrl: context.requestUrl,
-          hostHeader: context.hostHeader,
-        });
-        return jsonToolResult({
-          status: "approval_required",
-          projectId: cuso.projectId,
-          reviewId: review.id,
-          index: args.index,
-          campaignName: clipUntrustedText(review.name, ADS_TEXT_MAX_CHARS).text,
-          proposalAction: proposal.action,
-          text: clipUntrustedText(proposal.text, ADS_TEXT_MAX_CHARS).text,
-          approvalUrl: link.approvalUrl,
-          expiresAt: link.expiresAt,
-          instructions:
-            "Send approvalUrl directly to the human owner to confirm applying this live search ad change (ADR 0077).",
-        });
+        // decideCmoAdChange refuses every apply, so no approval link is sent.
+        return errorToolResult(
+          "conflict",
+          "Keyword changes are unavailable for managed Google Ads.",
+        );
       }),
   );
 
@@ -1714,7 +1669,7 @@ export function registerCmoMcpPrimitivesSurface(
       title:
         "Configure newsletter, draft issues, test-send, or request send approval",
       description:
-        "Sets a newsletter up the first time (name, senderName, replyTo) and renames it; on an existing newsletter the sender, reply address, brand and welcome email are owner-only. Also custom sending domain setup/verification, Markdown or AI-drafted issues, owner-only test sends, issue cancellation, or mints single-use human approval links to send/schedule an issue (ADR 0077). add_subscriber only sends the person a confirmation email: they join the list when they confirm. Results carry subscriber counts, never the people on the list.",
+        "Sets a newsletter up the first time (name, senderName, replyTo) and renames it; on an existing newsletter the sender, reply address, brand and welcome email are owner-only. Also custom sending domain setup/verification, Markdown or AI-drafted issues, owner-only test sends, issue cancellation, or emails the owner a single-use approval link to send/schedule an issue (ADR 0077). add_subscriber only sends the person a confirmation email: they join the list when they confirm. Results carry subscriber counts, never the people on the list.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         action: z.enum([
@@ -2047,19 +2002,22 @@ export function registerCmoMcpPrimitivesSurface(
           );
         }
 
-        const link = await createCmoHumanApprovalLink({
-          action: "send_newsletter_issue",
-          userId: caller.userId,
-          projectId: cuso.projectId,
-          workspaceId: cuso.workspaceId,
-          issueId: issue.id,
-          expectedRevision: issue.revision,
-          digest: snapshot.digest,
-          ...(args.scheduledAt ? { scheduledAt: args.scheduledAt } : {}),
-          ...(args.timezone ? { timezone: args.timezone } : {}),
-          requestUrl: context.requestUrl,
-          hostHeader: context.hostHeader,
-        });
+        const link = await emailCmoHumanApprovalLink(
+          {
+            action: "send_newsletter_issue",
+            userId: caller.userId,
+            projectId: cuso.projectId,
+            workspaceId: cuso.workspaceId,
+            issueId: issue.id,
+            expectedRevision: issue.revision,
+            digest: snapshot.digest,
+            ...(args.scheduledAt ? { scheduledAt: args.scheduledAt } : {}),
+            ...(args.timezone ? { timezone: args.timezone } : {}),
+            requestUrl: context.requestUrl,
+            hostHeader: context.hostHeader,
+          },
+          cuso.businessName,
+        );
 
         return jsonToolResult({
           status: "approval_required",
@@ -2070,10 +2028,9 @@ export function registerCmoMcpPrimitivesSurface(
           fromAddress: domain.fromAddress,
           activeSubscribers,
           scheduledAt: args.scheduledAt ?? null,
-          approvalUrl: link.approvalUrl,
           expiresAt: link.expiresAt,
           instructions:
-            "Send approvalUrl directly to the human owner. The page shows the whole issue, sender, reply address and recipient count; a change to any of them, or to the number of subscribers, voids the link (ADR 0077).",
+            "The approval link was emailed to the owner's account address; it is not returned here. Tell them to open that email before it expires. The page shows the whole issue, sender, reply address and recipient count; a change to any of them, or to the number of subscribers, voids the link (ADR 0077).",
         });
       }),
   );

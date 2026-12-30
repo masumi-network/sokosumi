@@ -302,7 +302,14 @@ function TasksBoard(props: TasksBoardProps) {
                 className="flex-1"
                 title={tTasks("List.empty.title")}
                 description={tTasks("List.empty.description")}
-                action={canCreateTask ? <NewTaskButton /> : undefined}
+                action={
+                  // A phone has the round New task button at the bottom.
+                  canCreateTask ? (
+                    <div className="max-md:hidden">
+                      <NewTaskButton />
+                    </div>
+                  ) : undefined
+                }
               />
             ) : showFilteredEmpty ? (
               emptySearch ? (

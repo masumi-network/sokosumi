@@ -38,8 +38,8 @@ import { type CapturedUpload, uploads } from "@/test/source-import-blob-store";
  *    *template*. `DATABASE_URL` is never read, so enabling the other opt-in
  *    Postgres suites cannot drag this one onto a shared database.
  * 2. The operator must separately affirm
- *    `FILES_IMPORT_TEST_DATABASE_DISPOSABLE=true`. No deployment, CI job or
- *    `.env` sets that, so it cannot be satisfied by accident.
+ *    `FILES_IMPORT_TEST_DATABASE_DISPOSABLE=true`. Only the nightly workflow
+ *    sets that, on its own container.
  * 3. `beforeAll` issues `CREATE DATABASE ... TEMPLATE ...` and points
  *    `DATABASE_URL` at the copy. The database is seconds old and its name
  *    carries a fresh UUID, so no other process knows it exists, let alone

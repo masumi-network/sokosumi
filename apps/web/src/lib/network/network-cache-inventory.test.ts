@@ -546,6 +546,7 @@ src/app/(app)/competitors/components/competitors-watch-list.tsx#CompetitorsWatch
 src/app/(app)/components/go-to-search-groups.tsx#GoToSearchList|query-wrapper|useScopeProjects|1
 src/app/(app)/components/go-to-search-groups.tsx#useScheduleAndCoworkerSearch|query|useQuery|1
 src/app/(app)/components/go-to-search-groups.tsx#useScheduleAndCoworkerSearch|query|useQuery|2
+src/app/(app)/components/go-to-search-groups.tsx#useTeammateSearch|query|useQuery|1
 src/app/(app)/components/notification-browser-permission-primer.tsx#NotificationBrowserPermissionPrimer|query-wrapper|getMyPreferencesQueryOptions|1
 src/app/(app)/components/notification-browser-permission-primer.tsx#NotificationBrowserPermissionPrimer|query|useQuery|1
 src/app/(app)/components/project-scope/project-scope-menu.tsx#ProjectScopeMenu|query-wrapper|useScopeProjects|1
@@ -1036,6 +1037,7 @@ src/app/share/(page)/files/[token]/password-form.tsx#SharedFilesPasswordForm/<ca
 src/app/share/rooms/[token]/room-sign-in.tsx#RoomSignIn/post|fetch|fetch|1
 src/app/share/rooms/[token]/room-viewer.tsx#RoomQuestions/<callback>|fetch|fetch|1
 src/app/share/rooms/[token]/room-viewer.tsx#RoomViewer/<callback>|fetch|fetch|1
+src/components/admin/cmo-review/cmo-review-brand-panel.tsx#CmoReviewBrandPanel|query|useQuery|1
 src/components/admin/evals/eval-run-cases.tsx#EvalRunCases|map|Map|1
 src/components/admin/matched-channels/matched-channels-hub.tsx#MatchedChannelsHub|query|useQuery|1
 src/components/admin/soko-bots/admin-soko-bot-chat-view.client.tsx#<module>|map|Map|1
@@ -1152,6 +1154,7 @@ src/hooks/effects/use-push-recovery.ts#readRecoveryStamp|storage|getItem|1
 src/hooks/effects/use-push-recovery.ts#writeRecoveryStamp|storage|removeItem|1
 src/hooks/effects/use-push-recovery.ts#writeRecoveryStamp|storage|setItem|1
 src/hooks/effects/use-refresh-prefetched-page.ts#<module>|map|Map|1
+src/hooks/effects/use-remembered-project-scope.ts#forgetProjectScopes|storage|removeItem|1
 src/hooks/effects/use-remembered-project-scope.ts#readRememberedScope|storage|getItem|1
 src/hooks/effects/use-remembered-project-scope.ts#writeRememberedScope|storage|removeItem|1
 src/hooks/effects/use-remembered-project-scope.ts#writeRememberedScope|storage|setItem|1

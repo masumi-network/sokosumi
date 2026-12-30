@@ -539,7 +539,7 @@ test("create, rename, archive, restore and complete a task", async ({
   // Back on the board: a card without tags has no empty tags line. Only
   // cards count: the task page stays in the DOM, hidden, and its Auto
   // tags section can say "No tags yet".
-  await page.getByRole("link", { name: /^Back( to tasks)?$/ }).click();
+  await page.getByRole("link", { name: /^Back( to tasks)?$/i }).click();
   const task = page.getByRole("link", { name: LONG_NAME });
   await expect(task).toBeVisible();
   await expect(
@@ -704,7 +704,7 @@ test("create, rename, archive, restore and complete a task", async ({
     `the archived Task's frame moves when it loads (top ${detail.shellTop} -> ${detail.loadedTop}px)`,
   ).toBe(detail.shellTop);
   await page
-    .getByRole("link", { name: "Archived tasks" })
+    .getByRole("link", { name: "Archived tasks", exact: true })
     .filter({ visible: true })
     .click();
   await page.getByRole("button", { name: `Restore ${LONG_NAME}` }).click();
@@ -920,7 +920,8 @@ test("archived rows open where the loading frame drew them", async ({
       ).toBeVisible();
     },
     shellSelector: "ul > li:has(.animate-pulse)",
-    loadedSelector: "main ul > li:has(a)",
+    // Not the phone's bottom bar, which is also a list of links in main.
+    loadedSelector: "main ul:not(nav ul) > li:has(a)",
     shellChecks: {
       heading: "h1",
       search: 'input[type="search"]',

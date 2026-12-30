@@ -10,10 +10,9 @@ import {
 
 import { validateCoworkerDisplayActionInput } from "@/lib/actions/coworkers/apply-display-action-input";
 import type { ActionError } from "@/lib/actions/errors/action-error";
+import { toAdminActionError } from "@/lib/actions/errors/admin-action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { assertAdminSession } from "@/lib/auth/admin-access";
-import { isAdminAccessRequiredError } from "@/lib/auth/errors";
-import { toCoreApiActionError } from "@/lib/clients/core.client";
 import {
   ADMIN_COWORKER_CAPABILITIES,
   type AdminCoworkerCapability,
@@ -37,17 +36,6 @@ function revalidateAdminCoworkerRoutes(coworkerId?: string) {
   if (coworkerId) {
     revalidatePath(`/admin/coworkers/${coworkerId}`);
   }
-}
-
-function mapCoreError(error: unknown): ActionError {
-  if (isAdminAccessRequiredError(error)) {
-    return {
-      code: CommonErrorCode.UNAUTHORIZED,
-      message: error.message,
-    };
-  }
-
-  return toCoreApiActionError(error);
 }
 
 interface UpdateAdminCoworkerDisplayParameters extends AuthenticatedRequest {
@@ -81,7 +69,7 @@ export const updateAdminCoworkerDisplayAction = withSession<
     revalidateAdminCoworkerRoutes(validatedInput.value.id);
     return toActionResult(ok(result));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -165,7 +153,7 @@ export const updateAdminCoworkerControlsAction = withSession<
     revalidateAdminCoworkerRoutes(id);
     return toActionResult(ok({ coworker }));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -196,7 +184,7 @@ export const updateAdminCoworkerWhitelistAction = withSession<
     revalidateAdminCoworkerRoutes(id);
     return toActionResult(ok({ coworker }));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -223,7 +211,7 @@ export const archiveAdminCoworkerAction = withSession<
     revalidateAdminCoworkerRoutes(id);
     return toActionResult(ok({ coworker }));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -250,7 +238,7 @@ export const unarchiveAdminCoworkerAction = withSession<
     revalidateAdminCoworkerRoutes(id);
     return toActionResult(ok({ coworker }));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -311,7 +299,7 @@ export const grantAdminCoworkerEarlyAccessAction = withSession<
     revalidateAdminCoworkerRoutes(parsed.data.coworkerId);
     return toActionResult(ok({ accessId: access.id, status: access.status }));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });
 
@@ -339,6 +327,6 @@ export const revokeAdminCoworkerEarlyAccessAction = withSession<
     revalidateAdminCoworkerRoutes(parsed.data.coworkerId);
     return toActionResult(ok({ accessId: access.id, status: access.status }));
   } catch (error) {
-    return toActionResult(err(mapCoreError(error)));
+    return toActionResult(err(toAdminActionError(error)));
   }
 });

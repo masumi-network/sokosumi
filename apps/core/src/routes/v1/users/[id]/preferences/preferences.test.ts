@@ -80,6 +80,7 @@ const SESSION_ADMIN: AuthenticationContext = {
   userId: "user_admin",
   organizationId: null,
   role: "admin",
+  authenticationMethod: "session",
 };
 
 function createPreferencesApp(

@@ -6,7 +6,6 @@ import {
   type BrandSectionKey,
   companyUrl,
   fixPending,
-  openQuestions,
 } from "./brand-sections";
 
 const companies = [
@@ -64,28 +63,5 @@ describe("BRAND_SECTIONS and BRAND_GROUPS", () => {
 
     const grouped = BRAND_GROUPS.flatMap((group) => group.keys);
     expect([...grouped].sort()).toEqual([...keys].sort());
-
-    const questions = openQuestions({
-      useCases: {
-        answer: "Automates deployment workflows.",
-        findings: [],
-        openQuestions: ["Which vertical converts fastest?"],
-      },
-      technology: {
-        answer: "REST and GraphQL APIs.",
-        findings: [],
-        openQuestions: ["Is SOC 2 Type II live?"],
-      },
-      team: {
-        answer: "Founded by two engineers.",
-        findings: [],
-        openQuestions: ["Who speaks for the brand?"],
-      },
-    });
-    expect(questions.map((entry) => entry.key)).toEqual([
-      "useCases",
-      "technology",
-      "team",
-    ]);
   });
 });

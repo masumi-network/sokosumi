@@ -11,6 +11,7 @@ import {
   requireCoworkerChatCapabilityInWorkspace,
   requireTaskAssignableCoworker,
   requireTaskMoveAccess,
+  requireTaskOwnership,
   requireTaskReadForWorkspace,
   requireTaskWriteAccess,
 } from "@/helpers/access-control";
@@ -111,6 +112,64 @@ describe.skipIf(!enabled)("private work against PostgreSQL", () => {
     await expect(
       requireTaskMoveAccess(userContext(memberId), task.id, prisma),
     ).rejects.toThrow("Task not found");
+  });
+
+  it("lets an Owner act on a Task only while they belong to its Workspace", async () => {
+    const formerId = randomUUID();
+    await createUser(formerId);
+    const personal = await prisma.workspace.create({
+      data: { userId: formerId },
+    });
+    const createTask = (workspace: string, visibility: TaskVisibility) =>
+      prisma.task.create({
+        data: {
+          ownerId: formerId,
+          creatorUserId: formerId,
+          workspaceId: workspace,
+          name: "Membership fixture",
+          visibility,
+        },
+      });
+    const organizationTasks = [
+      await createTask(workspaceId, TaskVisibility.PUBLIC),
+      await createTask(workspaceId, TaskVisibility.PRIVATE),
+    ];
+    const personalTask = await createTask(personal.id, TaskVisibility.PRIVATE);
+    const checks = [
+      requireTaskOwnership,
+      requireTaskWriteAccess,
+      requireTaskMoveAccess,
+    ];
+    const membership = { userId: formerId, organizationId, role: "member" };
+
+    try {
+      await prisma.member.create({ data: membership });
+      for (const check of checks) {
+        for (const task of [...organizationTasks, personalTask]) {
+          await expect(
+            check(userContext(formerId), task.id, prisma),
+          ).resolves.toMatchObject({ id: task.id });
+        }
+      }
+
+      await prisma.member.deleteMany({ where: { userId: formerId } });
+      for (const check of checks) {
+        for (const task of organizationTasks) {
+          await expect(
+            check(userContext(formerId), task.id, prisma),
+            `${check.name} ${task.visibility}`,
+          ).rejects.toThrow("Task not found");
+        }
+        await expect(
+          check(userContext(formerId), personalTask.id, prisma),
+        ).resolves.toMatchObject({ id: personalTask.id });
+      }
+    } finally {
+      await prisma.task.deleteMany({ where: { ownerId: formerId } });
+      await prisma.member.deleteMany({ where: { userId: formerId } });
+      await prisma.workspace.delete({ where: { id: personal.id } });
+      await prisma.user.delete({ where: { id: formerId } });
+    }
   });
 
   it("offers a Coworker only for a capability it has, where it has access", async () => {

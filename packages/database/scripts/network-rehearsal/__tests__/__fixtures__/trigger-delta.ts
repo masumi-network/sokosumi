@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Client } from "pg";
@@ -82,21 +85,42 @@ export async function splitFunctions(db: Client, schema: string) {
 }
 
 export async function buildAssetSplit(url: string) {
-  const script = fileURLToPath(
-    new URL("../../../split-network-layout.sh", import.meta.url),
-  );
-  await promisify(execFile)(
-    "bash",
-    ["-c", 'exec "$1" "$NETWORK_REHEARSAL_TEST_DATABASE_URL"', "split", script],
-    {
-      env: {
-        ...process.env,
-        NETWORK_REHEARSAL_TEST_DATABASE_URL: url,
-        ...(process.env.GITHUB_ACTIONS === "true" && {
-          PSQL: "docker exec -i postgres psql",
-          PG_DUMP: "docker exec postgres pg_dump",
-        }),
+  // The script reads the placement beside it. A database from before the move
+  // has the frozen placement, not today's.
+  const root = await mkdtemp(join(tmpdir(), "network-asset-split-"));
+  const packageRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+  const script = join(root, "scripts/split-network-layout.sh");
+  try {
+    await cp(join(packageRoot, "scripts/split-network-layout.sh"), script);
+    await cp(
+      join(packageRoot, "prisma/network-layout"),
+      join(root, "prisma/network-layout"),
+      { recursive: true },
+    );
+    await cp(
+      join(packageRoot, "network-migrations/switch-placement.json"),
+      join(root, "prisma/network-tables.json"),
+    );
+    await promisify(execFile)(
+      "bash",
+      [
+        "-c",
+        'exec "$1" "$NETWORK_REHEARSAL_TEST_DATABASE_URL"',
+        "split",
+        script,
+      ],
+      {
+        env: {
+          ...process.env,
+          NETWORK_REHEARSAL_TEST_DATABASE_URL: url,
+          ...(process.env.GITHUB_ACTIONS === "true" && {
+            PSQL: "docker exec -i postgres psql",
+            PG_DUMP: "docker exec postgres pg_dump",
+          }),
+        },
       },
-    },
-  );
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 }

@@ -232,11 +232,19 @@ jobs:
         # files in the drift suite), which exceeded vitest's 30 s hook timeout.
         # Keep template copies in memory on this runner. Test Packages uses
         # its own disk-backed container for the larger migration fixtures.
+        # The pull gets a loop of its own: Docker Hub sometimes refuses it.
+        # "Wait for PostgreSQL" ends the job when the database never comes up.
         run: >-
-          nohup docker run --name postgres --publish 5432:5432
+          nohup sh -c 'until docker pull --quiet pgvector/pgvector:pg17; do sleep 5; done;
+          exec docker run --name postgres --publish 5432:5432
           --tmpfs /var/lib/postgresql/data:rw,size=3g
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
-          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off > /tmp/postgres.log 2>&1 &
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off' > /tmp/postgres.log 2>&1 &
+
+      - name: Start Redis
+        run: >-
+          nohup docker run --name redis --publish 6379:6379
+          redis:8-alpine > /tmp/redis.log 2>&1 &
 
       - &checkout
         name: Checkout repository
@@ -283,10 +291,9 @@ jobs:
       # it needs `SOK939_TEST_DATABASE_URL` and a separate database that no
       # job provisions, and it throws during collection instead of skipping.
       #
-      # This step covers Core only. The packages job below runs the
-      # `job-sync`, `prisma-subsets` and network-deploy suites of
-      # `@sokosumi/database`. No job sets `IMAGE_STUDIO_TEST_DATABASE_URL`,
-      # so `image-studio-concurrency.postgres.test.ts` there never runs.
+      # This step covers Core only. A later step runs three suites of
+      # `@sokosumi/database`; the packages job below runs its `job-sync`,
+      # `prisma-subsets` and network-deploy suites.
       #
       # These files must not share a database: through it they share one
       # job queue. `leaseNextFileIndexJob` takes a pipeline and no
@@ -332,6 +339,31 @@ jobs:
             exit 1
           fi
           pnpm --filter core exec tsx scripts/split-layout-pending.mts "$report"
+
+      # Core's Lua scripts against a real Redis. They skip in `Test Core`.
+      - name: Test Core against Redis
+        if: ${{ !cancelled() }}
+        env:
+          REDIS_TEST_URL: "redis://localhost:6379"
+        run: |
+          timeout 60 bash -c 'until docker exec redis redis-cli ping; do sleep 1; done' || { cat /tmp/redis.log; exit 1; }
+          pnpm --filter core --fail-if-no-match test .redis.test.ts --passWithNoTests=false
+
+      # The suites of `@sokosumi/database` that need the built baselines.
+      # `vitest run` ignores a name that matches nothing, so check each first.
+      - name: Test the database package against PostgreSQL
+        if: ${{ !cancelled() }}
+        run: |
+          files=(
+            src/client.postgres.test.ts
+            src/helpers/history-feed-db.test.ts
+            src/helpers/image-studio-concurrency.postgres.test.ts
+          )
+          for file in "${files[@]}"; do
+            test -f "packages/database/$file" || { echo "Missing $file"; exit 1; }
+          done
+          RUN_DATABASE_INTEGRATION_TESTS=true pnpm --filter @sokosumi/database --fail-if-no-match \
+            exec vitest run --passWithNoTests=false "${files[@]}"
 
       # PREPARE resolves converted SQL against the split schemas without executing it.
       - name: Prepare raw SQL on the split layout
@@ -391,10 +423,13 @@ jobs:
       # started when the database steps below are skipped.
       - name: Start PostgreSQL
         if: env.DATABASE_STEPS == 'true'
+        # The pull gets a loop of its own: Docker Hub sometimes refuses it.
+        # "Wait for PostgreSQL" ends the job when the database never comes up.
         run: >-
-          nohup docker run --name postgres --publish 5432:5432
+          nohup sh -c 'until docker pull --quiet pgvector/pgvector:pg17; do sleep 5; done;
+          exec docker run --name postgres --publish 5432:5432
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
-          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off > /tmp/postgres.log 2>&1 &
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off' > /tmp/postgres.log 2>&1 &
 
       # Depth 2 also fetches the parents of the PR merge commit, which the
       # migration check below reads.

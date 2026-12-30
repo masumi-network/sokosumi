@@ -15,6 +15,7 @@ import {
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "./app-shell-safe-area";
 import { AppSidebarFallback } from "./app-sidebar-fallback";
+import { NoticeDialogProvider } from "./notice-dialog-context";
 import {
   RailWorkspaceCell,
   SidebarWorkspaceRow,
@@ -87,7 +88,12 @@ export function AppShellLoadingFrame({
               >
                 <NotificationFallbackProvider>
                   <OrganizationSeatContext value={false}>
-                    <AppMobileChrome>{children}</AppMobileChrome>
+                    <NoticeDialogProvider
+                      announcementNotices={[]}
+                      legalNotices={[]}
+                    >
+                      <AppMobileChrome>{children}</AppMobileChrome>
+                    </NoticeDialogProvider>
                   </OrganizationSeatContext>
                 </NotificationFallbackProvider>
               </AccountNoticeProvider>

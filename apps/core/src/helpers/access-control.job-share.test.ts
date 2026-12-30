@@ -53,6 +53,12 @@ function createTransactionClient() {
     sokoBot: {
       findFirst: vi.fn(),
     },
+    workspace: {
+      findUnique: vi.fn().mockResolvedValue({ organizationId: "org_123" }),
+    },
+    member: {
+      findUnique: vi.fn().mockResolvedValue({ id: "member_row" }),
+    },
   } as unknown as Prisma.TransactionClient;
 }
 
@@ -101,6 +107,7 @@ describe("requireJobShareCollaboration", () => {
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
       id: "job_123",
       ownerId: "other_member_789",
+      workspaceId: organizationWorkspaceId,
       taskId: null,
     } as never);
 
@@ -208,6 +215,7 @@ describe("requireJobShareCollaboration", () => {
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
       id: "job_123",
       ownerId: "member_456",
+      workspaceId: organizationWorkspaceId,
       taskId: null,
     } as never);
 
@@ -269,6 +277,7 @@ describe("requireJobShareCollaboration", () => {
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
       id: "job_123",
       ownerId: "member_456",
+      workspaceId: organizationWorkspaceId,
       taskId: null,
     } as never);
 
@@ -286,6 +295,7 @@ describe("requireJobShareCollaboration", () => {
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
       id: "job_123",
       ownerId: "other_member_789",
+      workspaceId: organizationWorkspaceId,
       taskId: "tsk_123",
     } as never);
     vi.mocked(tx.task.findFirst).mockResolvedValueOnce({
@@ -306,6 +316,7 @@ describe("requireJobShareCollaboration", () => {
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
       id: "job_123",
       ownerId: "other_member_789",
+      workspaceId: organizationWorkspaceId,
       taskId: "tsk_123",
     } as never);
     vi.mocked(tx.task.findFirst).mockResolvedValueOnce({
@@ -392,6 +403,7 @@ describe("requireJobShareCollaboration", () => {
         {
           id: "job_123",
           ownerId: "other_member_789",
+          workspaceId: organizationWorkspaceId,
           taskId: "tsk_123",
         },
       ]);

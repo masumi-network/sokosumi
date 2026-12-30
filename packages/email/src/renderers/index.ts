@@ -1,5 +1,6 @@
 export {
   renderChatRoomInvitationEmail,
+  renderEmailChangeRequestedEmail,
   renderEmailCodeEmail,
   renderOrganizationInvitationEmail,
   renderResetPasswordEmail,
@@ -10,6 +11,7 @@ export {
   renderCusoLowCreditsEmail,
   renderLowBalanceEmail,
 } from "./billing.js";
+export { renderCmoApprovalRequestEmail } from "./cmo-approval-request.js";
 export { renderCmoChangesLiveEmail } from "./cmo-changes-live.js";
 export { renderCmoPostTodayEmail } from "./cmo-post-today.js";
 export { renderCmoSignupRecoveryEmail } from "./cmo-signup-recovery.js";

@@ -45,10 +45,7 @@ Current bounds: 100 columns, 10,000 rows including archived rows, 100 rows per m
 
 ## Local verification
 
-Use a disposable local database named `native_tables` with all migrations applied. Do not point the integration suite at a shared or production database.
-
 ```sh
-RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://USER@127.0.0.1:PORT/native_tables pnpm --filter core test src/helpers/data-table.integration.test.ts src/helpers/data-table-bounds.integration.test.ts src/helpers/data-table-review.integration.test.ts --maxWorkers=1
 pnpm --filter core test src/services/__tests__/soko-bot-tables.test.ts src/services/soko-bot-runtime.service.test.ts --maxWorkers=1
 pnpm --filter web test 'src/app/(app)/drive/' --maxWorkers=1
 pnpm --filter @sokosumi/utils test --maxWorkers=1
@@ -60,6 +57,6 @@ On memory-constrained hosts, use `GOMEMLIMIT=1000MiB GOMAXPROCS=2 pnpm --filter 
 
 For browser proof, use `.cursor/skills/verify-sokosumi/bin/verify-sokosumi launch`, `doctor` and `sign-in`, then Files → Tables. The harness requires its own portless HTTPS proxy on 443, a browser installation and valid test authentication. Do not stop another checkout's proxy, reuse production credentials or invent signup accounts to bypass those prerequisites. Check keyboard draft/conflict handling, light/dark themes, mobile horizontal overflow, import retries, source history, archived rows/tables, selected-row task links and progressive writes.
 
-`data-table-review.integration.test.ts` adds authenticated HTTP task-boundary tests, task-context retry fingerprints, null/type/undo invariants, and a 100-row × 100-column patch plus undo with 10,000 audited cells. Audit persistence uses one parameterized JSONB recordset insert; the normal 5-second transaction deadline is unchanged. Component tests cover polling row removal, lost-ack mutation retries, byte-bounded imports, enrichment correction and typed filters. Runtime receipt tests use actual `executeTool` dispatch.
+`data-table-review.postgres.test.ts` adds authenticated HTTP task-boundary tests, task-context retry fingerprints, null/type/undo invariants, and a 100-row × 100-column patch plus undo with 10,000 audited cells. Audit persistence uses one parameterized JSONB recordset insert; the normal 5-second transaction deadline is unchanged. Component tests cover polling row removal, lost-ack mutation retries, byte-bounded imports, enrichment correction and typed filters. Runtime receipt tests use actual `executeTool` dispatch.
 
-Run the Core integration files with the isolated `native_tables` database above and `--testTimeout=20000 --hookTimeout=20000` for dynamic auth initialization (this does not change the database transaction deadline). If Vitest temporary module files disappear between workers, use `--fsModuleCache --fsModuleCachePath <worktree-owned-ignored-directory>`; do not change other checkouts or shared services. Authenticated browser acceptance and live-provider acceptance are separate from this suite.
+`Test Core PostgreSQL` runs `data-table*.postgres.test.ts` and `soko-bot-table-recovery.postgres.test.ts`; run them locally as [Core testing](agents/core-testing.md#postgresql-suites-run-on-the-split-layout) describes, on a disposable database. If Vitest temporary module files disappear between workers, use `--fsModuleCache --fsModuleCachePath <worktree-owned-ignored-directory>`; do not change other checkouts or shared services. Authenticated browser acceptance and live-provider acceptance are separate from this suite.

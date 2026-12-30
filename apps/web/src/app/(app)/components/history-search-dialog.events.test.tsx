@@ -49,6 +49,7 @@ vi.mock("@/lib/clients/core.browser.client", () => {
     coreClient: {
       getHistory: getHistoryMock,
       searchCalendarEvents: searchCalendarEventsMock,
+      listChatPeople: async () => ({ data: [], meta: {} }),
       listTaskSchedules: async () => ({ data: [] }),
       getTaskScheduleAssignees: async () => ({
         data: { coworkers: [], sokoBot: null },
@@ -109,6 +110,10 @@ const labels = {
   schedulesGroup: "Schedules",
   coworkersGroup: "Coworkers",
   newTask: "New task",
+  teammatesGroup: "Teammates",
+  message: "Message",
+  messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
+  messageOpening: (name: string) => `Opening a chat with ${name}…`,
 };
 
 function meeting(
@@ -155,6 +160,7 @@ function renderDialog() {
         open
         onOpenChange={vi.fn()}
         activeOrganizationId="org-1"
+        currentUserId="user-me"
         labels={labels}
       />
     </QueryClientProvider>,

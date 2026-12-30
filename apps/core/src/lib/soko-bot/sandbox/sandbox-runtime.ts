@@ -123,6 +123,17 @@ function networkPolicy(turnId: string, token: string): NetworkPolicy {
   };
 }
 
+function isSandboxNotFound(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "response" in error &&
+    typeof error.response === "object" &&
+    error.response !== null &&
+    "status" in error.response &&
+    error.response.status === 404
+  );
+}
+
 /** A cutover obligation is complete when the VM is gone or its lifetime has elapsed. */
 export async function confirmTurnSandboxStopped(
   turnId: string,
@@ -144,15 +155,7 @@ export async function confirmTurnSandboxStopped(
       signal,
     });
   } catch (error) {
-    if (
-      error instanceof Error &&
-      "response" in error &&
-      typeof error.response === "object" &&
-      error.response !== null &&
-      "status" in error.response &&
-      error.response.status === 404
-    )
-      return;
+    if (isSandboxNotFound(error)) return;
     throw error;
   }
   const ended = ["stopped", "failed", "aborted"];
@@ -193,11 +196,16 @@ async function workspaceDrive(sokoBotId: string): Promise<Drive> {
   });
   const holder = drive.currentSandboxName;
   if (holder) {
-    const sandbox = await Sandbox.get({
-      ...sandboxCredentials(),
-      name: holder,
-    });
-    await sandbox.stop();
+    try {
+      const sandbox = await Sandbox.get({
+        ...sandboxCredentials(),
+        name: holder,
+      });
+      await sandbox.stop();
+    } catch (error) {
+      // Vercel deletes a stopped non-persistent VM after 14 idle days.
+      if (!isSandboxNotFound(error)) throw error;
+    }
   }
   return drive;
 }
@@ -224,6 +232,8 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
     const sandbox = await Sandbox.create({
       ...sandboxCredentials(),
       name: turnSandboxName(input.turnId),
+      // Never resumed: a persistent VM leaves a billed snapshot for 30 days.
+      persistent: false,
       image: SANDBOX_IMAGE,
       region: SANDBOX_REGION,
       resources: { vcpus: SANDBOX_VCPUS },

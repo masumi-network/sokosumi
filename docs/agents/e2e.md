@@ -92,7 +92,7 @@ Nearly every page shares `PageHeader` and `PageEmpty` (`DESIGN.md`, Page header)
 
 - Use `touchBelowDesktop` for touch-only controls. In touch contexts send chat messages with **Send message**, not `Enter`.
 - To reach Tasks from `/chat`: desktop rail link **Work**; tablet rail button **Work**, then link **Tasks**; phone bottom nav link **Tasks**.
-- Agents: phone You page **Marketplace**; tablet **Work** panel **Agents**; desktop Chats sidebar **Soko Bots**.
+- Agents: phone **Menu** row **Agents**; tablet **Work** panel **Agents**; desktop Chats sidebar **Soko Bots**.
 - **Calendar** is on the rail above phone width; **Agenda** is a calendar view on phone and a layer under **Show** above it.
 - To open the Task composer: phone **Create task** button; wider screens **Show sidebar** if collapsed, then **New task**.
 - On phone `/chat` is Home; channels are at `/chat/rooms`.

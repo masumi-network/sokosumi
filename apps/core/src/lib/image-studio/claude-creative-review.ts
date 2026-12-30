@@ -51,7 +51,7 @@ export interface ClaudeCreativeReviewResult {
   modelId: string;
 }
 
-function extractGatewayCostUsd(providerMetadata: unknown): number {
+export function extractGatewayCostUsd(providerMetadata: unknown): number {
   const raw = (
     providerMetadata as {
       gateway?: { cost?: number | string; marketCost?: number | string };

@@ -27,7 +27,12 @@ export function createPrismaClient(
       : poolOrUrl,
     options,
   );
-  return new PrismaClient({ adapter });
+  // No default read returns the admin who made a grant, so no response can
+  // hand it to the credit's owner. Ask for it with `select` or `omit: false`.
+  return new PrismaClient({
+    adapter,
+    omit: { creditBucket: { grantedByUserId: true } },
+  });
 }
 
 type PgAdapter = Awaited<ReturnType<PrismaPg["connect"]>>;

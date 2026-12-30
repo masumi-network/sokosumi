@@ -4,8 +4,6 @@
       "close": "Close",
       "commandPaletteTitle": "Command palette",
       "commandPaletteDescription": "Search for a command to run…",
-      "sidebarTitle": "Sidebar",
-      "sidebarDescription": "Displays the mobile sidebar.",
       "pagination": "Pagination",
       "colorPlaceholder": "Select color",
       "presetColors": "Preset colors",
@@ -1183,7 +1181,7 @@
       "kind": {
         "task": "Task",
         "task_schedule": "Task schedule",
-        "bot_schedule": "Bot follow-up",
+        "bot_schedule": "Schedule",
         "social_post": "Social post",
         "studio_job": "Studio generation",
         "job": "Agent result",
@@ -1793,7 +1791,7 @@
           "description": "Set a new password for your account"
         },
         "title": "Reset password",
-        "description": "Enter your new password below",
+        "description": "Enter your new password below. This signs you out on all devices and turns off your API keys. You can turn the keys on again under Developer.",
         "Form": {
           "submit": "Reset password",
           "success": "Password reset. You have been signed out on all devices.",
@@ -1837,21 +1835,19 @@
       "backTo": "Back to {client}"
     },
     "XEmailSignUp": {
-      "title": "Verify your email to continue with X",
+      "title": "Verify your email",
       "description": "Enter an email address for your Sokosumi account. We’ll send you a verification code.",
       "verify": "Verify email",
       "changeEmail": "Change email",
-      "expired": "This X sign-up has expired. Start again with X to get a new code.",
+      "expired": "This sign-up has expired. Start again to get a new code.",
       "restart": "Start again",
       "signIn": "Sign in",
       "alreadyRegistered": "Email already registered",
-      "titleCmo": "Verify your email",
       "descriptionCmo": "Enter the email for your CMO.xyz account. We’ll send you a code.",
-      "expiredCmo": "This sign-up has expired. Start again to get a new code.",
       "signInCmo": "Log in"
     },
     "SignInError": {
-      "xAccountExists": "This email already has a Sokosumi account. Sign in with your usual method, then connect X in Account Settings.",
+      "xAccountExists": "This email already has a Sokosumi account. Sign in with your usual method first. You can then connect more sign-in accounts in Account Settings.",
       "accountNotLinked": "This email already has an account. Log in with your password or an email code first, then connect Google or Microsoft in Account Settings.",
       "cancelled": "Sign-in was cancelled. Choose how you want to continue.",
       "generic": "We could not log you in. Please try again.",
@@ -2067,6 +2063,8 @@
           "suggestions": {
             "catchUp": "Catch me up",
             "teamWins": "What did we finish?",
+            "whatCanYouDo": "What can you do for me?",
+            "weeklyReminder": "Set a weekly reminder",
             "planTomorrow": "Plan tomorrow"
           },
           "failedReply": "{name} couldn't finish its last reply",
@@ -6557,7 +6555,7 @@
     },
     "HistorySearchDialog": {
       "title": "Search",
-      "description": "Search for tasks, tags, people, events, projects, channels, schedules, coworkers, jobs, job results, images or files",
+      "description": "Search for tasks, tags, people, teammates, events, projects, channels, schedules, coworkers, jobs, job results, images or files",
       "searchPlaceholder": "Search...",
       "empty": "No results found",
       "loading": "Loading...",
@@ -6582,7 +6580,11 @@
       "channelsGroup": "Channels",
       "schedulesGroup": "Schedules",
       "coworkersGroup": "Coworkers",
-      "newTask": "New task"
+      "newTask": "New task",
+      "teammatesGroup": "Teammates",
+      "message": "Message",
+      "messageFailed": "Couldn't open a chat with {name}",
+      "messageOpening": "Opening a chat with {name}…"
     },
     "NoticeDialog": {
       "defaultTitle": "Notice",
@@ -9352,8 +9354,6 @@
         "rewriteSuccess": "Saved and marked Alexa-Approved.",
         "regenerateFailed": "Could not queue regeneration. Please try again.",
         "regenerateSuccess": "Sent back for regeneration.",
-        "remainingCount": "{count} left",
-        "pendingCount": "{count} pending review",
         "allCaughtUpBadge": "All caught up",
         "reviewedCount": "{count} reviewed this session",
         "refresh": "Refresh",
@@ -9396,6 +9396,106 @@
           "facebook": "Facebook",
           "tiktok": "TikTok",
           "youtube": "YouTube"
+        },
+        "dueSoonCount": "{count} due in 48h",
+        "laterCount": "{count} later",
+        "dueSoonBadge": "Due in 48h",
+        "dueSoonEmptyTitle": "Nothing due in the next 48 hours.",
+        "dueSoonEmptyDescription": "{count, plural, one {# later post waits} other {# later posts wait}} below.",
+        "showLater": "Show {count, plural, one {# later post} other {# later posts}}",
+        "hideLater": "Hide later posts",
+        "reasonPlaceholder": "Reason (optional), kept on the history",
+        "pieceKindLabel": "Make it:",
+        "pieceKinds": {
+          "keep": "Same kind",
+          "image": "Image",
+          "video": "Video",
+          "text": "Text only"
+        },
+        "frames": {
+          "play": "Play from {time}"
+        },
+        "replaceMedia": {
+          "button": "Replace media",
+          "uploading": "Uploading {percent}%",
+          "success": "Media replaced. The post stays in the queue for approval.",
+          "successApproved": "Media replaced. The post stays approved, now in your name.",
+          "failed": "Could not replace the media."
+        },
+        "history": {
+          "title": "Already done",
+          "agent": "Agent",
+          "person": "Person",
+          "actions": {
+            "approved": "{name} approved",
+            "rewritten": "{name} rewrote the text",
+            "regenerated": "{name} sent it to be remade",
+            "flagged": "{name} asked for a human call",
+            "media_replaced": "{name} replaced the media"
+          },
+          "madeInto": "as {kind, select, image {an image} video {a video} other {text only}}",
+          "reason": "Why: {reason}",
+          "before": "Before",
+          "after": "After",
+          "mediaBefore": "Old media",
+          "mediaAfter": "New media"
+        },
+        "humanCalls": {
+          "title": "Needs a human call",
+          "description": "The review agent left these for a person. Acting on one closes the question.",
+          "count": "{count, plural, one {# human call} other {# human calls}}",
+          "flaggedBy": "Asked by {name} · {time}",
+          "approve": "Approve",
+          "cancelPost": "Cancel post",
+          "remake": "Remake",
+          "confirmRemake": "Send to remake",
+          "remakeNotePlaceholder": "Optional note for the remake",
+          "cancelTitle": "Cancel this post?",
+          "cancelDescription": "It will not go out. This is the same cancel the customer has in Social.",
+          "keep": "Keep it",
+          "failed": "Could not do that. Please try again.",
+          "done": {
+            "approve": "Approved.",
+            "cancel": "Post canceled.",
+            "remake": "Sent back to be remade."
+          }
+        },
+        "remaking": {
+          "title": "Remaking",
+          "description": "Sent back to Cuso. Each post returns to the queue when its new version is ready.",
+          "requestedBy": "asked by {name} · {time}",
+          "job": "Remaking {step}: {status}",
+          "waiting": "Remaking: waiting for Cuso to start"
+        },
+        "stuck": {
+          "title": "Stuck posts",
+          "description": "Posts past their time, failed, or held by the publisher, per workspace.",
+          "truncated": "Showing the first 2,000 stuck posts.",
+          "postCount": "{count, plural, one {# post} other {# posts}}",
+          "overdueCount": "{count} overdue",
+          "cancelOverdue": "Cancel overdue",
+          "confirmTitle": "Cancel {count, plural, one {# overdue post} other {# overdue posts}} for {name}?",
+          "confirmDescription": "They will not go out, even after the account is reconnected. Each one is canceled the way the customer would cancel it in Social.",
+          "confirmAction": "Cancel {count, plural, one {# post} other {# posts}}",
+          "keep": "Keep them",
+          "canceled": "{count, plural, one {# post canceled.} other {# posts canceled.}}",
+          "partial": "{canceled} canceled, {failed} could not be canceled.",
+          "failed": "Could not cancel the overdue posts."
+        },
+        "brand": {
+          "title": "Brand facts",
+          "loading": "Loading brand facts…",
+          "loadFailed": "Could not load the brand facts.",
+          "rules": "Customer rules",
+          "rulesEmpty": "No standing rules yet.",
+          "summary": "Brand",
+          "tone": "Tone",
+          "do": "Do",
+          "dont": "Don't",
+          "neverSay": "Never say",
+          "month": "Plan for {month}",
+          "goals": "Goals",
+          "brief": "Brief"
         }
       },
       "CmoWaitlist": {
@@ -9844,7 +9944,7 @@
         "signOutError": "Sign-out did not work. Try again.",
         "signOutOthers": "Sign out all other devices",
         "confirmTitle": "Sign out all other devices?",
-        "confirmDescription": "Every browser except this one is signed out within a few minutes. Sokosumi apps and the CLI must sign in again too.",
+        "confirmDescription": "Every browser except this one is signed out within a few minutes. Sokosumi apps and the CLI must sign in again too. A waiting email change is cancelled. Your API keys and passkeys keep working.",
         "confirmSignOut": "Sign out others",
         "cancel": "Cancel",
         "signedOutOthers": "Other devices signed out. They can stay open for a few more minutes."
@@ -9879,7 +9979,7 @@
         }
       },
       "SocialAccounts": {
-        "xLinkEmailRequired": "Verify your Sokosumi email before connecting X.",
+        "xLinkEmailRequired": "Verify your Sokosumi email before connecting this account.",
         "title": "Sign-in",
         "description": "Use these accounts to sign in.",
         "connected": "{provider} is connected",
@@ -11431,18 +11531,17 @@
     },
     "Channels": {
       "MobileNav": {
-        "backToRooms": "Back to rooms",
-        "allChats": "All chats",
         "tasks": "Tasks",
         "agents": "Agents",
         "chats": "Chats",
         "projects": "Projects",
         "chatsUnread": "Unread chats",
-        "you": "You",
+        "you": "Menu",
         "ariaLabel": "Main navigation",
         "backToChats": "Back to chats",
         "back": "Back",
-        "backToYou": "Back to You",
+        "backTo": "Back to {name}",
+        "backToYou": "Back to Menu",
         "goHome": "Go to home",
         "home": "Home"
       },
@@ -13901,8 +14000,8 @@
     },
     "You": {
       "Metadata": {
-        "title": "You",
-        "description": "Your account, workspace, credits, and settings"
+        "title": "Menu",
+        "description": "Every page, your workspace, account, credits, and settings"
       }
     },
     "Tables": {
@@ -17372,7 +17471,7 @@
       "unavailableBody": "This audit or selection is unavailable in this workspace. Check which workspace is open or return to the audit list.",
       "auditNotHereTitle": "This audit is not available in this workspace",
       "projectNotHereTitle": "This project is not available in this workspace",
-      "notHereBody": "It may belong to another workspace. Switch workspace in the sidebar, or open the audits of this workspace.",
+      "notHereBody": "It may belong to another workspace. Switch workspace, or open the audits of this workspace.",
       "workspaceSwitchPrompt": {
         "title": "This audit is in another workspace",
         "description": "\"{auditName}\" is in the <accountName>{account}</accountName> workspace. Switch workspace to open it, or add a new page in this workspace.",
