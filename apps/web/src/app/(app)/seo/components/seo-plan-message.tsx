@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useId } from "react";
+import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -15,6 +16,7 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { type SeoChatThreadMessage, SeoInlineChat } from "./seo-chat-panel";
+import { SeoAgentOrb } from "./seo-chat-turn";
 import { seoRankingSiteCount } from "./seo-competitors-model";
 import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPlanBriefBubble } from "./seo-plan-brief-bubble";
@@ -40,6 +42,7 @@ export function SeoPlanMessage({
   model,
   selected,
   message,
+  fallback,
   titleRef,
   pdf,
   status,
@@ -47,7 +50,8 @@ export function SeoPlanMessage({
 }: {
   model: SeoWorkspaceModel;
   selected: ReturnType<typeof useSelectedSeoPlan>;
-  message: SeoPlanMessageModel;
+  message: SeoPlanMessageModel | null;
+  fallback?: { node: ReactNode; key: string; at?: Date };
   /** Focus goes to the strategy headline when a prior control leaves the page. */
   titleRef: RefObject<HTMLHeadingElement | null>;
   /** The link to the audit's PDF. */
@@ -101,7 +105,7 @@ export function SeoPlanMessage({
   ].filter((part): part is string => part !== null);
 
   const planChatContext =
-    report && report.auditPlanChatAvailable !== false
+    message && report && report.auditPlanChatAvailable !== false
       ? {
           observationId: report.id,
           audience: report.auditPlanAudience ?? ("public" as const),
@@ -146,7 +150,7 @@ export function SeoPlanMessage({
       </div>
     ) : null;
 
-  const brief = (
+  const brief = message ? (
     <SeoPlanBriefBubble
       key={report?.id ?? "default"}
       model={model}
@@ -160,6 +164,38 @@ export function SeoPlanMessage({
         pdf,
       }}
     />
+  ) : (
+    <div className="space-y-1.5">
+      <div className="text-muted-foreground flex flex-wrap items-center gap-2 px-1 text-xs font-medium sm:ps-12">
+        <SeoAgentOrb interactive={false} className="size-5 sm:hidden" />
+        {ui("planMessage.authorName")}
+      </div>
+      <div className="flex items-start gap-3.5 sm:pe-24">
+        <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
+        <div
+          className={
+            HOLDER_ITEM_CLASS +
+            " relative min-w-0 flex-1 space-y-3 rounded-2xl p-4 shadow-xs sm:rounded-ss-xs sm:p-8"
+          }
+        >
+          <span
+            aria-hidden
+            className="bg-background border-border pointer-events-none absolute top-4 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"
+          />
+          {report && (
+            <div className="text-muted-foreground -mx-1.5 flex flex-wrap items-center justify-between gap-1 text-xs">
+              {picker ?? (
+                <span lang="en" className="px-1.5">
+                  {options[0]?.label}
+                </span>
+              )}
+              {report.kind === "audit_full" && pdf}
+            </div>
+          )}
+          {fallback?.node}
+        </div>
+      </div>
+    </div>
   );
   const statusLine = status ? (
     <div className="px-1 sm:ps-12">{status}</div>
@@ -170,8 +206,8 @@ export function SeoPlanMessage({
   // ones read as compact briefs.
   const { actionSeverity } = seoOverviewModel(model.data);
   const selectedMessage: SeoChatThreadMessage = {
-    key: report?.id ?? "default",
-    at: report?.observedAt,
+    key: report?.id ?? fallback?.key ?? "default",
+    at: report?.observedAt ?? fallback?.at,
     node: brief,
     selected: true,
   };
@@ -207,13 +243,15 @@ export function SeoPlanMessage({
 
   return (
     <section
-      aria-labelledby={regionTitleId}
-      data-testid="seo-plan-message"
+      aria-labelledby={message ? regionTitleId : undefined}
+      data-testid={message ? "seo-plan-message" : undefined}
       className="content-rise min-w-0 space-y-5"
     >
-      <h2 id={regionTitleId} className="sr-only">
-        {ui("planMessage.title")}
-      </h2>
+      {message && (
+        <h2 id={regionTitleId} className="sr-only">
+          {ui("planMessage.title")}
+        </h2>
+      )}
 
       {/* The brief is a message of the chat: a window whose older messages scroll out above. */}
       {model.data.auditId ? (
@@ -221,6 +259,7 @@ export function SeoPlanMessage({
           <SeoInlineChat
             model={model}
             plan={planChatContext}
+            hasPlan={Boolean(message)}
             messages={messages}
             footer={statusLine}
           />

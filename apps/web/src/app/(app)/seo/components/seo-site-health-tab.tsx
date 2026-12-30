@@ -12,7 +12,6 @@ import {
   matchesMediaQuery,
   REDUCED_MOTION_MEDIA_QUERY,
 } from "@/hooks/use-media-query";
-import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import {
   type SeoAdvancedView,
   seoAdvanced,
@@ -20,6 +19,7 @@ import {
 } from "./seo-advanced-model";
 import { SeoArticleDates } from "./seo-article-dates";
 import { SeoAuditResearch } from "./seo-audit-research";
+import { SeoComparisons } from "./seo-comparisons";
 import { SeoIndexStatus } from "./seo-index-status";
 import { SeoPageDetails } from "./seo-page-details";
 import { SeoPriorities, seoBriefPriorities } from "./seo-priorities";
@@ -34,7 +34,7 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
  * The Advanced tab (URL value `health`): the full diagnostics for expert readers, one sub tab per subject:
- * Crawl, Speed, Indexing, Pages and Content. Failing speed, crawl and research items also surface inside
+ * Crawl, Speed, Indexing, Pages, Content, Compare audits and Targeted checks. Failing speed, crawl and research items also surface inside
  * Actions as rows that open their sub tab here, so owners never miss them.
  */
 export function SeoSiteHealthTab({
@@ -46,7 +46,7 @@ export function SeoSiteHealthTab({
   model: SeoWorkspaceModel;
   openPage?: (pageId: string) => void;
   /** The sub tab a row of Actions opens ("View in Advanced"); the tab scrolls into view. */
-  jumpTarget?: SeoSiteHealthJumpTarget | null;
+  jumpTarget?: SeoAdvancedView | null;
   onJumpHandled?: () => void;
 }) {
   const t = useTranslations("App.Seo");
@@ -55,7 +55,7 @@ export function SeoSiteHealthTab({
     seoAdvancedViewParam,
   );
   // The brief ranks pages too: a page with a priority and no open action shows it only here.
-  const { views, overview, discovery } = seoAdvanced(
+  const { views, overview, discovery, comparisons, run } = seoAdvanced(
     model.data,
     seoBriefPriorities(model).length > 0,
   );
@@ -87,6 +87,8 @@ export function SeoSiteHealthTab({
         jumpTarget === "indexing"
           ? node.querySelector("[data-seo-console-actions]")?.closest("details")
           : null;
+      if (jumpTarget === "compare" || jumpTarget === "checks")
+        node.focus({ preventScroll: true });
       if (panel) {
         panel.open = true;
         panel.querySelector("summary")?.focus({ preventScroll: true });
@@ -126,6 +128,51 @@ export function SeoSiteHealthTab({
   }
 
   const sections: Record<SeoAdvancedView, ReactNode> = {
+    compare: (
+      <SeoComparisons
+        key={JSON.stringify([
+          model.data.scope.from,
+          model.data.scope.to,
+          model.data.scope.pageIds,
+          model.pickedPlanId,
+        ])}
+        model={model}
+        runs={comparisons}
+      />
+    ),
+    checks: run && (
+      <section className={HOLDER_CLASS}>
+        <h3 className="px-3 pt-2 font-semibold">{t("runMenu.advanced")}</h3>
+        <div className="grid gap-3 p-3 sm:grid-cols-2">
+          {run.kinds.map((kind) => (
+            <Button
+              key={kind}
+              variant="outline"
+              className="h-auto justify-start gap-3 p-4 text-start whitespace-normal"
+              disabled={
+                !run.ready ||
+                model.pending ||
+                model.updating ||
+                model.waitingForGoogle
+              }
+              onClick={() => model.openAnalysis(kind)}
+            >
+              <Play aria-hidden />
+              <span className="grid gap-1">
+                <span>{t(`analysis.${kind}`)}</span>
+                <span className="text-muted-foreground text-xs font-normal">
+                  {t(
+                    kind === "audit_light"
+                      ? "runMenu.lightAuditHint"
+                      : "runMenu.customCheckHint",
+                  )}
+                </span>
+              </span>
+            </Button>
+          ))}
+        </div>
+      </section>
+    ),
     crawl: (
       <>
         <SeoSiteCrawl
@@ -185,6 +232,8 @@ export function SeoSiteHealthTab({
     ),
   };
   const labels: Record<SeoAdvancedView, string> = {
+    checks: t("runMenu.advanced"),
+    compare: t("runMenu.compare"),
     crawl: t("health.views.crawl"),
     speed: t("health.views.speed"),
     indexing: t("health.views.indexing"),
@@ -195,9 +244,10 @@ export function SeoSiteHealthTab({
   return (
     <div
       ref={bindJumpAnchor}
+      tabIndex={-1}
       id="seo-advanced"
       data-testid="seo-advanced"
-      className="scroll-mt-20"
+      className="scroll-mt-20 rounded-lg focus-visible:outline-ring focus-visible:outline-2"
     >
       {views.length < 2 ? (
         <div className="space-y-5">{sections[view]}</div>

@@ -309,7 +309,7 @@ describe("SEO load recovery", () => {
     ).toHaveLength(1);
   });
 
-  it("asks for no conversation before the chat opens, and keeps the Agent tab when Core refuses it", async () => {
+  it("keeps the audit in chat when Core refuses to load conversation history", async () => {
     const checked = workspace();
     checked.observations = [seoTestObservation(checked)];
     const chatReads = vi.fn();
@@ -325,17 +325,13 @@ describe("SEO load recovery", () => {
     await act(async () =>
       render(wrap(<SeoWorkspace workspace={checked} />, client())),
     );
-    const ask = await screen.findByRole("button", {
-      name: "Ask the SEO agent",
-    });
-    expect(chatReads).not.toHaveBeenCalled();
-    await userEvent.click(ask);
-    // The refused read is the sheet's problem: it says so, and the page stays.
+    const thread = within(await screen.findByTestId("seo-plan-inline-chat"));
     expect(
-      await within(await screen.findByRole("dialog")).findByText(
-        messages.App.Seo.chat.loadFailed,
-      ),
+      await thread.findByText(messages.App.Seo.chat.loadFailed),
     ).toBeVisible();
+    expect(chatReads).toHaveBeenCalled();
+    expect(thread.getByTestId("seo-agent-verdict")).toBeVisible();
+    expect(thread.getByLabelText("Your question")).toBeVisible();
     expect(
       screen.getByRole("tab", { name: "Agent", hidden: true }),
     ).toBeInTheDocument();
