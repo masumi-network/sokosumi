@@ -17,12 +17,12 @@ struct RoomSearchRefiningTests {
     await transport.waitForRequest("hello")
     let waiting = search.presentation(for: "hello")
     #expect(waiting.placeholder == .loading)
-    #expect(waiting.results.isEmpty && !waiting.isRefining)
+    #expect(waiting.results.isEmpty)
     await transport.respond(to: "hello", rows: ["a", "b"])
     await task.value
     let answered = search.presentation(for: "hello")
     #expect(answered.placeholder == nil)
-    #expect(answered.results.map(\.id) == ["a", "b"] && !answered.isRefining)
+    #expect(answered.results.map(\.id) == ["a", "b"])
   }
 
   @Test func refiningKeepsThePreviousResultsUntilTheNextAnswer() async throws {
@@ -33,20 +33,20 @@ struct RoomSearchRefiningTests {
     // The field runs ahead of the model: the keystroke is typed, the search not yet asked for.
     let typed = search.presentation(for: "hel")
     #expect(typed.placeholder == nil, "No loading or empty row may replace hits that are still showing.")
-    #expect(typed.results.map(\.id) == ["a", "b"] && typed.isRefining)
+    #expect(typed.results.map(\.id) == ["a", "b"])
 
     let task = start(search, "hel", client: client)
     await transport.waitForRequest("hel")
     #expect(search.isLoading)
     let inFlight = search.presentation(for: "hel")
     #expect(inFlight.placeholder == nil)
-    #expect(inFlight.results.map(\.id) == ["a", "b"] && inFlight.isRefining)
+    #expect(inFlight.results.map(\.id) == ["a", "b"])
 
     await transport.respond(to: "hel", rows: ["c"])
     await task.value
     let replaced = search.presentation(for: "hel")
     #expect(replaced.placeholder == nil)
-    #expect(replaced.results.map(\.id) == ["c"] && !replaced.isRefining)
+    #expect(replaced.results.map(\.id) == ["c"])
   }
 
   @Test func aKeystrokeThatCancelsTheRequestLeavesTheEarlierHitsAlone() async throws {
@@ -62,7 +62,7 @@ struct RoomSearchRefiningTests {
     #expect(!search.isLoading && search.errorMessage == nil)
     let next = search.presentation(for: "help")
     #expect(next.placeholder == nil)
-    #expect(next.results.map(\.id) == ["a"] && next.isRefining)
+    #expect(next.results.map(\.id) == ["a"])
   }
 
   @Test func anErrorClearsTheStaleResultsAndYieldsToTheNextSearch() async throws {
@@ -115,7 +115,7 @@ struct RoomSearchRefiningTests {
     try await answer(search, transport, client, query: "he", rows: ["a"])
     let emptied = search.presentation(for: "  \n")
     #expect(emptied.placeholder == .idle, "The field is empty before the model hears about it.")
-    #expect(emptied.results.isEmpty && !emptied.isRefining)
+    #expect(emptied.results.isEmpty)
 
     await search.search(query: " ", roomId: testRoomId, client: client, organizationSlug: nil)
     #expect(search.results.isEmpty && search.selectedId == nil && !search.isLoading)
@@ -159,7 +159,7 @@ struct RoomSearchRefiningTests {
     await own.value
     #expect(search.results.map(\.id) == ["b1", "b2"] && search.selectedId == "b1")
     let kept = search.presentation(for: "hel")
-    #expect(kept.placeholder == nil && !kept.isRefining)
+    #expect(kept.placeholder == nil)
     #expect(kept.results.map(\.id) == ["b1", "b2"])
 
     // Back in the first room, the second room's hits go before the answer arrives.

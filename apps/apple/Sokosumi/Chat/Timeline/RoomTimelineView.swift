@@ -140,7 +140,6 @@ import SwiftUI
               roomId: roomId, pendingQuote: $pendingQuote, quoteFocusRequest: quoteFocusRequest,
               transcriptShown: !transcriptLoading, onAccepted: { followLatest() }
             )
-            .id([workspaces.currentUserId, workspaces.selectionId ?? "", roomId])
           }
         }
         .modifier(RoomToolsModifier(roomId: roomId, jump: { try await jumpToMessage($0) }))
@@ -199,12 +198,6 @@ import SwiftUI
           // The room view outlives this list (another workspace or room swaps it): no scroll is left driving it.
           scrollActivity.update(for: .idle)
         }
-        .onChange(of: roomId) { _, _ in
-          pendingQuote = nil
-          scrollPosition = ScrollPosition(idType: String.self)
-          transcriptWasAwayFromTop = false
-          scroll = TranscriptScroll()
-        }
     }
 
     /// The room's messages are loading or preparing, so neither they nor the empty state are on screen yet.
@@ -220,7 +213,7 @@ import SwiftUI
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if !hasLiveMessages {
         if let error = workspaces.openRoom.room.timeline.errorMessage {
-          transcriptError(error, retryOlder: false)
+          transcriptError(error)
         } else if room?.isSelfDirect == true {
           // Web's private-notes empty state (`rooms-client.tsx`:3219-3230).
           ContentUnavailableView(
@@ -538,11 +531,9 @@ import SwiftUI
       return await workspaces.openRoom.room.jump(to: id) ? .opened : .superseded
     }
 
-    private func transcriptError(_ error: String, retryOlder: Bool) -> some View {
+    private func transcriptError(_ error: String) -> some View {
       errorBanner(error) {
-        if retryOlder {
-          workspaces.openRoom.loadOlder()
-        } else if let room {
+        if let room {
           workspaces.enterRoom(room)
         }
       }

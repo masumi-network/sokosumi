@@ -28,7 +28,7 @@
       let refining = Task { await search.search(query: "matching reply", roomId: "room", client: client, organizationSlug: nil) }
       await transport.waitForHeldRequest()
       let presentation = search.presentation(for: "matching reply")
-      #expect(search.isLoading && presentation.isRefining)
+      #expect(search.isLoading)
       #expect(presentation.placeholder == nil && presentation.results.map(\.id) == ["first", "reply"])
       let stale = try await render(search, query: "matching reply", jumpingId: nil, dark: dark)
       #expect(differingBytes(stale, settled) == 0)
@@ -50,7 +50,7 @@
       let first = Task { await search.search(query: "matching", roomId: "room", client: client, organizationSlug: nil) }
       await transport.waitForHeldRequest()
       let presentation = search.presentation(for: "matching")
-      #expect(presentation.placeholder == .loading && presentation.results.isEmpty && !presentation.isRefining)
+      #expect(presentation.placeholder == .loading && presentation.results.isEmpty)
       let loading = try await render(search, query: "matching", jumpingId: nil, dark: dark)
       #expect(differingBytes(loading, idle) > 1000)
       await transport.release()

@@ -11,7 +11,6 @@ public final class PinnedMessages: ObservableObject {
   @Published private(set) var pages = CursorPages<Components.Schemas.ChatRoomPinnedMessageListItem>()
   @Published public private(set) var errorMessage: String?
   @Published public private(set) var revision = 0
-  public private(set) var roomGeneration = 0
   private var loadTask: Task<Void, Error>?
 
   public init() {}
@@ -35,7 +34,6 @@ public final class PinnedMessages: ObservableObject {
   }
 
   public func reset(roomId: String? = nil) {
-    roomGeneration += 1
     invalidate()
     self.roomId = roomId
     pages.reset()

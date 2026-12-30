@@ -194,19 +194,8 @@ struct ChatRootView: View {
 }
 
 #Preview {
-  let auth = AuthState(store: PreviewTokenStore())
+  let auth = AuthState(store: InMemoryTokenStore())
   ChatRootView()
     .environmentObject(auth)
     .environmentObject(WorkspaceState(auth: auth))
-}
-
-private struct PreviewTokenStore: TokenStore {
-  func load() -> OAuthTokens? {
-    nil
-  }
-
-  func save(_: OAuthTokens) throws {}
-  func clear() -> Bool {
-    true
-  }
 }
