@@ -202,6 +202,7 @@ export function SeoWorkspace({
       ? []
       : seoReportVersions(model.data, model.filters);
   const unavailable = model.loadingScope || model.invalidDates;
+  const githubInAgent = activeTab === "agent" && !unavailable;
   const inlineChatActive =
     activeTab === "agent" &&
     !setup &&
@@ -344,7 +345,8 @@ export function SeoWorkspace({
       <SeoWorkspaceHeader
         model={model}
         listProjectId={listProjectId}
-        githubSuggestion={githubSuggestion}
+        // The Agent tab holds it over its Analytics notice; every other view keeps it under the header.
+        githubSuggestion={githubInAgent ? null : githubSuggestion}
         versions={versions}
         unavailable={unavailable}
         pagePicker={Boolean(pagePicker)}
@@ -588,7 +590,10 @@ export function SeoWorkspace({
           >
             {/* Each tab comes in part by part when it opens. */}
             <TabsContent value="agent" className="stagger">
-              <SeoAgentHome model={model} />
+              <SeoAgentHome
+                model={model}
+                githubSuggestion={githubInAgent ? githubSuggestion : null}
+              />
             </TabsContent>
             {/* A tab whose chunk is still on its way shows the loading shape of a tab. */}
             <TabsContent value="traffic" className="stagger">

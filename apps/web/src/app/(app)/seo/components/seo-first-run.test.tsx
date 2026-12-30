@@ -2,6 +2,7 @@ import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -24,6 +25,7 @@ import {
 import { createFormats } from "@/i18n/time-format";
 import { mutateSeo } from "@/lib/actions/seo/action";
 import messages from "../../../../../messages/en.json";
+import { SeoGithubSuggestion } from "./seo-github-suggestion";
 import { SeoSetupCard } from "./seo-setup";
 import { seoSetup } from "./seo-setup-model";
 import {
@@ -1105,6 +1107,37 @@ describe("SEO audit first run", () => {
       await screen.findByText(copy.agent.analyticsNotice.titleBoth),
     ).toBeVisible();
   });
+  it("keeps GitHub directly above Analytics and leaves Analytics in place on dismissal", async () => {
+    const workspace = seoTestCheckedAudit();
+    network(workspace, {
+      connection: (provider) => ({
+        provider,
+        name: provider,
+        status: provider === "search_console" ? "connected" : "not_connected",
+        source: "native",
+      }),
+    });
+    const offer = Promise.resolve({ viewer: "placement:org" });
+    await act(async () =>
+      render(
+        page(
+          <SeoWorkspace
+            workspace={workspace}
+            githubSuggestion={<SeoGithubSuggestion offer={offer} />}
+          />,
+        ),
+      ),
+    );
+    const analytics = await screen.findByTestId("seo-agent-statistics");
+    const github = screen.getByRole("region", { name: copy.github.title });
+    expect(github.nextElementSibling).toBe(analytics);
+    await userEvent.click(
+      screen.getByRole("button", { name: copy.github.dismiss }),
+    );
+    expect(github).not.toBeInTheDocument();
+    expect(screen.getByTestId("seo-agent-statistics")).toBe(analytics);
+  });
+
   it("only names the missing connection when no metrics match the selection", async () => {
     const workspace = seoTestCheckedAudit();
     network(workspace, {

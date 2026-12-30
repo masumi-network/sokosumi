@@ -7,6 +7,8 @@ import { Suspense, use } from "react";
 import { SiGithub } from "react-icons/si";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { cn } from "@/lib/utils";
 import type { SeoGithubOffer } from "../seo-github-data";
 import { useSeoGithubDismissal } from "./use-seo-github-dismissal";
 
@@ -28,7 +30,10 @@ export function SeoGithubMenuItem() {
   );
 }
 
-/** One quiet line under the page header. It streams in and never holds the page back. */
+/**
+ * A notice with the surface, mark column, text sizes and action edge of the Analytics notice, so the
+ * two read as one group where they stack. It streams in and never holds the page back.
+ */
 export function SeoGithubSuggestion({
   offer,
 }: {
@@ -66,20 +71,32 @@ function Suggestion({ viewer }: { viewer: string }) {
   return (
     <section
       aria-label={t("github.title")}
-      className="border-border bg-card-background mb-3 flex items-start gap-3 rounded-lg border py-2 ps-3 pe-2"
+      className={cn(
+        HOLDER_ITEM_CLASS,
+        "mb-3 flex items-start gap-3 p-4 text-sm",
+      )}
     >
-      <SiGithub
+      {/* The mark fills the column the Analytics warning mark fills; neutral, as this is an offer. */}
+      <span
         aria-hidden
-        className="text-muted-foreground mt-3 size-4 shrink-0 md:mt-2"
-      />
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="min-w-[min(100%,16rem)] flex-1 py-1 text-sm [overflow-wrap:anywhere]">
-          <span className="font-medium">{t("github.title")}</span>
-          <span className="text-muted-foreground block">
+        className="bg-muted text-muted-foreground mt-1 flex size-8 shrink-0 items-center justify-center rounded-full"
+      >
+        <SiGithub className="size-4" />
+      </span>
+      {/* The text and the action share one wrap: an action that drops stays at the row's end, under the text. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1 basis-32 space-y-1">
+          <p className="font-semibold break-words">{t("github.title")}</p>
+          <p className="text-muted-foreground text-xs break-words">
             {t("github.body")}
-          </span>
-        </p>
-        <Button asChild variant="outline" size="sm" className="max-md:min-h-10">
+          </p>
+        </div>
+        <Button
+          asChild
+          variant="outline"
+          size="sm"
+          className="ml-auto max-md:min-h-10"
+        >
           <Link href={SEO_GITHUB_HREF} prefetch={false}>
             {t("github.connect")}
           </Link>
@@ -90,7 +107,8 @@ function Suggestion({ viewer }: { viewer: string }) {
         size="icon"
         variant="ghost"
         aria-label={t("github.dismiss")}
-        className="text-muted-foreground size-10 shrink-0 md:size-8"
+        // Its glyph, not its hit area, ends on the edge the Analytics action ends on.
+        className="text-muted-foreground -me-3 size-10 shrink-0 md:-me-2 md:mt-1 md:size-8"
         onClick={(event) => {
           focusNearestMenu(event.currentTarget);
           dismiss();

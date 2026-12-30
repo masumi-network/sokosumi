@@ -2,7 +2,7 @@
 
 import { Play, Radar, RefreshCw } from "lucide-react";
 import { useFormatter, useLocale, useNow, useTranslations } from "next-intl";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
@@ -66,7 +66,14 @@ import { useSeoAnalyticsLine } from "./use-seo-analytics-line";
 import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
 /** The SEO agent is the first thing on an Audit: what it knows and what it proposes. */
-export function SeoAgentHome({ model }: { model: SeoWorkspaceModel }) {
+export function SeoAgentHome({
+  model,
+  githubSuggestion,
+}: {
+  model: SeoWorkspaceModel;
+  /** The GitHub connection suggestion, directly over the Analytics notice. */
+  githubSuggestion?: ReactNode;
+}) {
   const [now] = useState(() => new Date());
   const brief = seoAgentBrief(model.data, now);
   // Upkeep lives outside the keyed panel, so a session that finishes loading does not restart it.
@@ -79,6 +86,7 @@ export function SeoAgentHome({ model }: { model: SeoWorkspaceModel }) {
       model={model}
       brief={brief}
       statisticsSync={statisticsSync}
+      githubSuggestion={githubSuggestion}
     />
   );
 }
@@ -87,10 +95,12 @@ function SeoAgentPanel({
   model,
   brief,
   statisticsSync,
+  githubSuggestion,
 }: {
   model: SeoWorkspaceModel;
   brief: SeoAgentBrief;
   statisticsSync: SeoWorkspaceModel["statisticsSync"];
+  githubSuggestion?: ReactNode;
 }) {
   const t = useTranslations("App.Seo");
   // A missing snapshot for this selection says nothing about either Google account.
@@ -477,7 +487,9 @@ function SeoAgentPanel({
   );
   return (
     <div className="min-w-0 space-y-3">
-      {/* First on the tab, in one place on every width: a move would remount the control and drop an approval in flight. */}
+      {/* The two connection notices stand together, on one surface and one text edge: GitHub, then Analytics. */}
+      {githubSuggestion}
+      {/* Keep Analytics in one place at every width so an approval in flight survives dismissal. */}
       {showConnections ? (
         <SeoAgentStatistics model={model} line={analyticsLine} />
       ) : null}
