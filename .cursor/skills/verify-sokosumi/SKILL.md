@@ -190,7 +190,7 @@ Proof standards:
 Sharing proof (follow [delivery rules](../../../docs/agents/delivery.md)):
 
 - Show screenshots from `.cursor/verify-sokosumi-artifacts/` to the author in the session, and list any console errors or 5xx from `summary.json`. For a flow, turn `video.webm` into a GIF with `bin/to-gif <run>/video.webm [out.gif]`.
-- Do not commit screenshots in PRs or push a separate branch to host images; in PRs, use test output and point reviewers at the preview (`/deploy`).
+- For a PR that changes what users see, attach the screenshots to it as the delivery rules say.
 
 ## Cleanup
 
