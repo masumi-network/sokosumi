@@ -19,6 +19,7 @@ import {
 import sharp from "sharp";
 import { z } from "zod";
 import { getEnv } from "@/config/env";
+import { isAbortOrTimeoutError } from "@/helpers/abort-or-timeout-error";
 import { aiGatewayApiKey } from "@/lib/ai-gateway-purpose";
 import {
   type ClaudeCreativeReviewResult,
@@ -97,16 +98,6 @@ export const PIECE_HARNESS_PRESCREEN_MODEL_ID = "anthropic/claude-haiku-4.5";
 const DEFAULT_TIMEOUT_MS = 240_000;
 const PRESCREEN_TIMEOUT_MS = 30_000;
 
-function isAbortOrTimeoutError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if (error.name === "AbortError" || error.name === "TimeoutError") return true;
-  const code = (error as { code?: unknown }).code;
-  if (code === "ABORT_ERR" || code === "ETIMEDOUT") return true;
-  if (error.cause && error.cause !== error) {
-    return isAbortOrTimeoutError(error.cause);
-  }
-  return false;
-}
 const PRESCREEN_HOLD_USD = 0.004;
 const MAX_AGENT_STEPS = 16;
 /** Answers without a tool call one piece survives. */

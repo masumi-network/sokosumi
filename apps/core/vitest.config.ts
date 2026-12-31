@@ -210,6 +210,9 @@ export default defineConfig({
       "@sokosumi/utils/test-console": fileURLToPath(
         new URL("../../packages/utils/src/test-console.ts", import.meta.url),
       ),
+      "@sokosumi/utils/html": fileURLToPath(
+        new URL("../../packages/utils/src/html.ts", import.meta.url),
+      ),
       "@sokosumi/utils": fileURLToPath(
         new URL("../../packages/utils/src/index.ts", import.meta.url),
       ),
