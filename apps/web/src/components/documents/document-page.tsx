@@ -4,6 +4,7 @@ import {
   patchDriveFilesRename,
   putDriveResourcesByIdContent,
 } from "@sokosumi/core-client";
+import { escapeHtml } from "@sokosumi/utils/html";
 import {
   Bold,
   ChevronLeft,
@@ -101,15 +102,6 @@ function download(name: string, type: string, body: string) {
   a.download = name;
   a.click();
   URL.revokeObjectURL(a.href);
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 export function DocumentPage(props: Props) {

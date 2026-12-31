@@ -9,6 +9,7 @@ import {
   isValidZernioCallback,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
 } from "@sokosumi/utils";
+import { escapeHtml } from "@sokosumi/utils/html";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -883,15 +884,6 @@ export async function createCmoHumanApprovalLink(
     token,
     expiresAt: expiresAtDate.toISOString(),
   };
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 function renderCallbackHtml(input: {

@@ -12,6 +12,7 @@ import {
   serviceUnavailable,
   unprocessableEntity,
 } from "@/helpers/error";
+import { url } from "@/helpers/web-url";
 import prisma from "@/lib/db/prisma";
 import {
   EXA_AGENT_EFFORT_USD,
@@ -81,19 +82,6 @@ function str(value: unknown, max = 200): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed ? trimmed.slice(0, max) : null;
-}
-
-function url(value: unknown): string | null {
-  const text = str(value, 2000);
-  if (!text) return null;
-  try {
-    const parsed = new URL(text.startsWith("http") ? text : `https://${text}`);
-    return parsed.protocol === "https:" || parsed.protocol === "http:"
-      ? parsed.toString()
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 /** The agent's answer as companies; one row per name, rows without a source dropped. */

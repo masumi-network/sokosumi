@@ -573,9 +573,8 @@ async function attachReasons(input: {
   });
   const seedProjects = new Set(seedLinks.map((link) => link.projectId));
 
-  // The seed's own confirmed tags. "Shares the tag X" used to render the
-  // *candidate's* first tag without checking the seed had it, so every
-  // related item with any tag carried a claim that was usually false.
+  // The seed's own confirmed tags. "Shares the tag X" may only name a tag the
+  // seed has too: the candidate's tags alone would make the claim false.
   const seedTags = new Set(
     (
       await prisma.fileLabel.findMany({
