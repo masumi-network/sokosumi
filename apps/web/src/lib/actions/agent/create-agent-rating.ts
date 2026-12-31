@@ -57,7 +57,6 @@ export async function createAgentRating(
   comment?: string,
 ): Promise<ActionResultDto<void, AgentRatingError>> {
   try {
-    // Validate session
     const session = await getSession();
     if (!session) {
       return toActionResult(
@@ -68,7 +67,6 @@ export async function createAgentRating(
       );
     }
 
-    // Validate rating
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       return toActionResult(
         err({
@@ -78,7 +76,6 @@ export async function createAgentRating(
       );
     }
 
-    // Validate comment length
     if (comment && comment.length > 1000) {
       return toActionResult(
         err({

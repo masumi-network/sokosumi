@@ -109,33 +109,6 @@ export const BRAND_SECTIONS: Record<
   },
 };
 
-export const BRAND_GROUPS: { title: string; keys: BrandSectionKey[] }[] = [
-  {
-    title: "The business",
-    keys: [
-      "company",
-      "offer",
-      "useCases",
-      "technology",
-      "pricing",
-      "team",
-      "momentum",
-    ],
-  },
-  {
-    title: "The customer",
-    keys: ["problems", "customers", "buyers", "sales"],
-  },
-  {
-    title: "How they win",
-    keys: ["value", "positioning", "competition", "proof"],
-  },
-  {
-    title: "Reputation and reach",
-    keys: ["reputation", "marketing", "content", "opportunities"],
-  },
-];
-
 export const EVIDENCE_LABELS: Record<BrandFinding["evidence"], string> = {
   fact: "Fact",
   claim: "Their claim",

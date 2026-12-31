@@ -32,13 +32,12 @@ const REQUEST_TIMEOUT_MS = 30_000;
  * agent is a separate service in the same deployment and only sees real
  * environment variables, so a deployment has to name Core here.
  *
- * `NEXT_PUBLIC_CORE_APP_BASE_URL` used to be the fallback and could never
- * work: Next builds that value with `/v1` already appended, and the grant
- * surface this file calls is mounted at the origin, not under `/v1`. Every
- * call would have 404'd, which the channel reads as "no access" — a
- * configuration mistake wearing the face of a revoked membership. The suffix
- * is stripped here for the same reason, so a value copied from the browser
- * config is corrected rather than silently wrong.
+ * `NEXT_PUBLIC_CORE_APP_BASE_URL` is no fallback: Next builds that value with
+ * `/v1` already appended, and the grant surface this file calls is mounted at
+ * the origin, not under `/v1`. Every call would 404, which the channel reads as
+ * "no access" — a configuration mistake wearing the face of a revoked
+ * membership. The suffix is stripped here for the same reason, so a value
+ * copied from the browser config is corrected rather than silently wrong.
  */
 function baseUrl(): string {
   const value = process.env.CORE_APP_BASE_URL;
@@ -381,11 +380,11 @@ interface DeliveryFacts {
  * Read the delivery half of a Core response, or refuse to read it at all.
  *
  * Every field here is load-bearing, so every field is checked. A body that
- * merely *had* a `data` object used to be treated as an answer: a 200 carrying
- * only `{"initialTurn":"DELIVERED"}` was read as a recognized state with
- * `mayDeliver` quietly false, and the send route took "recognized state" as
- * licence to hand the message to the ordinary path — which fences
- * authorization, not delivery ownership. One first message then went twice.
+ * merely *has* a `data` object is not an answer: read as one, a 200 carrying
+ * only `{"initialTurn":"DELIVERED"}` is a recognized state with `mayDeliver`
+ * quietly false, and the send route takes "recognized state" as licence to hand
+ * the message to the ordinary path — which fences authorization, not delivery
+ * ownership. One first message then goes twice.
  *
  * So a partial or ill-typed body is not a lenient success; it is no answer,
  * and the caller must treat it the way it treats a 503.
