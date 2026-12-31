@@ -87,17 +87,16 @@ async function briefResponse(
         select: { id: true, url: true },
       })
     : [];
-  const [indexFollowUps, evidence] = await Promise.all([
-    loadBriefFollowUps(actor, content, pages, client),
+  const [evidence, { followUps, sales }] = await Promise.all([
     briefLandingEvidence(actor, pages, client),
+    briefNamedOutcomes(
+      actor,
+      pages,
+      content.pages,
+      loadBriefFollowUps(actor, content, pages, client),
+      client,
+    ),
   ]);
-  const { followUps, sales } = await briefNamedOutcomes(
-    actor,
-    pages,
-    content.pages,
-    indexFollowUps,
-    client,
-  );
   return {
     ...content,
     revision: row?.scopeVersion ?? 0,

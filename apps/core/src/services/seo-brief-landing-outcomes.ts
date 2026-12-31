@@ -106,7 +106,8 @@ export async function briefNamedOutcomes(
   actor: SeoActor,
   pages: { id: string; url: string }[],
   goals: SeoBriefContent["pages"],
-  followUps: SeoBriefFollowUp[],
+  // May still be loading: the outcomes query does not depend on it.
+  followUpRead: SeoBriefFollowUp[] | Promise<SeoBriefFollowUp[]>,
   client: Prisma.TransactionClient,
 ) {
   const byUrl = new Map(pages.map((p) => [p.url, p.id]));
@@ -117,26 +118,32 @@ export async function briefNamedOutcomes(
   const sales = new Map<string, SalesSignal>();
   if (!pages.length)
     return {
-      followUps: followUps.map((follow) => ({ ...follow, outcomes: [] })),
+      followUps: (await followUpRead).map((follow) => ({
+        ...follow,
+        outcomes: [],
+      })),
       sales,
     };
   // Use the same bounded history as other SEO projections. Older, unseen periods never contribute a zero.
   // In an organization Workspace any member's GA4 reads of the report count; the newest sets each page's source (ADR 0095).
-  const records = await client.projectSeoObservation.findMany({
-    where: landingOutcomesWhere(
-      actor,
-      pages.map((p) => p.id),
-    ),
-    orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-    take: SEO_RESULT_LIMIT,
-    select: {
-      id: true,
-      ownerId: true,
-      pageIds: true,
-      observedAt: true,
-      payload: true,
-    },
-  });
+  const [records, followUps] = await Promise.all([
+    client.projectSeoObservation.findMany({
+      where: landingOutcomesWhere(
+        actor,
+        pages.map((p) => p.id),
+      ),
+      orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      take: SEO_RESULT_LIMIT,
+      select: {
+        id: true,
+        ownerId: true,
+        pageIds: true,
+        observedAt: true,
+        payload: true,
+      },
+    }),
+    followUpRead,
+  ]);
   // Each member's newest read of a page names their current Google account for it.
   const memberAccount = new Map<string, string>();
   for (const record of records) {
