@@ -406,7 +406,7 @@ describe("GitHub OIDC remote cache wiring", () => {
     // `!cancelled()` from starting legs after `changes` skips on a draft.
     for (const [jobId, output] of [
       ["build", "js"],
-      ["biome", "js"],
+      ["biome", "biome"],
       ["typecheck", "js"],
       ["web", "web"],
       ["core", "core"],

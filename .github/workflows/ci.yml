@@ -59,6 +59,7 @@ jobs:
       # filter output still runs the leg.
       packages: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages-database == 'true' || steps.filter.outputs.packages }}
       packages-database: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages-database }}
+      biome: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.biome }}
       cli: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.cli }}
       local-env: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.local-env }}
       agent-db: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.agent-db }}
@@ -737,7 +738,7 @@ jobs:
   biome:
     name: Biome
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.js != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.biome != 'false' }}
     runs-on: ubuntu-latest
     steps:
       # Depth 2 fetches the PR merge commit's base parent (`HEAD^1`) so the
