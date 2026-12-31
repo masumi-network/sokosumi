@@ -167,7 +167,7 @@ describe.skipIf(!enabled)("a Soko Bot's Task Schedules", () => {
       call("save_task_schedule", {
         scheduleId: row.id,
         state: "PAUSED",
-        endsOn: "2026-12-31",
+        endsOn: "2099-12-31",
       }),
       authorized(),
     );
