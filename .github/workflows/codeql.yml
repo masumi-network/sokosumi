@@ -7,18 +7,17 @@ permissions:
 #
 # PRs run only when they touch JS/TS source, the lockfile, or this workflow,
 # and only once the PR is not a draft (`ready_for_review` re-runs it).
-# Every push to main runs, so each PR has an analyzed base to diff its alerts
-# against; the weekly run picks up new queries, as default setup did. Swift is
-# not analyzed (default setup never did; it needs a macOS build). The
-# `actions` language lives in codeql-actions.yml so a JS-only PR does not pay
-# for it.
+# main runs once a day, not per push: a full analysis takes ~40 minutes, so
+# pushes replaced each other and their databases filled the cache. The daily run
+# gives PRs a base to diff their alerts against and picks up new queries; alerts
+# on main can be a day late. Swift is not analyzed (default setup never did; it
+# needs a macOS build). The `actions` language lives in codeql-actions.yml so a
+# JS-only PR does not pay for it.
 #
 # No ruleset requires a CodeQL check, so a PR this filter skips has nothing
 # to wait on. Default setup must stay off (Settings → Code security → CodeQL):
 # uploads from this workflow are rejected while it is enabled.
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -34,23 +33,23 @@ on:
       - "pnpm-lock.yaml"
       - ".github/workflows/codeql.yml"
   schedule:
-    - cron: "23 4 * * 1"
+    - cron: "23 4 * * *"
   workflow_dispatch:
 
 concurrency:
   # A new push to the same PR cancels the running analysis of the old commit.
-  # Runs on main are never cancelled, so every main commit keeps its analysis.
+  # Scheduled and manual runs are never cancelled.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze:
     name: Analyze (javascript-typescript)
-    # Draft PRs skip this; ready_for_review re-runs it. Push to main and the
-    # weekly schedule always run. Not a required check.
+    # Draft PRs skip this; ready_for_review re-runs it. The daily schedule
+    # always runs. Not a required check.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    # A push to main analyzes the whole repository and outgrew 30 minutes.
+    # A run on main analyzes the whole repository and outgrew 30 minutes.
     timeout-minutes: 60
     permissions:
       contents: read

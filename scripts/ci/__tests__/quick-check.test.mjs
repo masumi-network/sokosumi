@@ -6,7 +6,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -95,6 +97,54 @@ it("runs every PostgreSQL test for a Prisma file Git does not track yet", () => 
   writeFileSync(path.join(repo, "packages/database/prisma/new.sql"), "");
   expect(run("quick-check.sh").status).toBe(0);
   expect(calls("pnpm")).toContain("--maxWorkers=100% .postgres.test.ts");
+});
+
+/** A PATH without Docker, and a fake Homebrew PostgreSQL if `installed`. */
+function withoutDocker(installed) {
+  rmSync(path.join(dir, "bin/docker"));
+  const tools =
+    "bash cat date dirname git grep head mkdir mktemp node rm sleep tee tr uname";
+  for (const tool of tools.split(" ")) {
+    const found = execFileSync("bash", ["-c", `command -v ${tool}`], { env });
+    symlinkSync(found.toString().trim(), path.join(dir, "bin", tool));
+  }
+  env.PATH = path.join(dir, "bin");
+  fake("brew", `echo ${dir}/pg`);
+  mkdirSync(path.join(repo, "packages/database/prisma"), { recursive: true });
+  writeFileSync(path.join(repo, "packages/database/prisma/new.sql"), "");
+  if (!installed) return;
+  mkdirSync(path.join(dir, "pg/bin"), { recursive: true });
+  mkdirSync(path.join(dir, "share/extension"), { recursive: true });
+  writeFileSync(path.join(dir, "share/extension/vector.control"), "");
+  fake("pg_config", `echo ${dir}/share`);
+  fake("initdb", 'mkdir -p "$2"');
+  fake("pg_ctl", '[[ "$*" != *start ]] || echo 1 >"$2/postmaster.pid"');
+  fake("createdb", "exit 0");
+  for (const name of ["pg_config", "initdb", "pg_ctl", "createdb"]) {
+    renameSync(path.join(dir, "bin", name), path.join(dir, "pg/bin", name));
+  }
+}
+
+it.each([
+  ["passing", "exit 0", 0],
+  ["failing", '[[ "$*" != *vitest* ]]', 1],
+])(
+  "stops and deletes the temporary PostgreSQL after %s tests",
+  (_, pnpm, code) => {
+    withoutDocker(true);
+    fake("pnpm", pnpm);
+    expect(run("quick-check.sh").status).toBe(code);
+    const data = calls("initdb").match(/^-D (\S+)/)[1];
+    expect(calls("pg_ctl")).toContain(`-D ${data} -m immediate stop\n`);
+    expect(existsSync(data)).toBe(false);
+  },
+);
+
+it("names the instabox check when there is no PostgreSQL to start", () => {
+  withoutDocker(false);
+  const { status, stdout } = run("quick-check.sh");
+  expect(stdout).toContain("pnpm check:pr:instabox");
+  expect(status).toBe(1);
 });
 
 it("refuses uncommitted changes before it creates a machine", () => {
