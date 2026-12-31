@@ -28,6 +28,9 @@ describe.skipIf(!enabled)("sokoBotFleetDays", () => {
   let cmoBotId: string;
   let evalBotId: string;
   let evalCusoId: string;
+  // The fleet before this file seeds. Earlier files in the same database leave
+  // turns behind, on yesterday's date once midnight UTC has passed.
+  let leftovers: Awaited<ReturnType<typeof sokoBotFleetDays>>;
 
   async function turn(data: {
     requestedByUserId: string | null;
@@ -58,6 +61,7 @@ describe.skipIf(!enabled)("sokoBotFleetDays", () => {
   }
 
   beforeAll(async () => {
+    leftovers = await sokoBotFleetDays(4);
     await prisma.organization.create({
       data: { id: organizationId, name: "Fleet", slug: organizationId },
     });
@@ -214,7 +218,20 @@ describe.skipIf(!enabled)("sokoBotFleetDays", () => {
     const seededDay = seededAt.toISOString().slice(0, 10);
     const dayBeforeQuery = new Date().toISOString().slice(0, 10);
     // One day more than asserted, in case the UTC day changed since seeding.
-    const days = await sokoBotFleetDays(4);
+    const days = (await sokoBotFleetDays(4)).map((row) => {
+      const left = leftovers.find(({ day }) => day === row.day);
+      if (!left) return row;
+      return {
+        day: row.day,
+        users: row.users - left.users,
+        messages: row.messages - left.messages,
+        turns: row.turns - left.turns,
+        totalTokens: row.totalTokens - left.totalTokens,
+        costUsd: row.costUsd - left.costUsd,
+        cmoCostUsd: row.cmoCostUsd - left.cmoCostUsd,
+        evalCostUsd: row.evalCostUsd - left.evalCostUsd,
+      };
+    });
 
     expect(days).toHaveLength(4);
     expect([dayBeforeQuery, new Date().toISOString().slice(0, 10)]).toContain(
