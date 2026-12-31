@@ -235,14 +235,14 @@ describe.skipIf(!db)("two plan changes for one Cuso", () => {
         {
           polarSubscriptionId: SUBSCRIPTION,
           productId: "prod_growth_month",
-          upgradeFromCredits: 10_000,
+          upgradeFrom: { productId: "prod_starter_month", credits: 10_000 },
         },
       ],
       [
         {
           polarSubscriptionId: SUBSCRIPTION,
           productId: "prod_scale_month",
-          upgradeFromCredits: 25_000,
+          upgradeFrom: { productId: "prod_growth_month", credits: 25_000 },
         },
       ],
     ]);

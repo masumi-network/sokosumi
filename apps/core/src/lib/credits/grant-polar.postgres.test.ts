@@ -441,6 +441,24 @@ function orderId(name: string): string {
   return id;
 }
 
+/** A Growth year's order, as its payment recorded it for the grant job. */
+async function yearlyOrder(
+  polarOrderId: string,
+  polarSubscriptionId: string,
+  periodStart: Date,
+) {
+  await core.prisma.polarOrder.create({
+    data: {
+      polarOrderId,
+      polarSubscriptionId,
+      yearStartsAt: periodStart,
+      paidFrom: periodStart,
+      monthlyCredits: 25_000,
+      productName: "Growth yearly",
+    },
+  });
+}
+
 /** A subscription row of the Cuso's Project, as the webhook writes it. */
 async function subscriptionRow(
   fixture: Fixture,
@@ -1392,7 +1410,15 @@ describe.skipIf(!enabled)(
             billing_reason: "subscription_update",
             created_at: new Date(now - 60_000).toISOString(),
             metadata: {},
-            items: [],
+            items: [
+              {
+                proration: true,
+                amount: -10_000,
+                product_price_id: "price_starter",
+                start_timestamp: new Date(now - 60_000).toISOString(),
+                end_timestamp: null,
+              },
+            ],
             customer: { id: "cus_1", external_id: fixture.organizationId },
             product: PRODUCTS[0],
             subscription: {
@@ -1404,7 +1430,11 @@ describe.skipIf(!enabled)(
               current_period_end: periodEnd.toISOString(),
               cancel_at_period_end: false,
               ended_at: null,
-              metadata: { upgradeFromCredits: "10000" },
+              metadata: {
+                upgradeFromCredits: "10000",
+                upgradeFromPriceIds: "price_starter",
+                upgradeToProductId: PRODUCTS[0]?.id,
+              },
             },
           },
         };
@@ -1519,6 +1549,7 @@ describe.skipIf(!enabled)(
           periodEnd: new Date(periodStart.getTime() + 365 * DAY),
           lastPaidOrderId: order,
         });
+        await yearlyOrder(order, row.polarSubscriptionId, periodStart);
         const times: Record<string, Date> = {};
         let monthEnd = core.nextMonthEnd(periodStart, periodStart);
         for (let index = 0; index < 6; index += 1) {
@@ -1615,13 +1646,14 @@ describe.skipIf(!enabled)(
           );
           const order = orderId("the year's order");
           const periodStart = new Date(Date.now() - 40 * DAY);
-          await subscriptionRow(fixture, {
+          const row = await subscriptionRow(fixture, {
             interval: "year",
             periodStart,
             periodEnd: new Date(periodStart.getTime() + 365 * DAY),
             lastPaidOrderId: order,
             projectId: null,
           });
+          await yearlyOrder(order, row.polarSubscriptionId, periodStart);
           await cronLock("warm");
 
           expectAsOnBaseHere(
@@ -1657,8 +1689,8 @@ describe.skipIf(!enabled)(
 
       /**
        * A Growth yearly plan paid 100 days ago, its month 0 granted: months
-       * 1 to 3 have started. The upgrade grants them at Growth's price
-       * before Polar moves the plan to Scale.
+       * 1 to 3 have started. The upgrade leaves them to the grant job: the
+       * year's order pays for them, whatever tier Polar moves the plan to.
        */
       async function upgrading(name: string) {
         const fixture = await createFixture(name);
@@ -1671,6 +1703,7 @@ describe.skipIf(!enabled)(
           periodEnd,
           lastPaidOrderId: order,
         });
+        await yearlyOrder(order, row.polarSubscriptionId, periodStart);
         const times: Record<string, Date> = {};
         let monthEnd = core.nextMonthEnd(periodStart, periodStart);
         for (let index = 0; index < 6; index += 1) {
@@ -1722,7 +1755,7 @@ describe.skipIf(!enabled)(
       }
 
       inCase(
-        "grants the started months at the old tier's price before the change",
+        "moves the plan and leaves the started months to the grant job",
         async () => {
           const { fixture, times, upgrade } = await upgrading(
             "upgrading yearly subscriber",
@@ -1737,22 +1770,6 @@ describe.skipIf(!enabled)(
           );
         },
       );
-
-      inCase("grants no month again when the cron gave them", async () => {
-        const { fixture, times, upgrade } = await upgrading(
-          "upgrading renewed subscriber",
-        );
-        await cronLock("warm");
-        await core.cron();
-
-        expectAsOnBaseHere(
-          "a yearly upgrade, the months given",
-          await observe(fixture, upgrade, {
-            times,
-            sideBySide: CUSO_LOOKUP_RELATIONS,
-          }),
-        );
-      });
     });
 
     describe("a Polar refund's write-off (order.refunded)", () => {

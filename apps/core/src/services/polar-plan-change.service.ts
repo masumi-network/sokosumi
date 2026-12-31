@@ -22,7 +22,6 @@ import {
 } from "@/services/cmo-cuso.service";
 import { mayApproveMarketingStrategy } from "@/services/marketing-strategy.service";
 import { recordPolarSubscriptionChange } from "@/services/polar-subscription.service";
-import { grantStartedPolarYearlyMonths } from "@/services/polar-yearly-grant-sync.service";
 
 /**
  * What owners and admins do with a Cuso's CMO subscription from CMO's
@@ -133,13 +132,8 @@ async function changeClaimedPlan(
   const subscription = await prisma.polarSubscription.findFirst({
     where: { projectId: cuso.projectId, endedAt: null },
     select: {
-      id: true,
-      projectId: true,
-      organizationId: true,
       polarSubscriptionId: true,
       polarProductId: true,
-      currentPeriodStart: true,
-      lastPaidOrderId: true,
       interval: true,
       status: true,
       cancelAtPeriodEnd: true,
@@ -233,17 +227,12 @@ async function changeClaimedPlan(
     return { change: "kept" };
   }
   const upgrade = target.credits > current.credits;
-  const { lastPaidOrderId } = subscription;
-  if (upgrade && subscription.interval === "year" && lastPaidOrderId) {
-    await grantStartedPolarYearlyMonths(
-      { ...subscription, projectId: cuso.projectId, lastPaidOrderId },
-      current,
-    );
-  }
   const changed = await changePolarSubscriptionPlan({
     polarSubscriptionId: subscription.polarSubscriptionId,
     productId: target.productId,
-    ...(upgrade && { upgradeFromCredits: current.credits }),
+    ...(upgrade && {
+      upgradeFrom: { productId: current.productId, credits: current.credits },
+    }),
   });
   if (changed.isErr()) {
     if (changed.error === "payment_failed") {

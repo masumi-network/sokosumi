@@ -308,11 +308,13 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
 
   /**
    * A yearly month grant racing a refund of the order it belongs to. The grant
-   * writes the subscription row it locks, so a refund whose snapshot is older
-   * than the grant fails on that row and runs again, then finds the bucket.
+   * and the refund write the order's row first: the refund whose snapshot is
+   * older fails there and runs again, then finds the bucket, and the grant
+   * that comes second sees the refund. The order is an upgrade's, not the
+   * subscription's last paid one, which nothing else would stop.
    */
   describe("a yearly month grant racing its order's refund", () => {
-    /** A subscribed Cuso on a yearly plan, paid by one order. */
+    /** A subscribed Cuso on a yearly plan, and the order of an upgrade. */
     async function yearlyCuso() {
       const cuso = await subscribedCuso();
       const orderId = `order-${randomUUID()}`;
@@ -320,7 +322,7 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
         where: { id: cuso.subscriptionId },
         data: {
           interval: "year",
-          lastPaidOrderId: orderId,
+          lastPaidOrderId: `order-${randomUUID()}`,
           lastPaidAt: new Date(),
         },
       });
@@ -331,10 +333,6 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
       return {
         ...grantFor(cuso),
         referenceId: `${cuso.orderId}:1`,
-        subscription: {
-          subscriptionRowId: cuso.subscriptionId,
-          paidOrderId: cuso.orderId,
-        },
       };
     }
 
@@ -377,11 +375,10 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
       const holding = new Promise<void>((resolve) => {
         locked = resolve;
       });
-      // The refund's write of the row, held while the month is due.
+      // The refund's write of the order, held while the month is due.
       const refunding = database().$transaction(async (tx) => {
-        await tx.polarSubscription.update({
-          where: { id: cuso.subscriptionId },
-          data: { lastPaidOrderRefundedAt: new Date() },
+        await tx.polarOrder.create({
+          data: { polarOrderId: cuso.orderId, refundedAt: new Date() },
         });
         locked();
         await held;
@@ -391,7 +388,7 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
       release();
       await refunding;
 
-      expect(await granted).toBe("not_live");
+      expect(await granted).toBe("refunded");
       expect(await left(cuso.projectId)).toBe(0n);
     });
   });

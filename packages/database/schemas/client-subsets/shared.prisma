@@ -4352,8 +4352,8 @@ model PolarSubscription {
   pendingPolarProductId   String?
   lastPaidOrderId         String?
   lastPaidAt              DateTime?
-  /// Set when Polar refunded the last paid order: a yearly plan grants no
-  /// more months of it. A later paid order clears it.
+  /// Set when Polar refunded the last paid order. A later paid order clears
+  /// it. Grants go by `PolarOrder.refundedAt`.
   lastPaidOrderRefundedAt DateTime?
   /// Set once Polar ended the subscription; frees the Project for a new one.
   endedAt                 DateTime?
@@ -4384,10 +4384,24 @@ model PolarSubscription {
 /// other: a refund delivered before its payment keeps that payment from
 /// granting.
 model PolarOrder {
-  polarOrderId String    @id
-  createdAt    DateTime  @default(now())
+  polarOrderId        String    @id
+  createdAt           DateTime  @default(now())
   /// Set once Polar refunded the order; nothing grants from it after.
-  refundedAt   DateTime?
+  refundedAt          DateTime?
+  /// The rest only on a paid yearly order, the year's own or an upgrade's:
+  /// what the yearly grant job grants from it each month (ADR 0068).
+  /// Polar's id; no foreign key.
+  polarSubscriptionId String?
+  /// Start of the paid year, which its months are counted from.
+  yearStartsAt        DateTime?
+  /// The year's order: `yearStartsAt`. An upgrade: when Polar made the order.
+  /// Only months that begin after it are the job's.
+  paidFrom            DateTime?
+  /// The year's order: the plan's credits. An upgrade: the new plan's minus
+  /// the old plan's.
+  monthlyCredits      Int?
+  /// The note on each month's credits.
+  productName         String?
 
   @@map("polar_order")
 }

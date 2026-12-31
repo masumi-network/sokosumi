@@ -859,7 +859,11 @@ describe.runIf(enabled)(
                   customer_cancellation_comment: null,
                   metadata:
                     opts.billingReason === "subscription_update"
-                      ? { upgradeFromCredits: "10000" }
+                      ? {
+                          upgradeFromCredits: "10000",
+                          upgradeFromPriceIds: "price_starter",
+                          upgradeToProductId: "prod_growth_month_28_3",
+                        }
                       : {},
                 },
             items: isTopUp
@@ -870,10 +874,18 @@ describe.runIf(enabled)(
                     created_at: start.toISOString(),
                     modified_at: null,
                     label: "Growth",
-                    amount: 10000,
                     tax_amount: 0,
-                    proration: false,
-                    product_price_id: "price_1",
+                    ...(opts.billingReason === "subscription_update"
+                      ? {
+                          amount: -10000,
+                          proration: true,
+                          product_price_id: "price_starter",
+                        }
+                      : {
+                          amount: 10000,
+                          proration: false,
+                          product_price_id: "price_1",
+                        }),
                     start_timestamp: start.toISOString(),
                     end_timestamp: end.toISOString(),
                   },
@@ -1190,6 +1202,16 @@ describe.runIf(enabled)(
             lastPaidOrderId: yearOrder,
             lastPaidAt: start,
             polarEventAt: start,
+          },
+        });
+        await core.prisma.polarOrder.create({
+          data: {
+            polarOrderId: yearOrder,
+            polarSubscriptionId: yearSub,
+            yearStartsAt: start,
+            paidFrom: start,
+            monthlyCredits: 25_000,
+            productName: "Growth yearly",
           },
         });
         // Seed month 0 via legacy Prisma (dual-release check)
@@ -2772,12 +2794,24 @@ describe.runIf(enabled)(
             },
           });
           const yearOrder = `ord_cache_${randomUUID().slice(0, 8)}`;
+          const yearSub = `sub_cache_${randomUUID().slice(0, 8)}`;
+          const yearStart = new Date(now.getTime() - 40 * DAY);
+          await core.prisma.polarOrder.create({
+            data: {
+              polarOrderId: yearOrder,
+              polarSubscriptionId: yearSub,
+              yearStartsAt: yearStart,
+              paidFrom: yearStart,
+              monthlyCredits: 25_000,
+              productName: "Growth yearly",
+            },
+          });
           await core.prisma.polarSubscription.create({
             data: {
               kind: "CMO",
               projectId: f.projectId,
               organizationId: f.organizationId,
-              polarSubscriptionId: `sub_cache_${randomUUID().slice(0, 8)}`,
+              polarSubscriptionId: yearSub,
               polarProductId: "prod_growth_year_28_3",
               tier: "growth",
               interval: "year",

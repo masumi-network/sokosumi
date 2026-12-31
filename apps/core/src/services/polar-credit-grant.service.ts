@@ -25,13 +25,11 @@ export interface PolarCreditGrant {
   referenceNote: string;
   referenceType: CreditBucketReferenceType;
   /**
-   * The subscription the credits are for: a plan payment names its row (and
-   * the yearly job the paid order a month belongs to); a top-up takes the
-   * Project's subscription that has not ended.
+   * The subscription the credits are for: a plan payment and the yearly job
+   * name its row; a top-up takes the Project's subscription that has not
+   * ended.
    */
-  subscription:
-    | { subscriptionRowId: string; paidOrderId?: string }
-    | { projectId: string };
+  subscription: { subscriptionRowId: string } | { projectId: string };
 }
 
 export type PolarGrantOutcome =
@@ -44,9 +42,9 @@ export type PolarGrantOutcome =
  * Grants the credits, with `alsoWrite` in the same transaction, and frees the
  * Project's tasks that waited for credits. The grant rides on the bucket's
  * unique key: a redelivered or raced payment ends there and grants nothing
- * more (`already_granted`). A subscription that has ended, a refunded paid
- * order or a Cuso no longer live gets nothing (`not_live`), nor does an order
- * Polar refunded before its payment arrived (`refunded`).
+ * more (`already_granted`). A subscription that has ended or a Cuso no longer
+ * live gets nothing (`not_live`), nor does an order Polar refunded before
+ * (`refunded`).
  */
 export async function grantPolarCredits(
   grant: PolarCreditGrant,
@@ -125,20 +123,13 @@ async function lockLiveSubscription(
       ? await tx.$queryRaw<LockedSubscription[]>`
           UPDATE ${sharedTable("polar_subscription")} SET "updatedAt" = "updatedAt"
           WHERE "id" = ${subscription.subscriptionRowId}::uuid
-          RETURNING "endedAt", "lastPaidOrderId", "lastPaidOrderRefundedAt"`
+          RETURNING "endedAt"`
       : await tx.$queryRaw<LockedSubscription[]>`
           UPDATE ${sharedTable("polar_subscription")} SET "updatedAt" = "updatedAt"
           WHERE "projectId" = ${subscription.projectId}::uuid AND "endedAt" IS NULL
-          RETURNING "endedAt", "lastPaidOrderId", "lastPaidOrderRefundedAt"`;
+          RETURNING "endedAt"`;
   const row = rows[0];
   if (!row || row.endedAt !== null) return false;
-  if (
-    "paidOrderId" in subscription &&
-    (row.lastPaidOrderId !== subscription.paidOrderId ||
-      row.lastPaidOrderRefundedAt !== null)
-  ) {
-    return false;
-  }
   // Written, not read: an archive that holds the Cuso's row makes this wait
   // and then match nothing; one whose snapshot predates the grant fails on
   // this write and runs again, finding the bucket (`writeOffUnlessLiveCuso`).
@@ -151,6 +142,4 @@ async function lockLiveSubscription(
 
 interface LockedSubscription {
   endedAt: Date | null;
-  lastPaidOrderId: string | null;
-  lastPaidOrderRefundedAt: Date | null;
 }

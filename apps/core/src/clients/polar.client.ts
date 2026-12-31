@@ -327,21 +327,22 @@ export async function revokePolarSubscription(
 export type PolarPlanChangeError = "payment_failed" | "not_changeable";
 
 /**
- * Moves a subscription to another plan product. An upgrade (`upgradeFromCredits`
+ * Moves a subscription to another plan product. An upgrade (`upgradeFrom`
  * set) applies now and Polar invoices the prorated difference at once; the
- * old plan's monthly credits go into the subscription's metadata, where the
- * paid `subscription_update` order's grant reads them. Without it the change
- * waits for the next period as Polar's pending update. Answers the
- * subscription as Polar holds it now.
+ * old plan's monthly credits and prices and the new product go into the
+ * subscription's metadata, where the paid `subscription_update` order's grant
+ * reads them. It is refused when Polar holds another product than the old plan.
+ * Without it the change waits for the next period as Polar's pending update.
+ * Answers the subscription as Polar holds it now.
  */
 export async function changePolarSubscriptionPlan(input: {
   polarSubscriptionId: string;
   productId: string;
-  upgradeFromCredits?: number;
+  upgradeFrom?: { productId: string; credits: number };
 }): Promise<Result<PolarSubscription, PolarPlanChangeError>> {
   const polar = requirePolar();
   try {
-    if (input.upgradeFromCredits === undefined) {
+    if (!input.upgradeFrom) {
       return ok(
         await polar.subscriptions.update(input.polarSubscriptionId, {
           product_id: input.productId,
@@ -350,14 +351,22 @@ export async function changePolarSubscriptionPlan(input: {
       );
     }
     // Polar replaces the metadata: keep what the checkout wrote.
-    const { metadata } = await polar.subscriptions.get(
+    const { metadata, prices, product_id } = await polar.subscriptions.get(
       input.polarSubscriptionId,
     );
+    if (product_id !== input.upgradeFrom.productId) {
+      return err("not_changeable");
+    }
     return ok(
       await polar.subscriptions.update(input.polarSubscriptionId, {
         product_id: input.productId,
         proration_behavior: "invoice",
-        metadata: { ...metadata, upgradeFromCredits: input.upgradeFromCredits },
+        metadata: {
+          ...metadata,
+          upgradeFromCredits: input.upgradeFrom.credits,
+          upgradeFromPriceIds: prices.map((price) => price.id).join(","),
+          upgradeToProductId: input.productId,
+        },
       }),
     );
   } catch (error) {

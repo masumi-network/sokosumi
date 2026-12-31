@@ -1,18 +1,22 @@
 import { PrismaRaw } from "@sokosumi/database/client";
+import { getNextMonthlyPeriodEnd } from "@sokosumi/database/helpers";
+import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectCoreLogWhys } from "@/test/core-log";
 
-import { syncPolarYearlyGrants } from "./polar-yearly-grant-sync.service";
+import {
+  startedMonths,
+  syncPolarYearlyGrants,
+} from "./polar-yearly-grant-sync.service";
 
 /** Credits are stored as cents, base 10^10 (docs/agents/core-credits.md#credit-conversion). */
 const CENTS_PER_CREDIT = 10_000_000_000n;
 
 const m = vi.hoisted(() => ({
-  listPolarProducts: vi.fn(),
-  captureMessage: vi.fn(),
   prisma: {
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
+    polarOrder: { findMany: vi.fn() },
     polarSubscription: { findMany: vi.fn() },
     creditBucket: { findMany: vi.fn() },
     sokoBot: { findFirst: vi.fn(), updateMany: vi.fn() },
@@ -21,57 +25,50 @@ const m = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/clients/polar.client", () => ({
-  listPolarProducts: m.listPolarProducts,
-}));
 vi.mock("@/lib/db/prisma", () => ({ default: m.prisma }));
-vi.mock("@sentry/node", () => ({
-  captureException: vi.fn(),
-  captureMessage: m.captureMessage,
-}));
+vi.mock("@sentry/node", () => ({ captureException: vi.fn() }));
+
+// Fixed, so a run on an unrelated change cannot fail on a new input.
+fc.configureGlobal({ seed: 20261230 });
 
 const ORGANIZATION_ID = "org_1";
 const PROJECT_ID = "0190a000-0000-7000-8000-000000000001";
-
-function yearlyProduct(
-  id: string,
-  name: string,
-  tier: string,
-  credits: string,
-) {
-  return {
-    id,
-    name,
-    is_recurring: true,
-    recurring_interval: "year",
-    recurring_interval_count: 1,
-    metadata: { kind: "plan", tier, credits },
-    prices: [
-      {
-        amount_type: "fixed",
-        is_archived: false,
-        price_amount: 100,
-        price_currency: "usd",
-      },
-    ],
-  };
-}
 
 /** A year paid on January 31st, so the short months show the day clamp. */
 const SUBSCRIPTION = {
   id: "0190a000-0000-7000-8000-0000000000aa",
   projectId: PROJECT_ID,
   organizationId: ORGANIZATION_ID,
-  polarProductId: "prod_growth_year",
+  polarSubscriptionId: "sub_1",
   interval: "year",
   status: "active",
   currentPeriodStart: new Date("2026-01-31T10:00:00.000Z"),
   currentPeriodEnd: new Date("2027-01-31T10:00:00.000Z"),
   cancelAtPeriodEnd: false,
-  lastPaidOrderId: "order_y1",
-  lastPaidOrderRefundedAt: null,
   endedAt: null,
 };
+
+/** The order that paid that year, as its payment recorded it. */
+const ORDER = {
+  polarOrderId: "order_y1",
+  polarSubscriptionId: "sub_1",
+  yearStartsAt: new Date("2026-01-31T10:00:00.000Z"),
+  paidFrom: new Date("2026-01-31T10:00:00.000Z"),
+  monthlyCredits: 25_000,
+  productName: "Growth yearly",
+  refundedAt: null as Date | null,
+};
+
+/** An upgrade of that year, paid within its first month. */
+function upgrade(polarOrderId: string, monthlyCredits: number) {
+  return {
+    ...ORDER,
+    polarOrderId,
+    paidFrom: new Date("2026-02-10T08:00:00.000Z"),
+    monthlyCredits,
+    productName: `Upgrade ${polarOrderId}`,
+  };
+}
 
 /** When month 1 to 11 of that year begin, then the year's end. */
 const MONTH_STARTS = [
@@ -89,6 +86,7 @@ const MONTH_STARTS = [
   "2027-01-31T10:00:00.000Z",
 ];
 
+let orders: (typeof ORDER)[];
 let subscriptions: (typeof SUBSCRIPTION | Record<string, unknown>)[];
 /** The grants written so far, by the bucket's unique reference id. */
 let buckets: Map<string, { amount: bigint; expiresAt: Date; note: string }>;
@@ -99,7 +97,7 @@ function matches(row: Record<string, unknown>, where: Record<string, unknown>) {
     if (condition === null || typeof condition !== "object") {
       return value === condition;
     }
-    if ("not" in condition) return value !== condition.not;
+    if ("in" in condition) return (condition.in as unknown[]).includes(value);
     if ("gt" in condition) return (value as Date) > (condition.gt as Date);
     throw new Error(`The fake does not know the filter on ${field}`);
   });
@@ -113,19 +111,16 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers();
   subscriptions = [SUBSCRIPTION];
+  orders = [ORDER];
   buckets = new Map();
-  m.listPolarProducts.mockResolvedValue([
-    yearlyProduct("prod_starter_year", "Starter yearly", "starter", "10000"),
-    yearlyProduct("prod_growth_year", "Growth yearly", "growth", "25000"),
-  ]);
   m.prisma.$transaction.mockImplementation((run) => run(m.prisma));
-  // The grant locks its subscription row by id; the Cuso is live.
+  // The grant locks its order's row, then its subscription's; the Cuso is live.
   m.prisma.$queryRaw.mockImplementation(
     async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const {
-        values: [id],
-      } = PrismaRaw.sql(strings, ...values);
-      return subscriptions.filter((row) => row.id === id);
+      const query = PrismaRaw.sql(strings, ...values);
+      return query.sql.includes('INSERT INTO "public"."polar_order"')
+        ? orders.filter((row) => row.polarOrderId === query.values[0])
+        : subscriptions.filter((row) => row.id === query.values[0]);
     },
   );
   m.prisma.sokoBot.findFirst.mockResolvedValue({ id: "bot_1" });
@@ -133,6 +128,9 @@ beforeEach(() => {
   m.prisma.sokoBot.updateMany.mockResolvedValue({ count: 1 });
   m.prisma.polarSubscription.findMany.mockImplementation(async ({ where }) =>
     subscriptions.filter((row) => matches(row, where)),
+  );
+  m.prisma.polarOrder.findMany.mockImplementation(async ({ where }) =>
+    orders.filter((row) => matches(row, where)),
   );
   m.prisma.creditBucket.findMany.mockImplementation(async ({ where }) =>
     where.referenceId.in
@@ -270,31 +268,17 @@ describe("syncPolarYearlyGrants", () => {
     });
   });
 
-  it("grants nothing when the subscription ended or its order was refunded after it was read", async () => {
+  it("grants nothing when the subscription ended or the order was refunded after it was read", async () => {
     vi.setSystemTime(new Date("2026-02-28T10:00:00.000Z"));
-    const locked = [
-      [{ ...SUBSCRIPTION, endedAt: new Date() }],
-      [{ ...SUBSCRIPTION, lastPaidOrderRefundedAt: new Date() }],
-    ];
-    m.prisma.$queryRaw.mockImplementation(
-      async (strings: TemplateStringsArray, ...values: unknown[]) =>
-        PrismaRaw.sql(strings, ...values).sql.includes(
-          'UPDATE "public"."polar_subscription"',
-        )
-          ? locked.shift()
-          : [],
-    );
+    m.prisma.polarSubscription.findMany.mockResolvedValue([SUBSCRIPTION]);
+    m.prisma.polarOrder.findMany.mockResolvedValue([ORDER]);
 
-    expect(await sync()).toEqual({
-      errors: 0,
-      granted: 0,
-      stoppedEarly: false,
-    });
-    expect(await sync()).toEqual({
-      errors: 0,
-      granted: 0,
-      stoppedEarly: false,
-    });
+    subscriptions = [{ ...SUBSCRIPTION, endedAt: new Date() }];
+    expect(await sync()).toMatchObject({ errors: 0, granted: 0 });
+    subscriptions = [SUBSCRIPTION];
+    orders = [{ ...ORDER, refundedAt: new Date() }];
+    expect(await sync()).toMatchObject({ errors: 0, granted: 0 });
+
     expect(m.prisma.transaction.create).not.toHaveBeenCalled();
   });
 
@@ -401,21 +385,59 @@ describe("syncPolarYearlyGrants", () => {
     );
   });
 
-  it("grants the tier the subscription is on when the month begins", async () => {
-    vi.setSystemTime(new Date("2026-02-28T10:00:00.000Z"));
-    await sync();
-    subscriptions = [{ ...SUBSCRIPTION, polarProductId: "prod_starter_year" }];
-    vi.setSystemTime(new Date("2026-03-31T10:00:00.000Z"));
+  it.each([
+    ["nothing", [], 50_000],
+    ["the first upgrade", ["order_u1"], 35_000],
+    ["the second upgrade", ["order_u2"], 25_000],
+    ["both upgrades", ["order_u1", "order_u2"], 10_000],
+    ["the year's own order", ["order_y1"], 40_000],
+    ["every order", ["order_y1", "order_u1", "order_u2"], 0],
+  ])(
+    "grants the later months of a year upgraded twice as paid for after %s was returned",
+    async (_name, returned, credits) => {
+      vi.setSystemTime(new Date("2026-02-28T10:00:00.000Z"));
+      // Starter's 10,000 to Growth's 25,000 to Scale's 50,000.
+      orders = [
+        { ...ORDER, monthlyCredits: 10_000 },
+        upgrade("order_u1", 15_000),
+        upgrade("order_u2", 25_000),
+      ].map((order) => ({
+        ...order,
+        refundedAt: returned.includes(order.polarOrderId) ? new Date() : null,
+      }));
+
+      await sync();
+
+      const granted = [...buckets.values()].reduce(
+        (sum, bucket) => sum + bucket.amount,
+        0n,
+      );
+      expect(Number(granted / CENTS_PER_CREDIT)).toBe(credits);
+    },
+  );
+
+  it("grants an upgrade only the months that begin after it was paid", async () => {
+    vi.setSystemTime(new Date("2026-05-01T00:00:00.000Z"));
+    orders = [
+      {
+        ...upgrade("order_u1", 15_000),
+        // Within month 2, which its payment granted the rest of.
+        paidFrom: new Date("2026-04-02T00:00:00.000Z"),
+      },
+    ];
+
     await sync();
 
-    expect(buckets.get("order_y1:1")).toMatchObject({
-      amount: 25_000n * CENTS_PER_CREDIT,
-      note: "Growth yearly",
-    });
-    expect(buckets.get("order_y1:2")).toMatchObject({
-      amount: 10_000n * CENTS_PER_CREDIT,
-      note: "Starter yearly",
-    });
+    expect([...buckets]).toEqual([
+      [
+        "order_u1:3",
+        {
+          amount: 15_000n * CENTS_PER_CREDIT,
+          expiresAt: new Date("2026-05-31T10:00:00.000Z"),
+          note: "Upgrade order_u1",
+        },
+      ],
+    ]);
   });
 
   it("counts the next twelve months from the renewal order", async () => {
@@ -424,7 +446,14 @@ describe("syncPolarYearlyGrants", () => {
         ...SUBSCRIPTION,
         currentPeriodStart: new Date("2027-01-31T10:00:00.000Z"),
         currentPeriodEnd: new Date("2028-01-31T10:00:00.000Z"),
-        lastPaidOrderId: "order_y2",
+      },
+    ];
+    orders = [
+      {
+        ...ORDER,
+        polarOrderId: "order_y2",
+        yearStartsAt: new Date("2027-01-31T10:00:00.000Z"),
+        paidFrom: new Date("2027-01-31T10:00:00.000Z"),
       },
     ];
     vi.setSystemTime(new Date("2027-01-31T10:00:00.000Z"));
@@ -455,20 +484,32 @@ describe("syncPolarYearlyGrants", () => {
     expect(buckets.size).toBe(0);
   });
 
-  it("reports a subscription whose product is not a plan in the catalog and grants the others", async () => {
-    vi.setSystemTime(new Date("2026-02-28T10:00:00.000Z"));
+  it("still grants the last months of a year whose renewal arrived first", async () => {
+    vi.setSystemTime(new Date("2027-01-31T10:00:00.000Z"));
+    for (let index = 1; index <= 10; index += 1) {
+      buckets.set(`order_y1:${index}`, {
+        amount: 0n,
+        expiresAt: new Date(),
+        note: "",
+      });
+    }
     subscriptions = [
-      { ...SUBSCRIPTION, id: "sub_gone", polarProductId: "prod_gone" },
-      { ...SUBSCRIPTION, lastPaidOrderId: "order_other" },
+      { ...SUBSCRIPTION, currentPeriodEnd: new Date("2028-01-31T10:00:00Z") },
     ];
 
-    expect(await sync()).toEqual({
-      errors: 1,
-      granted: 1,
-      stoppedEarly: false,
-    });
-    expect(m.captureMessage).toHaveBeenCalledTimes(1);
-    expect([...buckets.keys()]).toEqual(["order_other:1"]);
+    expect(await sync()).toMatchObject({ errors: 0, granted: 1 });
+    expect(buckets.get("order_y1:11")?.expiresAt).toEqual(
+      new Date("2027-02-28T10:00:00.000Z"),
+    );
+  });
+
+  it("grants nothing from an order whose payment is not recorded yet", async () => {
+    vi.setSystemTime(new Date("2026-02-28T10:00:00.000Z"));
+    m.prisma.polarOrder.findMany.mockResolvedValue([
+      { ...ORDER, yearStartsAt: null, paidFrom: null, monthlyCredits: null },
+    ]);
+
+    expect(await sync()).toMatchObject({ errors: 0, granted: 0 });
   });
 
   it("stops between grants when the run is told to", async () => {
@@ -479,5 +520,53 @@ describe("syncPolarYearlyGrants", () => {
       granted: 0,
       stoppedEarly: true,
     });
+  });
+});
+
+describe("startedMonths", () => {
+  it("lists every started month that begins after the payment once, none of them expired", async () => {
+    const start = fc.date({
+      min: new Date("2024-01-01T00:00:00.000Z"),
+      max: new Date("2032-01-01T00:00:00.000Z"),
+      noInvalidDate: true,
+    });
+    const upTo = (days: number) => fc.integer({ min: 0, max: days * 86_400 });
+    await fc.assert(
+      fc.property(start, upTo(364), upTo(500), (yearStartsAt, paid, passed) => {
+        const after = (seconds: number) =>
+          new Date(yearStartsAt.getTime() + seconds * 1000);
+        const now = after(passed);
+        const paidFrom = after(paid);
+
+        const months = startedMonths(
+          { paidFrom, polarOrderId: "order", yearStartsAt },
+          now,
+        );
+
+        // Month n of the year, counted from its start without the job's loop.
+        const starts = Array.from({ length: 12 }, (_, month) => {
+          const first = new Date(yearStartsAt);
+          first.setUTCDate(1);
+          first.setUTCMonth(first.getUTCMonth() + month);
+          const days = new Date(
+            Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
+          ).getUTCDate();
+          first.setUTCDate(Math.min(yearStartsAt.getUTCDate(), days));
+          return first;
+        });
+        expect(months.map((month) => month.referenceId)).toEqual(
+          starts.flatMap((startsAt, index) =>
+            index > 0 && startsAt > paidFrom && startsAt <= now
+              ? [`order:${index}`]
+              : [],
+          ),
+        );
+        for (const { expiresAt } of months) {
+          expect(expiresAt > now).toBe(true);
+          expect(expiresAt <= getNextMonthlyPeriodEnd(now, now)).toBe(true);
+        }
+      }),
+      { numRuns: 1000 },
+    );
   });
 });
