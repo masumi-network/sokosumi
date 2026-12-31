@@ -105,34 +105,37 @@ async function latestPageInspection(
   read: typeof taskPageInspection,
 ) {
   const select = { id: true, payload: true, observedAt: true };
-  const newest = await client.projectSeoObservation.findFirst({
+  // Two rows first: the second usually proves the newest is current without another round trip.
+  let take = 2;
+  let rows = await client.projectSeoObservation.findMany({
     where,
+    take,
     orderBy: newestObservationFirst,
     select,
   });
-  if (!newest) return null;
-  let latest = read(newest, url);
-  let cursor = newest;
+  let latest: ReturnType<typeof read> = null;
   // Cache activation moves a row forward. Stop once older rows cannot have a newer Google read.
-  while (!latest || latest.checkedAt < cursor.observedAt.getTime()) {
-    const rows = await client.projectSeoObservation.findMany({
-      where: latest
-        ? { ...where, observedAt: { gt: new Date(latest.checkedAt) } }
-        : where,
-      cursor: { id: cursor.id },
-      skip: 1,
-      take: INSPECTION_HISTORY_BATCH_SIZE,
-      orderBy: newestObservationFirst,
-      select,
-    });
+  for (;;) {
     for (const row of rows) {
       if (latest && row.observedAt.getTime() <= latest.checkedAt) return latest;
       const inspection = read(row, url);
       if (inspection && (!latest || inspection.checkedAt > latest.checkedAt))
         latest = inspection;
     }
-    if (rows.length < INSPECTION_HISTORY_BATCH_SIZE) break;
-    cursor = rows[rows.length - 1]!;
+    const cursor = rows.at(-1);
+    if (rows.length < take || !cursor) break;
+    if (latest && cursor.observedAt.getTime() <= latest.checkedAt) break;
+    take = INSPECTION_HISTORY_BATCH_SIZE;
+    rows = await client.projectSeoObservation.findMany({
+      where: latest
+        ? { ...where, observedAt: { gt: new Date(latest.checkedAt) } }
+        : where,
+      cursor: { id: cursor.id },
+      skip: 1,
+      take,
+      orderBy: newestObservationFirst,
+      select,
+    });
   }
   return latest;
 }

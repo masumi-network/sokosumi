@@ -417,6 +417,64 @@ describe.skipIf(!enabled)("immutable private SEO briefs", () => {
     },
   );
 
+  it("finds a newer Google read below two rows that cache activation moved forward", async () => {
+    const page = await addProjectSeoPage(actor, {
+      url: "https://example.test/inspections/moved-forward",
+      relationship: "primary",
+    });
+    const cached = "2026-06-01T00:00:00.000Z";
+    const newerRead = "2026-06-10T00:00:00.000Z";
+    for (const [observedAt, checkedAt] of [
+      ["2026-06-30T00:00:00.000Z", cached],
+      ["2026-06-20T00:00:00.000Z", cached],
+      [newerRead, newerRead],
+    ]) {
+      await prisma.projectSeoObservation.create({
+        data: {
+          projectId,
+          kind: "metrics",
+          source: "search_console",
+          ownerId: userId,
+          visibility: "PRIVATE",
+          pageIds: [page.id],
+          artifactHash: "fixture",
+          sourceKey: randomUUID(),
+          observedAt: new Date(observedAt!),
+          payload: {
+            indexedPages: [
+              {
+                ...unavailableGscTaskInspection(page.url),
+                verdict: "PASS",
+                lastCrawlTime: checkedAt,
+              },
+            ],
+            inspectionCache: { checkedAt: { [page.url]: checkedAt } },
+          },
+        },
+      });
+    }
+    const [followUp] = await loadBriefFollowUps(
+      actor,
+      {
+        objective: "support",
+        outcome: null,
+        audience: null,
+        constraints: null,
+        pages: [
+          {
+            pageId: page.id,
+            role: "support",
+            action: "read",
+            job: null,
+            indexIntent: "index",
+          },
+        ],
+      },
+      [page],
+      prisma,
+    );
+    expect(followUp).toMatchObject({ lastCrawlAt: newerRead });
+  });
   it.each(["metrics", "index_inspection"])(
     "keeps the last %s read through an inspection outage until Google answers",
     async (source) => {
