@@ -1,6 +1,6 @@
 # Utils Package Agent Guidelines
 
-`@sokosumi/utils`: framework-agnostic shared helpers and client-safe types. Import from the package root and export new symbols from `src/index.ts`. `@sokosumi/utils/test-console` is the test-only console guard that Core's and Web's Vitest setup install; it imports Vitest, so nothing outside tests imports it.
+`@sokosumi/utils`: framework-agnostic shared helpers and client-safe types. Import from the package root and export new symbols from `src/index.ts`. One exception: `escapeHtml` lives in `src/html.ts` and is imported from the `@sokosumi/utils/html` subpath. `@sokosumi/utils/test-console` is the test-only console guard that Core's and Web's Vitest setup install; it imports Vitest, so nothing outside tests imports it.
 
 ## Key Conventions
 
