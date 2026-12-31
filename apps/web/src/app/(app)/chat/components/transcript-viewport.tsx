@@ -48,7 +48,7 @@ export type { TranscriptPosition };
  * shifts everything under it. Mounted while the reader is still reading,
  * that shift is put back before paint; mounted while they scroll toward it,
  * it shows. Below the viewport only the live edge needs a buffer.
- * 30 / 8 is the old 2400 / 600 px at 80px.
+ * At 80px a row, 30 / 8 rows are 2400 / 600 px.
  *
  * The first paint mounts only a few rows above the viewport: every mounted
  * row is parsed, styled and laid out before anything shows. The deep buffer

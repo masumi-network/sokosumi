@@ -118,9 +118,9 @@ export function useGenerationQueue({
    *
    * The dispatcher keys on the *head request's id*, not on the queue array,
    * so a retry of the same head needs its own signal. Rewriting `queued` to
-   * an equal-but-new array — what this used to do — no longer re-triggers it,
-   * which is the point: array identity changes for reasons that have nothing
-   * to do with whether a send should start.
+   * an equal-but-new array does not re-trigger it, which is the point: array
+   * identity changes for reasons that have nothing to do with whether a send
+   * should start.
    */
   const [retryTick, setRetryTick] = useState(0);
   /**

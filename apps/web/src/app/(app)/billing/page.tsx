@@ -232,10 +232,8 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
         .getOrganizationStripeCustomer(activeOrganization.id)
         .then((response) => response.data.stripeCustomerId)
         .catch((error: unknown) => {
-          // The old code read stripeCustomerId off the locally loaded
-          // organization and had no failure mode here; don't let a stale
-          // membership (403) or missing organization (404) take down the
-          // whole billing page — just hide the billing portal.
+          // Don't let a stale membership (403) or missing organization (404)
+          // take down the whole billing page — just hide the billing portal.
           if (
             error instanceof CoreApiRequestError &&
             (error.status === 403 || error.status === 404)
