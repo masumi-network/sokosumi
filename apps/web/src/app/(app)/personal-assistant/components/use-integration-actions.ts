@@ -86,6 +86,8 @@ export function describeIntegration(
       }
       if (integration.provider === "github") {
         switch (integration.githubAccess) {
+          case "managed_read_only":
+            return t("githubManaged");
           case "read_only":
             return t("githubReadOnly");
           case "read_write":

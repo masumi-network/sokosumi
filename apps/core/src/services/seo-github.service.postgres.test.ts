@@ -11,24 +11,49 @@ import {
 } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { seoGithubChange } from "@/schemas/seo-github.schema";
+import { githubBinding } from "./cmo-spot-check-sources";
 import {
   auditGithubEvidence,
   auditGithubGrant,
   changeSeoGithub,
   getSeoGithub,
 } from "./seo-github.service";
+import { githubBotAccess, githubToolPolicy } from "./soko-bot-github.service";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
 const proxyExecute = vi.hoisted(() => vi.fn());
-vi.mock("./composio-integration-tools.service", async (original) => ({
-  ...(await original<typeof import("./composio-integration-tools.service")>()),
-  requireComposio: async () => ({ tools: { proxyExecute } }),
-}));
-vi.mock("./soko-bot-github.service", () => ({
-  githubAccountAccess: async () => "read_only",
-  githubApps: () => [{ access: "read_only" }],
+const accountsWithApp = vi.hoisted(() => new Set<string>());
+vi.mock("@/config/env", async (original) => {
+  const env = await original<typeof import("@/config/env")>();
+  return {
+    ...env,
+    getEnv: () => ({
+      ...env.getEnv(),
+      GITHUB_READ_ONLY_APP_SLUG: "reader",
+      COMPOSIO_GITHUB_READ_ONLY_AUTH_CONFIG_ID: "ac_read",
+    }),
+  };
+});
+vi.mock("@/clients/composio.client", async (original) => ({
+  ...(await original<typeof import("@/clients/composio.client")>()),
+  getComposio: async () => ({
+    tools: { proxyExecute },
+    connectedAccounts: {
+      get: async (id: string) => ({
+        id,
+        status: "ACTIVE",
+        isDisabled: false,
+        toolkit: { slug: "github" },
+        authConfig: {
+          id: accountsWithApp.has(id) ? "ac_read" : "managed",
+          isComposioManaged: !accountsWithApp.has(id),
+          isDisabled: false,
+        },
+      }),
+    },
+  }),
 }));
 const repository = "acme/private";
 const metadata = { status: 200, data: { id: 42, full_name: repository } };
@@ -49,6 +74,7 @@ describe.skipIf(!enabled)("Recurring SEO GitHub access", () => {
     teammate = randomUUID(),
     organizationId = randomUUID(),
     workspaceId = randomUUID();
+  const sharedAccountId = randomUUID();
   const personal = randomUUID(),
     shared = randomUUID(),
     other = randomUUID();
@@ -103,12 +129,13 @@ describe.skipIf(!enabled)("Recurring SEO GitHub access", () => {
       const bot = await prisma.sokoBot.create({
         data: { workspaceId, userId: owner, versionId: "fixture" },
       });
+      const accountId = id === shared ? sharedAccountId : randomUUID();
       await prisma.sokoBotIntegration.create({
         data: {
           id,
           sokoBotId: bot.id,
-          connectorUserId: owner ?? userId,
-          composioAccountId: randomUUID(),
+          connectorUserId: id === personal ? null : (owner ?? userId),
+          composioAccountId: accountId,
           provider: "github",
           status: "ACTIVE",
         },
@@ -116,6 +143,7 @@ describe.skipIf(!enabled)("Recurring SEO GitHub access", () => {
     }
   });
   beforeEach(() => {
+    accountsWithApp.add(sharedAccountId);
     proxyExecute.mockImplementation(async ({ endpoint }) =>
       endpoint.endsWith("/readme") ? readme : metadata,
     );
@@ -125,10 +153,38 @@ describe.skipIf(!enabled)("Recurring SEO GitHub access", () => {
     await prisma.user.deleteMany({ where: { id: { in: [teammate, userId] } } });
     await prisma.$disconnect();
   });
-  it("offers both scopes, never a teammate's account or arbitrary paths", async () => {
+  it("accepts legacy personal OAuth but refuses shared managed accounts, teammates and arbitrary paths", async () => {
     const actor = await audit();
     const { accounts } = await getSeoGithub(actor);
     expect(accounts.map((a) => a.id).sort()).toEqual([personal, shared].sort());
+    accountsWithApp.delete(sharedAccountId);
+    expect((await getSeoGithub(actor)).accounts.map((a) => a.id)).toEqual([
+      personal,
+    ]);
+    const readAccount = (id: string) =>
+      prisma.sokoBotIntegration.findUniqueOrThrow({
+        where: { id },
+        include: { sokoBot: true },
+      });
+    const mine = await readAccount(personal);
+    const team = await readAccount(shared);
+    expect(await githubBotAccess(team)).toBe("reconnect");
+    expect(await githubBotAccess(mine)).toBe("managed_read_only");
+    const policy = await githubToolPolicy(
+      mine.composioAccountId,
+      mine.sokoBotId,
+    );
+    expect(policy.allows("GITHUB_GET_A_REPOSITORY")).toBe(true);
+    expect(policy.allows("GITHUB_CREATE_AN_ISSUE")).toBe(false);
+    await expect(
+      githubToolPolicy(mine.composioAccountId, team.sokoBotId),
+    ).rejects.toThrow(/personal assistant/);
+    const binding = await githubBinding(workspaceId, userId);
+    expect(binding).toBeTruthy();
+    expect(await githubBinding(workspaceId, teammate)).not.toBe(binding);
+    await expect(
+      changeSeoGithub(actor, { integrationId: shared, repository }),
+    ).rejects.toMatchObject({ status: 422 });
     await expect(
       changeSeoGithub(actor, { integrationId: other, repository }),
     ).rejects.toMatchObject({ status: 403 });
@@ -144,12 +200,23 @@ describe.skipIf(!enabled)("Recurring SEO GitHub access", () => {
       ).toBe(false);
     }
   });
-  it("lets teammates run future audits without disclosing the repository or authorizing other operations", async () => {
+  it("lets teammates run future audits and see the shared repository without using the account directly", async () => {
     const actor = await audit();
     const runner = { ...actor, userId: teammate };
     await changeSeoGithub(actor, { integrationId: personal, repository });
     const { grant } = await getSeoGithub(runner);
-    expect(grant).toMatchObject({ repository: null, canRevoke: false });
+    expect(grant).toMatchObject({
+      repository,
+      shared: true,
+      available: true,
+      canRevoke: false,
+    });
+    proxyExecute.mockResolvedValueOnce({ status: 404 });
+    expect((await getSeoGithub(runner)).grant).toMatchObject({
+      repository,
+      shared: true,
+      available: false,
+    });
     await expect(
       changeSeoGithub(runner, { revoke: grant!.id }),
     ).rejects.toMatchObject({ status: 403 });

@@ -18,7 +18,8 @@ export const completeSokoBotIntegrationAuthResponseSchema = z
   })
   .openapi("CompleteSokoBotIntegrationAuthResponse");
 
-const githubAccessSchema = z.enum(["read_only", "read_write"]);
+const githubAppAccess = z.enum(["read_only", "read_write"]);
+const githubAccessSchema = githubAppAccess.or(z.literal("managed_read_only"));
 export type GithubAccess = z.infer<typeof githubAccessSchema>;
 
 export const githubAccessStatusSchema = githubAccessSchema.or(
@@ -43,8 +44,9 @@ export const sokoBotIntegrationsSchema = z
   .object({
     /** False when Composio is not configured on this environment. */
     configured: z.boolean(),
+    githubManagedAvailable: z.boolean().optional(),
     githubApps: z
-      .array(z.object({ access: githubAccessSchema, installUrl: z.url() }))
+      .array(z.object({ access: githubAppAccess, installUrl: z.url() }))
       .optional(),
     integrations: z.array(sokoBotIntegrationSchema),
   })

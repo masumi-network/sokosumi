@@ -87,7 +87,7 @@ async function ensureAuthConfigId(
   githubAccess?: GithubAccess,
 ): Promise<string> {
   const composio = await requireComposio();
-  if (toolkit === "github") {
+  if (toolkit === "github" && githubAccess !== "managed_read_only") {
     const app = githubApps().find(
       (app) => app.access === (githubAccess ?? "read_only"),
     );
@@ -110,12 +110,14 @@ async function ensureAuthConfigId(
     }
     return app.authConfigId;
   }
-  if (githubAccess)
+  if (githubAccess && toolkit !== "github")
     throw new SokoBotIntegrationError("GitHub access applies only to GitHub");
   const existing = await composio.authConfigs.list({ toolkit });
   const managed = existing.items.find(
     (item) =>
-      item.toolkit.slug.toLowerCase() === toolkit && item.isComposioManaged,
+      item.toolkit.slug.toLowerCase() === toolkit &&
+      item.isComposioManaged &&
+      (toolkit !== "github" || item.status === "ENABLED"),
   );
   if (managed) return managed.id;
   const social = socialProviderForToolkit(toolkit);
@@ -153,6 +155,10 @@ export async function connectSokoBotIntegration(input: {
   const bot = await requireBot(input.userId, input.workspaceId, input.selector);
   // Resolving proved the caller reaches a shared bot; it has no owner.
   const sharedBot = isSharedSokoBot(bot);
+  if (sharedBot && input.githubAccess === "managed_read_only")
+    throw new SokoBotIntegrationError(
+      "Managed GitHub access requires a personal assistant",
+    );
   const composio = await requireComposio();
   const toolkit = await lookupToolkit(provider.id);
   const authConfigId = await withComposio("auth config", () =>
@@ -328,7 +334,11 @@ export async function finalizeSokoBotIntegration(input: {
     provider.id === "github" &&
     status === "ACTIVE" &&
     !(await withComposio("GitHub installation", () =>
-      verifyGithubInstallation(account, composioEntityId(bot.id)),
+      verifyGithubInstallation(
+        account,
+        composioEntityId(bot.id),
+        !isSharedSokoBot(bot),
+      ),
     ))
   ) {
     throw new SokoBotIntegrationError(

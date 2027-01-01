@@ -5,7 +5,7 @@ import { expectCoreLog } from "@/test/core-log";
 
 const accountAccess = vi.hoisted(() => vi.fn());
 vi.mock("./soko-bot-github.service", () => ({
-  githubAccountAccess: accountAccess,
+  githubBotAccess: accountAccess,
 }));
 
 const { db, startTurnMock } = vi.hoisted(() => {
@@ -672,7 +672,9 @@ describe("syncSokoBotWatches", () => {
         .mockResolvedValueOnce("unavailable")
         .mockResolvedValueOnce("read_only");
       expect(await watchOutcome(github)).toBeNull();
-      expect(accountAccess).toHaveBeenCalledWith("selected");
+      expect(accountAccess).toHaveBeenCalledWith(
+        expect.objectContaining({ composioAccountId: "selected" }),
+      );
       expect(await watchOutcome(github)).toBeNull();
       expect(await watchOutcome(github)).toContain("read_only");
     });

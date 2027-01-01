@@ -125,7 +125,7 @@ describe("ConnectionsList", () => {
 
   it.each([
     ["unavailable", "Could not verify GitHub access"],
-    ["read_only", "Read only"],
+    ["read_only", "Read only · GitHub App"],
     ["read_write", "Read and write"],
   ])("shows the verified GitHub state for %s", (githubAccess, label) => {
     ui({
@@ -231,6 +231,20 @@ describe("ConnectionsList", () => {
     expect(screen.getByText("No connections match.")).toBeTruthy();
   });
 
+  it("links to assistant setup instead of claiming GitHub is unavailable for a member without a bot", () => {
+    ui({
+      ...(DATA as object),
+      needsPersonalAssistant: true,
+      githubApps: [],
+      connections: [row({ provider: "github", name: "GitHub" })],
+    });
+    expect(
+      screen
+        .getByRole("link", { name: "Set up assistant" })
+        .getAttribute("href"),
+    ).toBe("/personal-assistant");
+  });
+
   it("keeps the GitHub permission choice on Connections when arriving from SEO", async () => {
     m.params = new URLSearchParams("provider=github");
     ui({
@@ -254,6 +268,42 @@ describe("ConnectionsList", () => {
     await waitFor(() =>
       expect(m.startConnect).toHaveBeenCalledWith("github", {
         githubAccess: "read_only",
+        returnTo: "/connections?connected=github",
+      }),
+    );
+  });
+
+  it("prefers GitHub restrictions and only requests managed authorization after the viewer chooses it", async () => {
+    ui({
+      ...(DATA as object),
+      githubManagedAvailable: true,
+      githubApps: [
+        {
+          access: "read_only",
+          installUrl: "https://github.com/apps/reader/installations/new",
+        },
+      ],
+      connections: [row({ provider: "github", name: "GitHub" })],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
+    expect(
+      (await screen.findByRole("radio", { name: /Read only/ })).getAttribute(
+        "aria-checked",
+      ),
+    ).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: /Standard/ }));
+    expect(
+      screen.getByText(/GitHub may give Composio write access/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: /Choose repositories/ }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue to authorization" }),
+    );
+    await waitFor(() =>
+      expect(m.startConnect).toHaveBeenCalledWith("github", {
+        githubAccess: "managed_read_only",
         returnTo: "/connections?connected=github",
       }),
     );

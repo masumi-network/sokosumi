@@ -137,7 +137,7 @@ describe("ToolConnectors", () => {
     fireEvent.click(connect);
     expect(
       screen
-        .getByRole("radio", { name: "Read only" })
+        .getByRole("radio", { name: "Read only · GitHub App" })
         .getAttribute("aria-checked"),
     ).toBe("true");
     expect(screen.getByRole("link").getAttribute("href")).toBe(
@@ -199,7 +199,7 @@ describe("ToolConnectors", () => {
         githubAccess: "read_only",
       }),
     ]);
-    expect(screen.getByText("Read only")).toBeTruthy();
+    expect(screen.getByText("Read only · GitHub App")).toBeTruthy();
   });
 
   it("offers Manage on working connections and Connect on the rest", () => {
@@ -596,6 +596,11 @@ describe("ToolConnectors", () => {
       true,
     );
 
+    expect(
+      screen
+        .getByRole("link", { name: "Manage my GitHub connection" })
+        .getAttribute("href"),
+    ).toBe("/connections?provider=github");
     expect(screen.getByText("Google Calendar")).toBeTruthy();
     expect(screen.getByText("Gmail")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();

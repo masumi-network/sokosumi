@@ -3,6 +3,7 @@
 import type { SokoBotIntegrations } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { GithubRepositorySetup } from "@/components/github-repository-setup";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,26 +13,36 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 type GithubApp = NonNullable<SokoBotIntegrations["githubApps"]>[number];
 
 export function GithubAccessDialog({
   personal = false,
+  managed = false,
   apps,
   busy,
   onClose,
   onConnect,
 }: {
   personal?: boolean;
+  managed?: boolean;
   apps: SokoBotIntegrations["githubApps"];
   busy: boolean;
   onClose: () => void;
-  onConnect: (access: GithubApp["access"]) => void;
+  onConnect: (access: GithubApp["access"] | "managed_read_only") => void;
 }) {
   const t = useTranslations("App.SokoBot.Integrations");
-  const [access, setAccess] = useState<GithubApp["access"]>("read_only");
-  const selected = apps?.find((app) => app.access === access);
+  const [access, setAccess] = useState<
+    GithubApp["access"] | "managed_read_only"
+  >(
+    apps?.some((app) => app.access === "read_only")
+      ? "read_only"
+      : "managed_read_only",
+  );
+  const selected =
+    access === "managed_read_only"
+      ? managed
+      : apps?.some((app) => app.access === access);
 
   return (
     <Dialog
@@ -54,40 +65,13 @@ export function GithubAccessDialog({
           </DialogDescription>
         </DialogHeader>
         {selected && (
-          <>
-            <RadioGroup
-              value={access}
-              onValueChange={(value) =>
-                setAccess(value === "read_write" ? "read_write" : "read_only")
-              }
-              disabled={busy}
-              aria-label={t("githubTitle")}
-              className="gap-0"
-            >
-              {apps?.map((app) => (
-                <label
-                  key={app.access}
-                  className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium"
-                >
-                  <RadioGroupItem value={app.access} />
-                  {app.access === "read_only"
-                    ? t("githubReadOnly")
-                    : t("githubReadWrite")}
-                </label>
-              ))}
-            </RadioGroup>
-            <div className="space-y-2 text-sm">
-              <a
-                href={selected.installUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium underline underline-offset-4"
-              >
-                {t("githubRepositories")}
-              </a>
-              <p className="text-muted-foreground">{t("githubInstall")}</p>
-            </div>
-          </>
+          <GithubRepositorySetup
+            apps={apps}
+            managed={managed}
+            access={access}
+            onChange={setAccess}
+            busy={busy}
+          />
         )}
         <DialogFooter>
           <Button
@@ -102,7 +86,7 @@ export function GithubAccessDialog({
             <Button
               type="button"
               loading={busy}
-              onClick={() => onConnect(selected.access)}
+              onClick={() => onConnect(access)}
             >
               {t("githubAuthorize")}
             </Button>

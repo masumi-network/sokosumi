@@ -10,11 +10,12 @@ import prisma from "@/lib/db/prisma";
 import type { GithubAccess } from "@/schemas/soko-bot-integration-auth.schema";
 import { isEvalIntegrationAccount } from "@/services/evals/eval-integration-world";
 import { requireBot } from "@/services/soko-bot-integration-connection.service";
-import { githubAccountAccess, githubApps } from "./soko-bot-github.service";
+import { githubApps, githubBotAccess } from "./soko-bot-github.service";
 
 const INTEGRATION_SELECT = {
   id: true,
   composioAccountId: true,
+  sokoBot: { select: { userId: true } },
   provider: true,
   name: true,
   logoUrl: true,
@@ -26,7 +27,11 @@ const INTEGRATION_SELECT = {
 
 export interface SokoBotIntegrationList {
   configured: boolean;
-  githubApps: { access: GithubAccess; installUrl: string }[];
+  githubManagedAvailable?: boolean;
+  githubApps: {
+    access: Exclude<GithubAccess, "managed_read_only">;
+    installUrl: string;
+  }[];
   integrations: SokoBotIntegrationView[];
 }
 
@@ -36,7 +41,7 @@ export interface SokoBotIntegrationView {
   composioAccountId?: string;
   sokoBotId?: string;
   provider: string;
-  githubAccess?: Awaited<ReturnType<typeof githubAccountAccess>>;
+  githubAccess?: Awaited<ReturnType<typeof githubBotAccess>>;
   name: string;
   logoUrl: string | null;
   kinds: readonly string[];
@@ -81,7 +86,7 @@ export async function listSokoBotIntegrations(
   workspaceId: string,
 ): Promise<SokoBotIntegrationList> {
   const bot = await requireBot(userId, workspaceId);
-  return listSokoBotIntegrationsForBot(bot.id);
+  return listSokoBotIntegrationsForBot(bot.id, true);
 }
 
 /**
@@ -100,7 +105,7 @@ export async function listOptionalSokoBotIntegrations(
       integrations: featuredIntegrations(new Set()),
     };
   }
-  return listSokoBotIntegrationsForBot(bot.id);
+  return listSokoBotIntegrationsForBot(bot.id, true);
 }
 
 /**
@@ -110,6 +115,7 @@ export async function listOptionalSokoBotIntegrations(
  */
 export async function listSokoBotIntegrationsForBot(
   sokoBotId: string,
+  personal = false,
 ): Promise<SokoBotIntegrationList> {
   const rows = await prisma.sokoBotIntegration.findMany({
     where: { sokoBotId },
@@ -122,7 +128,7 @@ export async function listSokoBotIntegrationsForBot(
     ? undefined
     : isEvalIntegrationAccount(github.composioAccountId)
       ? ("read_write" as const)
-      : await githubAccountAccess(github.composioAccountId);
+      : await githubBotAccess(github);
   const connected: SokoBotIntegrationView[] = rows.map((row) => {
     const known = getSokoBotIntegrationProvider(row.provider);
     return {
@@ -145,8 +151,10 @@ export async function listSokoBotIntegrationsForBot(
   const featured = featuredIntegrations(
     new Set(rows.map((row) => row.provider)),
   );
+  const configured = (await getComposio()) !== null;
   return {
-    configured: (await getComposio()) !== null,
+    configured,
+    githubManagedAvailable: personal && configured,
     githubApps: githubInstallationOptions(),
     integrations: [...connected, ...featured],
   };

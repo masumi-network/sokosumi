@@ -292,6 +292,8 @@ export async function listConnections(
   workspaceId: string,
 ): Promise<{
   configured: boolean;
+  needsPersonalAssistant: boolean;
+  githubManagedAvailable?: boolean;
   githubApps: SokoBotIntegrationList["githubApps"];
   connections: ConnectionView[];
   hiddenToolkits: HiddenToolkit[];
@@ -646,6 +648,8 @@ export async function listConnections(
 
   return {
     configured: bot.configured,
+    needsPersonalAssistant: !botRows.some((row) => row.userId === userId),
+    githubManagedAvailable: bot.githubManagedAvailable,
     githubApps: bot.githubApps,
     connections: rows,
     hiddenToolkits: catalog.hidden,

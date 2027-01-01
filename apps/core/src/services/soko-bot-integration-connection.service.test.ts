@@ -393,6 +393,44 @@ describe("GitHub App consent", () => {
     },
   );
 
+  it("requires a personal bot and explicit choice for managed GitHub", async () => {
+    const input = { ...github, githubAccess: "managed_read_only" as const };
+    await expect(connectSokoBotIntegration(input)).rejects.toThrow(
+      /personal assistant/,
+    );
+    expect(mocks.link).not.toHaveBeenCalled();
+    mocks.memberSokoBot.mockResolvedValue({
+      ...PERSONAL_BOT,
+      userId: "connector",
+    });
+    mocks.env = {};
+    mocks.listAuthConfigs.mockResolvedValue({
+      items: [
+        {
+          id: "managed",
+          toolkit: { slug: "github" },
+          isComposioManaged: true,
+          status: "ENABLED",
+        },
+      ],
+    });
+    await connectSokoBotIntegration(input);
+    expect(mocks.link).toHaveBeenCalledWith(
+      "sokobot:bot",
+      "managed",
+      expect.anything(),
+    );
+    mocks.get.mockResolvedValue({
+      id: "selected",
+      toolkit: { slug: "github" },
+      status: "ACTIVE",
+      isDisabled: false,
+      authConfig: { id: "managed", isDisabled: false, isComposioManaged: true },
+    });
+    await expect(finalizeSokoBotIntegration(github)).resolves.toBe("ACTIVE");
+    expect(mocks.proxy).not.toHaveBeenCalled();
+  });
+
   it.each(["missing", "duplicate", "managed"])(
     "refuses a %s configuration without falling back to broad OAuth",
     async (problem) => {

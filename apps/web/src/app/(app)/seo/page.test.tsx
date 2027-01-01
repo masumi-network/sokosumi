@@ -53,7 +53,12 @@ vi.mock("@/lib/services/seo.service", () => ({
 vi.mock("@/lib/actions/seo-connections/action", () => ({
   seoGithubAction: async () => ({
     ok: true,
-    value: { accounts: [], grant: null, githubAppConfigured: true },
+    value: {
+      accounts: [],
+      grant: null,
+      githubAppConfigured: true,
+      installUrl: "https://github.com/apps/reader/installations/new",
+    },
   }),
 }));
 vi.mock("./seo-github-data", () => ({
@@ -210,8 +215,8 @@ describe("native SEO audit entry", () => {
       await user.click(github);
       const dialog = await screen.findByRole("dialog", { name: copy.manage });
       expect(
-        within(dialog).getByRole("link", { name: copy.manageAccounts }),
-      ).toHaveAttribute("href", "/connections?provider=github");
+        await within(dialog).findByRole("button", { name: copy.connect }),
+      ).toBeEnabled();
     } else {
       expect(github).toHaveAttribute("href", "/connections?provider=github");
     }

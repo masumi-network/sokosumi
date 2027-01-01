@@ -24,6 +24,7 @@ import {
   seoKeyProviderSchema,
 } from "@/lib/seo/connection-provider";
 import { seoConnectionService } from "@/lib/services/seo-connection.service";
+import { sokoBotService } from "@/lib/services/soko-bot.service";
 import {
   type AuthenticatedRequest,
   withSession,
@@ -157,15 +158,53 @@ export const seoGithubAction = withSession<
     auditId: string;
     change?: SeoGithubChange;
   },
-  ActionResultDto<SeoGithubSettings, ActionError>
+  ActionResultDto<
+    SeoGithubSettings & {
+      installUrl?: string;
+      managed?: boolean;
+      needsAssistant?: boolean;
+    },
+    ActionError
+  >
 >(async (params) => {
   if (viewerChanged(params)) return toActionResult(err(changedViewer));
   if (!z.uuid().safeParse(params.auditId).success)
     return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
   try {
-    return toActionResult(
-      ok(await seoConnectionService.github(params.auditId, params.change)),
+    const settings = await seoConnectionService.github(
+      params.auditId,
+      params.change,
     );
+    if (
+      params.change ||
+      settings.accounts.some((account) => account.personal)
+    ) {
+      return toActionResult(ok(settings));
+    }
+
+    // Only the personal connection needs setup. Keep other accounts out of the audit response.
+    try {
+      const { configured, githubApps, githubManagedAvailable } =
+        await sokoBotService.listIntegrations();
+      const reader = githubApps?.find((app) => app.access === "read_only");
+      if (!configured || (!reader && !githubManagedAvailable)) {
+        return toActionResult(ok({ ...settings, githubAppConfigured: false }));
+      }
+      return toActionResult(
+        ok({
+          ...settings,
+          installUrl: reader?.installUrl,
+          managed: githubManagedAvailable,
+        }),
+      );
+    } catch (error) {
+      if (error instanceof CoreApiRequestError && error.status === 404) {
+        return toActionResult(ok({ ...settings, needsAssistant: true }));
+      }
+      if (settings.grant || settings.accounts.length)
+        return toActionResult(ok(settings));
+      throw error;
+    }
   } catch (error) {
     return toActionResult(err(connectionActionError(error)));
   }

@@ -6,6 +6,7 @@ import type {
 } from "@sokosumi/core-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronDown, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { useContext, useMemo, useRef, useState } from "react";
 import { GithubAccessDialog } from "@/app/personal-assistant/components/github-access-dialog";
@@ -215,9 +216,23 @@ export function ToolConnectors({
 
   return (
     <div className="space-y-3">
+      {readOnly && (
+        <p className="text-sm text-muted-foreground">
+          {t("githubCuso")}{" "}
+          <Link
+            href="/connections?provider=github"
+            prefetch={false}
+            className="underline underline-offset-4"
+          >
+            {t("githubManagePersonal")}
+          </Link>
+        </p>
+      )}
       {githubOpen && !readOnly && (
         <GithubAccessDialog
           apps={integrations.githubApps}
+          managed={integrations.githubManagedAvailable}
+          personal={integrations.githubManagedAvailable}
           busy={busy === "github"}
           onClose={() => setGithubOpen(false)}
           onConnect={(access) => connect("github", access)}
@@ -250,7 +265,8 @@ export function ToolConnectors({
             {connectors.map((connector) => {
               const missingGithubApp =
                 connector.provider === "github" &&
-                !integrations.githubApps?.length;
+                !integrations.githubApps?.length &&
+                !integrations.githubManagedAvailable;
               const isFocus = connector.provider === focusProvider;
               return (
                 <li

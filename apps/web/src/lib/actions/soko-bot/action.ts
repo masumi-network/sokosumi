@@ -801,7 +801,9 @@ export const connectSokoBotIntegrationAction = withSession<
   const body = z
     .object({
       returnUrl: z.url(),
-      githubAccess: z.enum(["read_only", "read_write"]).optional(),
+      githubAccess: z
+        .enum(["read_only", "read_write", "managed_read_only"])
+        .optional(),
     })
     .safeParse({ returnUrl, githubAccess });
   const parsedBot = botIdSchema.safeParse(botId);

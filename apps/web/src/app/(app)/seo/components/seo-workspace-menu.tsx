@@ -12,6 +12,7 @@ import {
   Plus,
   Settings2,
 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import {
@@ -40,6 +41,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useConnectionReturn } from "@/hooks/effects/use-connection-return";
 import { SeoGithubDialog } from "./seo-github-dialog";
 import { SEO_MENU_ATTRIBUTE, SeoGithubMenuItem } from "./seo-github-suggestion";
 import { SeoReportFileSelection } from "./seo-report-files";
@@ -205,6 +207,15 @@ export function SeoWorkspaceMenu({
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const manageTrigger = useRef<HTMLButtonElement>(null);
   const { auditId, auditName } = model.data;
+  const params = useSearchParams();
+  useConnectionReturn(params?.get("connected") ?? null, (provider) => {
+    if (provider !== "github" || !auditId || params.get("auditId") !== auditId)
+      return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("connected");
+    window.history.replaceState(null, "", url);
+    setGithubOpen(true);
+  });
   // The audit of the plan in view, as the Agent tab picks it.
   const planReports = seoPlanReports(model.data);
   const planReport =

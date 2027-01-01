@@ -6330,6 +6330,8 @@ export type ClaimCoupon = {
 
 export type Connections = {
     configured: boolean;
+    needsPersonalAssistant?: boolean;
+    githubManagedAvailable?: boolean;
     githubApps?: Array<{
         access: 'read_only' | 'read_write';
         installUrl: string;
@@ -6350,7 +6352,7 @@ export type Connection = {
     category: string;
     categoryName: string;
     source: 'composio' | 'social' | 'seo' | 'ads';
-    githubAccess?: 'read_only' | 'read_write' | 'reconnect' | 'unavailable';
+    githubAccess?: 'read_only' | 'read_write' | 'managed_read_only' | 'reconnect' | 'unavailable';
     status: 'connected' | 'needs_reconnect' | 'not_connected';
     via: string | null;
     owner: 'you' | 'team';
@@ -18203,6 +18205,7 @@ export type SeoGithubSettings = {
     grant: {
         id: string;
         repository: string | null;
+        shared?: boolean;
         canRevoke: boolean;
         available: boolean;
     } | null;
@@ -22974,6 +22977,7 @@ export type ResolveSokoBotUncertainActionRequest = {
 
 export type SokoBotIntegrations = {
     configured: boolean;
+    githubManagedAvailable?: boolean;
     githubApps?: Array<{
         access: 'read_only' | 'read_write';
         installUrl: string;
@@ -22990,7 +22994,7 @@ export type SokoBotIntegration = {
     connectedAt: Date | null;
     lastIngestAt: Date | null;
     lastError: string | null;
-    githubAccess?: 'read_only' | 'read_write' | 'reconnect' | 'unavailable';
+    githubAccess?: 'read_only' | 'read_write' | 'managed_read_only' | 'reconnect' | 'unavailable';
     lastErrorAt?: Date | null;
 };
 
@@ -23008,7 +23012,7 @@ export type ConnectSokoBotIntegrationResponse = {
 
 export type ConnectSokoBotIntegrationRequest = {
     returnUrl: string;
-    githubAccess?: 'read_only' | 'read_write';
+    githubAccess?: 'read_only' | 'read_write' | 'managed_read_only';
 };
 
 export type FinalizeSokoBotIntegrationResponse = {

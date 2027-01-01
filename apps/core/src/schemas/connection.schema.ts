@@ -65,6 +65,8 @@ export const connectionSchema = z
 export const connectionsSchema = z
   .object({
     configured: z.boolean(),
+    needsPersonalAssistant: z.boolean().optional(),
+    githubManagedAvailable: z.boolean().optional(),
     githubApps: sokoBotIntegrationsSchema.shape.githubApps,
     connections: z.array(connectionSchema),
     /** Composio toolkits Sokosumi lists but does not offer, and why. */
