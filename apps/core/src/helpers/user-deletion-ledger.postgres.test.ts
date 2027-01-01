@@ -4,16 +4,24 @@ import { netTable } from "@sokosumi/database/sql-tables";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } from "@/helpers/compensating-refund";
+import { markTaskPaymentDisputeRequested } from "@/helpers/task-payment-dispute";
 import { refund } from "@/lib/credits/refund";
 import { createNetworkScope } from "@/lib/db/network-scope";
-import { networksThatAreOn } from "@/lib/network";
+import { type Network, networksThatAreOn } from "@/lib/network";
+import { backendPid, untilBlockedBy } from "@/test/lock-wait";
 import { testSchemaNames } from "@/test/split-layout";
 import { insertRow } from "@/test-fixtures/user-deletion-world";
 
 import { prepareTasksForUserDeletion } from "./user-deletion-tasks";
 
-// Both Networks keep a ledger.
-vi.hoisted(() => vi.stubEnv("NETWORK_PREPROD_ENABLED", "true"));
+// Both Networks keep a ledger, and only the split layout has both.
+await vi.hoisted(async () => {
+  const { isSplitLayout } = await import("@/test/split-layout-pending");
+  vi.stubEnv(
+    "NETWORK_PREPROD_ENABLED",
+    isSplitLayout(process.env) ? "true" : "false",
+  );
+});
 
 const url = process.env.DATABASE_URL;
 const enabled =
@@ -30,6 +38,61 @@ afterAll(async () => {
 });
 
 const AT = "2026-01-01T00:00:00";
+
+/** A member, their Organization, and its purchased claim on one of their debits. */
+async function seedClaim(network: Network) {
+  if (!db) throw new Error("no database");
+  const member = randomUUID();
+  const organizationId = randomUUID();
+  await db.user.create({
+    data: {
+      id: member,
+      name: "Ada",
+      email: `${member}@example.test`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
+  await db.organization.create({
+    data: {
+      id: organizationId,
+      name: "Acme",
+      slug: organizationId,
+      createdAt: new Date(),
+      members: { create: { userId: member, role: "member" } },
+    },
+  });
+  const debit = randomUUID();
+  await insertRow(db, netTable(network, "Transaction"), {
+    id: debit,
+    updatedAt: AT,
+    amount: -60,
+    userId: member,
+    organizationId,
+  });
+  const claim = randomUUID();
+  await insertRow(db, netTable(network, "task_payment_claim"), {
+    id: claim,
+    updatedAt: AT,
+    network: "Preprod",
+    blockchainIdentifier: claim,
+    purchasePayload: {},
+    status: "PURCHASED",
+    transactionId: debit,
+  });
+  return { member, claim };
+}
+
+const disputeFields = (network: Network, claim: string) =>
+  createNetworkScope(network).networkDb.taskPaymentClaim.findUniqueOrThrow({
+    where: { id: claim },
+    select: {
+      status: true,
+      disputeRequestedById: true,
+      disputeReason: true,
+    },
+  });
 
 describe.skipIf(!enabled)("account deletion and the ledger", () => {
   it.each(networksThatAreOn())(
@@ -191,6 +254,79 @@ describe.skipIf(!enabled)("account deletion and the ledger", () => {
         userId: null,
         organizationId,
         sourceCreditBucket: { amount: 60n, userId: null, organizationId },
+      });
+    },
+  );
+
+  it.each(networksThatAreOn())(
+    "refuses a dispute request that waited for the deletion on %s",
+    async (network) => {
+      if (!db) throw new Error("no database");
+      const { member, claim } = await seedClaim(network);
+      let request: Promise<boolean> | undefined;
+
+      await prepareTasksForUserDeletion(member, {
+        $transaction: (
+          run: (tx: unknown) => Promise<unknown>,
+          options: { timeout: number },
+        ) =>
+          db.$transaction(async (tx) => {
+            const result = await run(tx);
+            request = markTaskPaymentDisputeRequested(
+              createNetworkScope(network),
+              {
+                claimId: claim,
+                userId: member,
+                reason: "Ada's words",
+                at: new Date(),
+              },
+            );
+            await untilBlockedBy(await backendPid(tx));
+            return result;
+          }, options),
+      } as never);
+
+      await expect(request).resolves.toBe(false);
+      await expect(disputeFields(network, claim)).resolves.toEqual({
+        status: "PURCHASED",
+        disputeRequestedById: null,
+        disputeReason: null,
+      });
+    },
+  );
+
+  it.each(networksThatAreOn())(
+    "clears a dispute request that the deletion waited for on %s",
+    async (network) => {
+      if (!db) throw new Error("no database");
+      const { member, claim } = await seedClaim(network);
+      let deletion: Promise<void> | undefined;
+
+      await expect(
+        markTaskPaymentDisputeRequested(
+          {
+            netTransactionOnce: (callback, options) =>
+              createNetworkScope(network).netTransactionOnce(async (tx) => {
+                const result = await callback(tx);
+                deletion = prepareTasksForUserDeletion(member, db);
+                await untilBlockedBy(await backendPid(tx));
+                return result;
+              }, options),
+          },
+          {
+            claimId: claim,
+            userId: member,
+            reason: "Ada's words",
+            at: new Date(),
+          },
+        ),
+      ).resolves.toBe(true);
+      await deletion;
+
+      await expect(disputeFields(network, claim)).resolves.toEqual({
+        status: "DISPUTE_REQUESTED",
+        disputeRequestedById: null,
+        disputeReason: null,
       });
     },
   );

@@ -112,6 +112,12 @@ vi.mock("@/lib/db/prisma", () => ({
     member: { findUnique: memberFindFirstMock, findFirst: memberFindFirstMock },
   },
   networkPrisma: () => ({
+    // Split layout runs the sweep and the dispute mark (which locks its
+    // requester) on the Network client.
+    $transaction: (run: (tx: object) => unknown) =>
+      prismaTransactionMock((tx: object) =>
+        run({ ...tx, $queryRaw: async () => [{ id: "user_owner" }] }),
+      ),
     taskPaymentClaim: {
       findUnique: claimFindFirstMock,
       findUniqueOrThrow: claimFindUniqueOrThrowMock,

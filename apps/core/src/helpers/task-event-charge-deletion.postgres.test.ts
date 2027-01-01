@@ -329,8 +329,9 @@ interface Side {
 async function deletedTwice<T>(
   remove: (tx: Tx) => Promise<unknown>,
   read: (tx: Tx) => Promise<T>,
-  // Tables whose result depends on the links, because a debit survives.
-  readsLinks: string[] = [],
+  // A Task whose debit survives: History sums it through its link, so that one
+  // amount differs without links. It must keep the amount it had.
+  survivingTaskId?: string,
 ) {
   const rollback = new Error("Roll back the deletion");
   const sides: Side[] = [];
@@ -358,6 +359,14 @@ async function deletedTwice<T>(
                 );
               }
             }
+            const amount = async () =>
+              survivingTaskId
+                ? await tx.$queryRawUnsafe<{ amount: string | null }[]>(
+                    `SELECT amount::text FROM ${shared("history")} WHERE kind::text = 'TASK' AND "entityId" = $1`,
+                    survivingTaskId,
+                  )
+                : [];
+            const before = await amount();
             core.counts = {};
             core.tx = tx;
             let answer: unknown;
@@ -369,14 +378,21 @@ async function deletedTwice<T>(
             } finally {
               core.tx = undefined;
             }
+            if (survivingTaskId) {
+              if (side === "as charged") {
+                expect(before).toHaveLength(1);
+                expect(await amount()).toEqual(before);
+              }
+              await tx.$executeRawUnsafe(
+                `UPDATE ${shared("history")} SET amount = NULL WHERE kind::text = 'TASK' AND "entityId" = $1`,
+                survivingTaskId,
+              );
+            }
             sides.push({
               answer,
               counts: { ...core.counts },
               tables: (await digests(tx)).filter(
-                ({ name }) =>
-                  ![...LINK_TABLES, ...readsLinks].includes(
-                    name.replaceAll('"', ""),
-                  ),
+                ({ name }) => !LINK_TABLES.includes(name.replaceAll('"', "")),
               ),
             });
             if (side === "as charged") {
@@ -513,8 +529,7 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
           ]),
           user: await tx.user.count({ where: { id: payer.id } }),
         }),
-        // History sums the surviving debit through its link.
-        ["shared.history"],
+        organization.taskId,
       );
       expect(answer).toHaveProperty("answered");
       expect(after).toEqual({
