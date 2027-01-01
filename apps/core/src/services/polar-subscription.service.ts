@@ -25,7 +25,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
-import { runAsBackgroundWork } from "@/lib/evlog";
+import { emitCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { cmoProductMetadataSchema } from "@/services/cmo-catalog.service";
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { grantPolarCredits } from "@/services/polar-credit-grant.service";
@@ -509,7 +509,12 @@ export async function handlePolarOrderPaid(
       ),
     );
   }
-  if (order.billing_reason === "subscription_create" && granted === "granted") {
+  // Also on a duplicate delivery: it finishes a reward that failed partway, and
+  // a finished one is never given again.
+  if (
+    order.billing_reason === "subscription_create" &&
+    (granted === "granted" || granted === "already_granted")
+  ) {
     const parsedMeta = cmoCheckoutMetadataSchema.safeParse(order.metadata);
     if (parsedMeta.success) {
       const recipientUserId = parsedMeta.data.userId;
@@ -522,7 +527,23 @@ export async function handlePolarOrderPaid(
                 polarOrderId: order.id,
               }),
             )
-            .catch(() => undefined),
+            .catch((error: unknown) =>
+              emitCoreWarning(
+                { operation: "cmo_referral_reward" },
+                {
+                  message: "Could not finish a CMO referral reward",
+                  why: "The reward failed after the order was paid",
+                  fix: "Redeliver the order.paid event in Polar to finish it.",
+                },
+                {
+                  polarOrderId: order.id,
+                  failure: {
+                    message:
+                      error instanceof Error ? error.message : String(error),
+                  },
+                },
+              ),
+            ),
         ),
       );
     }

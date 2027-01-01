@@ -237,6 +237,20 @@ describe("POST /v1/webhooks/polar after the first payment", () => {
         }),
       );
     });
+    it("runs the first-order referral again on a duplicate delivery", async () => {
+      m.prisma.cmoManagedAds.upsert.mockResolvedValue({
+        monthlyCapCents: null,
+      });
+      m.prisma.transaction.create.mockRejectedValue(
+        Object.assign(new Error("Unique constraint failed"), {
+          code: "P2002",
+          meta: { target: ["referenceId", "referenceType"] },
+        }),
+      );
+      m.verifyPolarWebhook.mockResolvedValue(marketingOrder(37500, true));
+      await post();
+      await vi.waitFor(() => expect(m.reward).toHaveBeenCalledOnce());
+    });
     it.each([true, false])(
       "defaults to plan only if a cycle arrives before the first payment (dollar = %s)",
       async (dollar) => {

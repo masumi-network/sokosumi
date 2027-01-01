@@ -4,6 +4,7 @@ import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import {
   claimCmoReferral,
   getOrCreateCmoReferral,
@@ -18,6 +19,13 @@ vi.mock("@/config/env", async (importOriginal) => {
   return {
     ...actual,
     getEnv: () => ({ ...actual.getEnv(), CMO_WAITLIST_TABLE_ID: tableId }),
+  };
+});
+vi.mock("@/lib/db/transaction", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/transaction")>();
+  return {
+    ...actual,
+    serializableTransaction: vi.fn(actual.serializableTransaction),
   };
 });
 vi.mock("@/clients/polar.client", () => ({
@@ -305,10 +313,16 @@ describe.runIf(enabled)("CMO waitlist on PostgreSQL", () => {
 
     const results = await overlap({ rowId }, [order("first"), order("second")]);
 
-    expect(results).toMatchObject([
-      { status: "fulfilled", value: { rewarded: true } },
-      { status: "fulfilled", value: { rewarded: false } },
-    ]);
+    // Either delivery may write the token; only one reports the reward.
+    expect(
+      results
+        .map((r) =>
+          r.status === "fulfilled"
+            ? (r.value as { rewarded: boolean }).rewarded
+            : r.reason,
+        )
+        .sort(),
+    ).toEqual([false, true]);
     expect(await readRow(rowId)).toMatchObject({
       "Referral Rewarded Order ID": "first",
     });
@@ -366,5 +380,44 @@ describe.runIf(enabled)("CMO waitlist on PostgreSQL", () => {
       Name: "Renamed",
       "VIP Token": expect.stringMatching(/^vip_/),
     });
+  });
+
+  it("finishes the reward on a replay when the token write failed", async () => {
+    const [friend, referrer] = [await addUser(), await addUser()];
+    const referrerRowId = await addRow({ "Claimed User ID": referrer.id });
+    const friendRowId = await addRow({
+      "Claimed User ID": friend.id,
+      "Referrer User ID": referrer.id,
+    });
+    const deliver = () =>
+      rewardCmoReferrerForPaidOrder({
+        recipientUserId: friend.id,
+        polarOrderId: "first",
+      });
+
+    // The order is taken, then the token's transaction rolls back.
+    const run = vi.mocked(serializableTransaction).getMockImplementation();
+    if (!run) throw new Error("serializableTransaction is not mocked");
+    vi.mocked(serializableTransaction)
+      .mockImplementationOnce(run)
+      .mockImplementationOnce((callback, message) =>
+        run(async (tx) => {
+          await callback(tx);
+          throw new Error("timed out");
+        }, message),
+      );
+    await expect(deliver()).rejects.toThrow("timed out");
+    expect((await readRow(referrerRowId))?.["VIP Token"]).toBeUndefined();
+
+    const replays = await Promise.all([deliver(), deliver()]);
+    expect(replays.map((r) => r.rewarded).sort()).toEqual([false, true]);
+    const rewarded = await readRow(referrerRowId);
+    expect(rewarded?.["VIP Token"]).toMatch(/^vip_/);
+    expect(await readRow(friendRowId)).toMatchObject({
+      "Referral Rewarded Order ID": "first",
+    });
+
+    await expect(deliver()).resolves.toEqual({ rewarded: false });
+    expect(await readRow(referrerRowId)).toEqual(rewarded);
   });
 });

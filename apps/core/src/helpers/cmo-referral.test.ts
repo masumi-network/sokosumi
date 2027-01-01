@@ -269,4 +269,53 @@ describe("CMO in-app referrals", () => {
       new Date("2027-07-15T00:00:00.000Z"),
     );
   });
+
+  it("writes the token on a replay after Polar declined, without calling Polar again", async () => {
+    const now = new Date("2026-12-01T10:00:00Z");
+    const rows = [
+      { id: "r1", values: { c_claimed: "user-alice" } },
+      {
+        id: "r2",
+        values: { c_referrer: "user-alice", c_claimed: "user-bob" },
+      },
+    ].map((row) => ({ ...row, createdAt: now, updatedAt: now }));
+    prismaMock.tableRow.findMany.mockImplementation(async () =>
+      structuredClone(rows),
+    );
+    prismaMock.tableRow.update.mockImplementation(async ({ where, data }) => {
+      const row = rows.find((r) => r.id === where.id);
+      if (row) row.values = data.values;
+    });
+    prismaMock.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
+    prismaMock.polarSubscription.findFirst.mockResolvedValue({
+      polarSubscriptionId: "sub_alice",
+      interval: "year",
+      currentPeriodEnd: now,
+    });
+    extendPolarSubscriptionBillingPeriodMock.mockResolvedValue(false);
+    const deliver = () =>
+      rewardCmoReferrerForPaidOrder({
+        recipientUserId: "user-bob",
+        polarOrderId: "order_bob_3",
+      });
+
+    const run = (callback: (tx: unknown) => unknown) => callback(prismaMock);
+    prismaMock.$transaction
+      .mockImplementationOnce(run)
+      .mockImplementationOnce(run)
+      .mockRejectedValueOnce(new Error("timed out"));
+    await expect(deliver()).rejects.toThrow("timed out");
+    expect(rows[0]?.values).toEqual({ c_claimed: "user-alice" });
+
+    await expect(deliver()).resolves.toEqual({
+      rewarded: true,
+      method: "signup_credit",
+    });
+    await expect(deliver()).resolves.toEqual({ rewarded: false });
+    expect(rows.map((row) => row.values)).toEqual([
+      expect.objectContaining({ c_vip: expect.stringMatching(/^vip_/) }),
+      expect.objectContaining({ c_rewarded: "order_bob_3" }),
+    ]);
+    expect(extendPolarSubscriptionBillingPeriodMock).toHaveBeenCalledOnce();
+  });
 });

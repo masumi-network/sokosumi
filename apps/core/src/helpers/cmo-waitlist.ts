@@ -20,6 +20,18 @@ import {
 const CONFLICT_MESSAGE =
   "The CMO waitlist is being changed by another request. Try again.";
 
+/** Oldest first, so an account with several rows always writes to the same. */
+const ROW_ORDER: Prisma.TableRowOrderByWithRelationInput[] = [
+  { createdAt: "asc" },
+  { id: "asc" },
+];
+
+/**
+ * Before the order ID in `Referral Rewarded Order ID`: the order is taken, but
+ * the referrer's token is not written yet. Any later delivery writes it.
+ */
+const TOKEN_PENDING = "token-pending:";
+
 const SHARE_X_BOOST = 50;
 const REFERRAL_BOOST = 25;
 
@@ -420,7 +432,7 @@ export async function listAdminCmoWaitlist(): Promise<AdminCmoWaitlistList> {
   const rows = await prisma.tableRow.findMany({
     where: { tableId, archivedAt: null },
     select: { id: true, values: true, createdAt: true, updatedAt: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    orderBy: ROW_ORDER,
   });
   return buildRankedList(tableId, parseRows(rows, cols));
 }
@@ -614,6 +626,7 @@ export async function redeemCmoVipInvite(
   const rows = await prisma.tableRow.findMany({
     where: { tableId, archivedAt: null },
     select: { id: true, values: true, createdAt: true, updatedAt: true },
+    orderBy: ROW_ORDER,
   });
   const parsed = parseRows(rows, cols);
   const match = parsed.find(
@@ -807,7 +820,7 @@ export async function getOrCreateCmoReferral(
   const select = { id: true, values: true, createdAt: true, updatedAt: true };
   const where = { tableId, archivedAt: null };
   let parsed = parseRows(
-    await prisma.tableRow.findMany({ where, select }),
+    await prisma.tableRow.findMany({ where, select, orderBy: ROW_ORDER }),
     cols,
   );
   let referralCode = findOwnRow(parsed, userId, null)?.referralCode;
@@ -816,7 +829,11 @@ export async function getOrCreateCmoReferral(
   // parallel first reads share one row and a claim made meanwhile is kept.
   if (!referralCode) {
     ({ parsed, referralCode } = await serializableTransaction(async (tx) => {
-      const rows = await tx.tableRow.findMany({ where, select });
+      const rows = await tx.tableRow.findMany({
+        where,
+        select,
+        orderBy: ROW_ORDER,
+      });
       const user = await tx.user.findUnique({
         where: { id: userId },
         select: { email: true, emailVerified: true, name: true },
@@ -907,6 +924,7 @@ export async function claimCmoReferral(
     const rows = await tx.tableRow.findMany({
       where: { tableId, archivedAt: null },
       select: { id: true, values: true, createdAt: true, updatedAt: true },
+      orderBy: ROW_ORDER,
     });
     const user = await tx.user.findUnique({
       where: { id: userId },
@@ -1042,66 +1060,82 @@ export async function rewardCmoReferrerForPaidOrder(input: {
     return { rewarded: false };
   }
 
-  const referrerUserId = await serializableTransaction(async (tx) => {
-    const rows = await tx.tableRow.findMany({
+  const rewardColumn = cols["Referral Rewarded Order ID"];
+  const readRows = (tx: Prisma.TransactionClient) =>
+    tx.tableRow.findMany({
       where: { tableId: table.id, archivedAt: null },
       select: { id: true, values: true, createdAt: true, updatedAt: true },
+      orderBy: ROW_ORDER,
     });
-    const parsed = parseRows(rows, cols);
-    const recipientRows = parsed.filter(
+  const setValue = (
+    tx: Prisma.TransactionClient,
+    row: { id: string; values: unknown } | undefined,
+    columnId: string,
+    value: string,
+  ) =>
+    row &&
+    tx.tableRow.update({
+      where: { id: row.id },
+      data: {
+        values: {
+          ...valuesObject(row.values),
+          [columnId]: value,
+        } as Prisma.InputJsonObject,
+        version: { increment: 1 },
+      },
+    });
+
+  // Take the order first, so webhook retries cannot double-grant.
+  const taken = await serializableTransaction(async (tx) => {
+    const rows = await readRows(tx);
+    const recipientRows = parseRows(rows, cols).filter(
       (row) => row.claimedUserId === input.recipientUserId,
     );
+    const pending = recipientRows.find((row) =>
+      row.referralRewardedOrderId?.startsWith(TOKEN_PENDING),
+    );
+    if (pending) return { rowId: pending.id, activeSub: null };
     // Once per recipient, also when they hold several rows.
     if (recipientRows.some((row) => row.referralRewardedOrderId)) return null;
     const recipientRow = recipientRows.find(
       (row) =>
         row.status !== "archived" &&
-        Boolean(row.referrerUserId) &&
+        row.referrerUserId &&
         row.referrerUserId !== input.recipientUserId,
     );
-    if (!recipientRow) return null;
+    if (!recipientRow?.referrerUserId) return null;
 
-    // Record the rewarded order ID first so webhook retries cannot double-grant.
-    const rawRecipient = rows.find((r) => r.id === recipientRow.id);
-    const updatedValues: Record<string, Prisma.InputJsonValue | null> = {
-      ...(valuesObject(rawRecipient?.values) as Record<
-        string,
-        Prisma.InputJsonValue | null
-      >),
-      [cols["Referral Rewarded Order ID"]]: input.polarOrderId,
-    };
-    await tx.tableRow.update({
-      where: { id: recipientRow.id },
-      data: {
-        values: updatedValues as Prisma.InputJsonObject,
-        version: { increment: 1 },
-      },
+    // Find the referrer's active CMO Polar subscription across their organizations.
+    const memberships = await tx.member.findMany({
+      where: { userId: recipientRow.referrerUserId },
+      select: { organizationId: true },
     });
-    return recipientRow.referrerUserId;
+    const orgIds = memberships.map((m) => m.organizationId);
+    const activeSub =
+      orgIds.length > 0
+        ? await tx.polarSubscription.findFirst({
+            where: {
+              organizationId: { in: orgIds },
+              endedAt: null,
+            },
+            orderBy: { createdAt: "desc" },
+            select: {
+              polarSubscriptionId: true,
+              interval: true,
+              currentPeriodEnd: true,
+            },
+          })
+        : null;
+    await setValue(
+      tx,
+      rows.find((r) => r.id === recipientRow.id),
+      rewardColumn,
+      `${activeSub ? "" : TOKEN_PENDING}${input.polarOrderId}`,
+    );
+    return { rowId: recipientRow.id, activeSub };
   }, CONFLICT_MESSAGE);
-  if (!referrerUserId) return { rewarded: false };
-
-  // Find the referrer's active CMO Polar subscription across their organizations.
-  const memberships = await prisma.member.findMany({
-    where: { userId: referrerUserId },
-    select: { organizationId: true },
-  });
-  const orgIds = memberships.map((m) => m.organizationId);
-  const activeSub =
-    orgIds.length > 0
-      ? await prisma.polarSubscription.findFirst({
-          where: {
-            organizationId: { in: orgIds },
-            endedAt: null,
-          },
-          orderBy: { createdAt: "desc" },
-          select: {
-            polarSubscriptionId: true,
-            interval: true,
-            currentPeriodEnd: true,
-          },
-        })
-      : null;
+  if (!taken) return { rewarded: false };
+  const { rowId, activeSub } = taken;
 
   if (activeSub) {
     const discountId = getEnv().CMO_VIP_FREE_MONTH_DISCOUNT_ID;
@@ -1125,38 +1159,52 @@ export async function rewardCmoReferrerForPaidOrder(input: {
     if (extended) {
       return { rewarded: true, method: "period_extension" };
     }
+    // Polar granted nothing: a later delivery may now write the token, and
+    // never calls Polar again.
+    // shortcut: if this write fails too, the order stays taken without a
+    // reward; keep the Polar answer elsewhere if that is ever seen.
+    await serializableTransaction(
+      async (tx) =>
+        setValue(
+          tx,
+          (await readRows(tx)).find((r) => r.id === rowId),
+          rewardColumn,
+          `${TOKEN_PENDING}${input.polarOrderId}`,
+        ),
+      CONFLICT_MESSAGE,
+    );
   }
 
   // Referrer has no active paid subscription yet: ensure their row qualifies
   // for a free first month when they subscribe.
-  await serializableTransaction(async (tx) => {
-    // The Polar calls took time: read the row again so a newer change is kept.
-    const rows = await tx.tableRow.findMany({
-      where: { tableId: table.id, archivedAt: null },
-      select: { id: true, values: true, createdAt: true, updatedAt: true },
-    });
+  const granted = await serializableTransaction(async (tx) => {
+    const rows = await readRows(tx);
     const parsed = parseRows(rows, cols);
+    const recipientRow = parsed.find((row) => row.id === rowId);
+    const marker = recipientRow?.referralRewardedOrderId;
+    if (!marker?.startsWith(TOKEN_PENDING)) return false;
+    await setValue(
+      tx,
+      rows.find((r) => r.id === rowId),
+      rewardColumn,
+      marker.slice(TOKEN_PENDING.length),
+    );
     const referrerRow = parsed.find(
       (row) =>
-        row.status !== "archived" && row.claimedUserId === referrerUserId,
+        row.status !== "archived" &&
+        row.claimedUserId === recipientRow?.referrerUserId,
     );
     if (referrerRow && cols["VIP Token"] && !referrerRow.vipToken) {
-      const rawReferrer = rows.find((r) => r.id === referrerRow.id);
-      const nextRefValues: Record<string, Prisma.InputJsonValue | null> = {
-        ...(valuesObject(rawReferrer?.values) as Record<
-          string,
-          Prisma.InputJsonValue | null
-        >),
-        [cols["VIP Token"]]: generateVipToken(),
-      };
-      await tx.tableRow.update({
-        where: { id: referrerRow.id },
-        data: {
-          values: nextRefValues as Prisma.InputJsonObject,
-          version: { increment: 1 },
-        },
-      });
+      await setValue(
+        tx,
+        rows.find((r) => r.id === referrerRow.id),
+        cols["VIP Token"],
+        generateVipToken(),
+      );
     }
+    return true;
   }, CONFLICT_MESSAGE);
-  return { rewarded: true, method: "signup_credit" };
+  return granted
+    ? { rewarded: true, method: "signup_credit" }
+    : { rewarded: false };
 }

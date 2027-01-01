@@ -1,4 +1,8 @@
-import { listCmoCusos, redeemCmoVipInvite } from "@sokosumi/core-client";
+import {
+  claimCmoReferral,
+  listCmoCusos,
+  redeemCmoVipInvite,
+} from "@sokosumi/core-client";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { afterEach, expect, it, vi } from "vitest";
@@ -16,6 +20,7 @@ vi.mock("./lib/auth", () => ({
 }));
 
 vi.mock("@sokosumi/core-client", () => ({
+  claimCmoReferral: vi.fn(),
   listCmoCusos: vi.fn(),
   redeemCmoVipInvite: vi.fn(),
 }));
@@ -211,6 +216,30 @@ it("opens the page as usual for an invite that is not newly claimed", async () =
     const response = await visitWithInvite(url, answer);
     expect(response.headers.get("location")).toBeNull();
   }
+});
+
+it.each([
+  ["keeps", "a passing conflict", 409, "concurrency_conflict", undefined],
+  ["drops", "the person's own code", 409, undefined, ""],
+  ["keeps", "an outage", 503, undefined, undefined],
+])("%s the referral code after %s", async (_, _case, status, kind, cookie) => {
+  vi.mocked(hasSessionCookie).mockReturnValueOnce(true);
+  vi.mocked(renewSession).mockResolvedValue(
+    new Response(null, { status: 204 }),
+  );
+  vi.mocked(claimCmoReferral).mockResolvedValueOnce({
+    error: { kind },
+    response: new Response(null, { status }),
+  } as Awaited<ReturnType<typeof claimCmoReferral>>);
+
+  const response = await proxy(
+    new NextRequest("https://app.cmo.xyz/", {
+      headers: { cookie: "cmo_ref=cmo_1234" },
+    }),
+  );
+
+  expect(claimCmoReferral).toHaveBeenCalled();
+  expect(response.cookies.get("cmo_ref")?.value).toBe(cookie);
 });
 
 const BRANCH_ALIAS = "https://cmo-app-git-sok-1-fix.preview.cmo.xyz";
