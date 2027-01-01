@@ -20,15 +20,7 @@ import {
 } from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { ok } from "neverthrow";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 import { syncPolarYearlyGrants } from "@/services/polar-yearly-grant-sync.service";
@@ -37,15 +29,20 @@ import { testSchemaNames } from "@/test/split-layout";
 import router from "./index";
 
 const m = vi.hoisted(() => ({
+  captureMessage: vi.fn(),
+  getPolarDispute: vi.fn(),
   getPolarOrder: vi.fn(),
-  listPolarProducts: vi.fn(),
   verifyPolarWebhook: vi.fn(),
 }));
 
 vi.mock("@/clients/polar.client", () => ({
+  getPolarDispute: m.getPolarDispute,
   getPolarOrder: m.getPolarOrder,
-  listPolarProducts: m.listPolarProducts,
   verifyPolarWebhook: m.verifyPolarWebhook,
+}));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureMessage: m.captureMessage,
 }));
 vi.mock("@/lib/auth", () => ({
   auth: { api: { getSession: vi.fn(), verifyApiKey: vi.fn() } },
@@ -116,7 +113,13 @@ async function grantMonth(
       data: {
         amount: -spent * CREDIT,
         organizationId: ORGANIZATION,
-        creditConsumptions: { create: { amount: spent * CREDIT, bucketId } },
+        creditConsumptions: {
+          create: {
+            amount: spent * CREDIT,
+            bucketId,
+            createdAt: new Date(Date.now() - 3_600_000),
+          },
+        },
       },
     });
   }
@@ -143,7 +146,12 @@ async function refund(orderId: string): Promise<number> {
 }
 
 /** Delivers a dispute of one CMO plan order. */
-async function dispute(orderId: string, status = "needs_response") {
+async function dispute(
+  orderId: string,
+  status = "needs_response",
+  { openedAt = new Date(), statusNow = status } = {},
+) {
+  m.getPolarDispute.mockResolvedValueOnce({ status: statusNow });
   m.getPolarOrder.mockResolvedValueOnce({
     id: orderId,
     metadata: {},
@@ -152,7 +160,12 @@ async function dispute(orderId: string, status = "needs_response") {
   return await deliver({
     type: status === "needs_response" ? "dispute.created" : "dispute.updated",
     timestamp: "2026-11-20T09:00:00.000Z",
-    data: { id: `dispute-${orderId}`, order_id: orderId, status },
+    data: {
+      id: `dispute-${orderId}`,
+      created_at: openedAt.toISOString(),
+      order_id: orderId,
+      status,
+    },
   });
 }
 
@@ -287,6 +300,33 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
     expect(await consumed(bucketId)).toEqual([7_000n, 18_000n]);
   });
 
+  it("takes nothing when the opening arrives after the win", async () => {
+    const orderId = `order-${randomUUID()}`;
+    const bucketId = await grantMonth(orderId, 0);
+
+    expect(await dispute(orderId, "won")).toBe(200);
+    expect(await dispute(orderId, "needs_response", { statusNow: "won" })).toBe(
+      200,
+    );
+
+    expect(await consumed(bucketId)).toEqual([]);
+  });
+
+  it("alerts with what a won dispute took, not with what was spent or written off before", async () => {
+    const orderId = `order-${randomUUID()}`;
+    await grantMonth(orderId, 0, { spent: 7_000n });
+    const openedAt = new Date();
+    expect(await dispute(orderId, "needs_response", { openedAt })).toBe(200);
+    m.captureMessage.mockClear();
+
+    expect(await dispute(orderId, "won", { openedAt })).toBe(200);
+
+    expect(m.captureMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("at most 18000 credits"),
+      expect.anything(),
+    );
+  });
+
   it("takes nothing when the only event is a won dispute", async () => {
     const orderId = `order-${randomUUID()}`;
     const bucketId = await grantMonth(orderId, 0);
@@ -314,14 +354,6 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
       recurring_interval: "year",
       recurring_interval_count: 1,
       metadata: { kind: "plan", tier: "growth", credits: "25000" },
-      prices: [
-        {
-          amount_type: "fixed",
-          is_archived: false,
-          price_amount: 100,
-          price_currency: "usd",
-        },
-      ],
     };
 
     async function row() {
@@ -330,10 +362,6 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
         select: { lastPaidOrderId: true, lastPaidOrderRefundedAt: true },
       });
     }
-
-    beforeEach(() => {
-      m.listPolarProducts.mockResolvedValue([PRODUCT]);
-    });
 
     beforeAll(async () => {
       if (!db) return;
@@ -352,6 +380,16 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
           lastPaidOrderId: ORDER,
           lastPaidAt: PERIOD_START,
           polarEventAt: PERIOD_START,
+        },
+      });
+      await db.polarOrder.create({
+        data: {
+          polarOrderId: ORDER,
+          polarSubscriptionId: SUBSCRIPTION_ID,
+          yearStartsAt: PERIOD_START,
+          paidFrom: PERIOD_START,
+          monthlyCredits: 25_000,
+          productName: PRODUCT.name,
         },
       });
       await grantMonth(ORDER, 0);
@@ -405,7 +443,7 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
 
     it.each([
       ["refund", refund],
-      ["dispute", dispute],
+      ["dispute", (orderId: string) => dispute(orderId)],
     ])(
       "grants nothing for an order whose %s Polar delivered before its payment",
       async (_name, returned) => {
@@ -449,5 +487,226 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
         });
       },
     );
+  });
+
+  describe("a returned order of an upgraded year", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    // Paid 40 days ago, upgraded 20 days later: month 1 is due, not granted.
+    const YEAR_START = new Date(Date.now() - 40 * DAY);
+    const YEAR_END = new Date(YEAR_START.getTime() + 365 * DAY);
+    const UPGRADED_AT = new Date(Date.now() - 20 * DAY);
+    const STARTER = {
+      id: "prod_starter_year",
+      name: "Starter yearly",
+      metadata: { kind: "plan", tier: "starter", credits: "10000" },
+    };
+    const GROWTH = {
+      id: "prod_growth_year",
+      name: "Growth yearly",
+      metadata: { kind: "plan", tier: "growth", credits: "25000" },
+    };
+
+    interface Orders {
+      payUpgrade: () => Promise<number>;
+      payYear: () => Promise<number>;
+      upgradeOrder: string;
+      yearOrder: string;
+    }
+
+    /** What each order granted of month 1 after the deliveries and a job run. */
+    async function monthOneAfter(
+      deliveries: ((orders: Orders) => Promise<unknown>)[],
+    ) {
+      const yearOrder = `order-${randomUUID()}`;
+      const upgradeOrder = `order-${randomUUID()}`;
+      const subscriptionId = `sub-${randomUUID()}`;
+      await database().polarSubscription.deleteMany({
+        where: { projectId: PROJECT },
+      });
+      await database().polarSubscription.create({
+        data: {
+          kind: "CMO",
+          projectId: PROJECT,
+          organizationId: ORGANIZATION,
+          polarSubscriptionId: subscriptionId,
+          polarProductId: STARTER.id,
+          tier: "starter",
+          interval: "year",
+          status: "active",
+          currentPeriodStart: YEAR_START,
+          currentPeriodEnd: YEAR_END,
+          polarEventAt: YEAR_START,
+        },
+      });
+      const pay = (
+        id: string,
+        paidAt: Date,
+        product: typeof GROWTH,
+        order: { billing_reason: string; metadata: object },
+      ) =>
+        deliver({
+          type: "order.paid",
+          timestamp: paidAt.toISOString(),
+          data: {
+            id,
+            created_at: paidAt.toISOString(),
+            billing_reason: order.billing_reason,
+            metadata: {},
+            items:
+              order.billing_reason === "subscription_update"
+                ? [
+                    {
+                      proration: true,
+                      amount: -10_000,
+                      product_price_id: "price_starter",
+                      start_timestamp: paidAt.toISOString(),
+                      end_timestamp: null,
+                    },
+                  ]
+                : [],
+            customer: { id: "cus_1", external_id: ORGANIZATION },
+            product,
+            subscription: {
+              id: subscriptionId,
+              status: "active",
+              product_id: product.id,
+              recurring_interval: "year",
+              current_period_start: YEAR_START.toISOString(),
+              current_period_end: YEAR_END.toISOString(),
+              cancel_at_period_end: false,
+              ended_at: null,
+              metadata: order.metadata,
+            },
+          },
+        });
+      m.captureMessage.mockClear();
+      for (const delivery of deliveries) {
+        await delivery({
+          payUpgrade: () =>
+            pay(upgradeOrder, UPGRADED_AT, GROWTH, {
+              billing_reason: "subscription_update",
+              metadata: {
+                upgradeFromCredits: 10_000,
+                upgradeFromPriceIds: "price_starter",
+                upgradeToProductId: GROWTH.id,
+              },
+            }),
+          payYear: () =>
+            pay(yearOrder, YEAR_START, STARTER, {
+              billing_reason: "subscription_cycle",
+              metadata: {},
+            }),
+          upgradeOrder,
+          yearOrder,
+        });
+      }
+
+      await syncPolarYearlyGrants(() => true);
+
+      const monthOne = async (orderId: string) => {
+        const bucket = await networkDatabase().creditBucket.findFirst({
+          where: { referenceId: `${orderId}:1` },
+          select: { amount: true },
+        });
+        return bucket && Number(bucket.amount / CREDIT);
+      };
+      return {
+        year: await monthOne(yearOrder),
+        upgrade: await monthOne(upgradeOrder),
+        alerts: m.captureMessage.mock.calls.filter(([message]) =>
+          message.includes("cancel the subscription at Polar"),
+        ).length,
+      };
+    }
+
+    const payYear = (orders: Orders) => orders.payYear();
+    const pay = (orders: Orders) => orders.payUpgrade();
+    const refundUpgrade = (orders: Orders) => refund(orders.upgradeOrder);
+    const disputeUpgrade = (orders: Orders) => dispute(orders.upgradeOrder);
+    const winUpgrade = (orders: Orders) => dispute(orders.upgradeOrder, "won");
+    const refundYear = (orders: Orders) => refund(orders.yearOrder);
+    const disputeYear = (orders: Orders) => dispute(orders.yearOrder);
+
+    const KEPT = { year: 10_000, upgrade: 15_000, alerts: 0 };
+    const UPGRADE_RETURNED = { year: 10_000, upgrade: null, alerts: 0 };
+    const YEAR_RETURNED = { year: null, upgrade: 15_000, alerts: 1 };
+    it.each([
+      ["a paid upgrade", [payYear, pay], KEPT],
+      ["an upgrade paid before its year", [pay, payYear], KEPT],
+      ["a refunded upgrade", [payYear, pay, refundUpgrade], UPGRADE_RETURNED],
+      ["a disputed upgrade", [payYear, pay, disputeUpgrade], UPGRADE_RETURNED],
+      [
+        "a refund before the payment",
+        [payYear, refundUpgrade, pay],
+        UPGRADE_RETURNED,
+      ],
+      [
+        "a dispute before the payment",
+        [payYear, disputeUpgrade, pay],
+        UPGRADE_RETURNED,
+      ],
+      ["a won dispute", [payYear, pay, winUpgrade], KEPT],
+      [
+        "the year's refund, its upgrade kept",
+        [payYear, pay, refundYear],
+        YEAR_RETURNED,
+      ],
+      [
+        "the year's dispute, its upgrade kept",
+        [payYear, pay, disputeYear],
+        YEAR_RETURNED,
+      ],
+      [
+        "the year's refund before its upgrade was paid",
+        [payYear, refundYear, pay],
+        YEAR_RETURNED,
+      ],
+      [
+        "both refunded, the upgrade first",
+        [payYear, pay, refundUpgrade, refundYear],
+        { year: null, upgrade: null, alerts: 0 },
+      ],
+    ])(
+      "grants the next month as paid for after %s",
+      async (_name, deliveries, expected) => {
+        expect(await monthOneAfter(deliveries)).toEqual(expected);
+      },
+    );
+
+    it("names the later credits a dispute stopped once it is won", async () => {
+      await monthOneAfter([payYear, pay, disputeUpgrade, winUpgrade]);
+
+      expect(m.captureMessage).toHaveBeenLastCalledWith(
+        expect.stringContaining(
+          "Stopped for this order: its later monthly credits",
+        ),
+        expect.anything(),
+      );
+    });
+
+    it("records an order an older release granted when Polar delivers it again, and grants its month once", async () => {
+      const forget = ({ upgradeOrder }: Orders) =>
+        database().polarOrder.update({
+          where: { polarOrderId: upgradeOrder },
+          data: {
+            polarSubscriptionId: null,
+            yearStartsAt: null,
+            paidFrom: null,
+            monthlyCredits: null,
+            productName: null,
+          },
+        });
+      const onlyItsFirstMonth = async ({ upgradeOrder }: Orders) => {
+        expect(
+          await networkDatabase().creditBucket.count({
+            where: { referenceId: { startsWith: `${upgradeOrder}:` } },
+          }),
+        ).toBe(1);
+      };
+
+      expect(
+        await monthOneAfter([payYear, pay, forget, pay, onlyItsFirstMonth]),
+      ).toEqual(KEPT);
+    });
   });
 });

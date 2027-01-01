@@ -623,7 +623,6 @@ export const IN_PROCESS_WEB_TOOLS: ReadonlySet<string> = new Set([
   "web_fetch",
 ]);
 
-/** Authorizes the turn and assembles exactly what the model is given. */
 /**
  * The MCP servers the owner added, by name. Without it a bot asked to "use
  * DeepWiki" searched the web for the site instead of calling the server it
@@ -824,6 +823,7 @@ function packetHasScheduledTaskHint(packet: unknown): boolean {
   );
 }
 
+/** Authorizes the turn and assembles exactly what the model is given. */
 export async function prepareTurn(
   sessionId: string,
   turnId: string,
@@ -1379,7 +1379,6 @@ function brandPictureChange(result: unknown): string | null {
   return null;
 }
 
-/** The changes this turn's receipts confirm, as the answer names them. */
 /** Saves that carry no action receipt but are Core-checked writes the owner may hear about. */
 export const RECORDED_SAVES: Record<
   string,
@@ -1592,6 +1591,7 @@ const DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES = new Set([
   "cancel_social_post",
 ]);
 
+/** The changes this turn's receipts confirm, as the answer names them. */
 async function confirmedChanges(turnId: string): Promise<string[]> {
   const calls = await prisma.sokoBotToolCall.findMany({
     where: {

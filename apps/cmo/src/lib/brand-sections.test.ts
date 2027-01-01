@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  BRAND_GROUPS,
   BRAND_SECTIONS,
   type BrandSectionKey,
   companyUrl,
@@ -53,15 +52,12 @@ describe("fixPending", () => {
   });
 });
 
-describe("BRAND_SECTIONS and BRAND_GROUPS", () => {
+describe("BRAND_SECTIONS", () => {
   it("covers all 19 Brand Brain sections including useCases, technology, and team", () => {
     const keys = Object.keys(BRAND_SECTIONS) as BrandSectionKey[];
     expect(keys).toHaveLength(19);
     expect(keys).toContain("useCases");
     expect(keys).toContain("technology");
     expect(keys).toContain("team");
-
-    const grouped = BRAND_GROUPS.flatMap((group) => group.keys);
-    expect([...grouped].sort()).toEqual([...keys].sort());
   });
 });

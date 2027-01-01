@@ -84,25 +84,28 @@ async function findPolarCustomerId(
  * The organization's Polar customer: its external id is the organization's
  * id. The first checkout creates it as a team customer without an email
  * (Polar refuses two customers with one email, and organizations may share
- * one), the payer as its owner member.
+ * one), an organization owner as its owner member. `resolveOwnerEmail` runs
+ * only when Polar has no customer yet, right before the create, so an owner who
+ * left during the lookup is not picked.
  *
- * shortcut: the owner stays the first payer, so Polar's receipts keep going
- * to them after they leave the organization; move the owner when that bites.
+ * shortcut: the owner is set once, so Polar's receipts keep going to them
+ * after they leave the organization; move the owner when that bites.
  */
 export async function ensurePolarOrganizationCustomer(input: {
   organizationId: string;
   name: string;
-  ownerEmail: string;
+  resolveOwnerEmail: () => Promise<string>;
 }): Promise<string> {
   const polar = requirePolar();
   const existing = await findPolarCustomerId(polar, input.organizationId);
   if (existing) return existing;
+  const ownerEmail = await input.resolveOwnerEmail();
   try {
     const created = await polar.customers.create({
       type: "team",
       external_id: input.organizationId,
       name: input.name,
-      owner: { email: input.ownerEmail },
+      owner: { email: ownerEmail },
     });
     return created.id;
   } catch (error) {
@@ -241,6 +244,22 @@ export async function getPolarOrder(id: string) {
   return requirePolar().orders.get(id);
 }
 
+/**
+ * A dispute as it is now, or null when this deployment's token may not read
+ * disputes: the caller then goes by its event and says so, so a missing scope
+ * never stops a take-back.
+ */
+export async function getPolarDispute(id: string) {
+  try {
+    return await requirePolar().disputes.get(id);
+  } catch (error) {
+    if (error instanceof PolarClientError && error.statusCode === 403) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 async function startHostedCheckout(
   input: PolarCheckoutInput,
   prices?: models.CheckoutCreate["prices"],
@@ -308,21 +327,22 @@ export async function revokePolarSubscription(
 export type PolarPlanChangeError = "payment_failed" | "not_changeable";
 
 /**
- * Moves a subscription to another plan product. An upgrade (`upgradeFromCredits`
+ * Moves a subscription to another plan product. An upgrade (`upgradeFrom`
  * set) applies now and Polar invoices the prorated difference at once; the
- * old plan's monthly credits go into the subscription's metadata, where the
- * paid `subscription_update` order's grant reads them. Without it the change
- * waits for the next period as Polar's pending update. Answers the
- * subscription as Polar holds it now.
+ * old plan's monthly credits and prices and the new product go into the
+ * subscription's metadata, where the paid `subscription_update` order's grant
+ * reads them. It is refused when Polar holds another product than the old plan.
+ * Without it the change waits for the next period as Polar's pending update.
+ * Answers the subscription as Polar holds it now.
  */
 export async function changePolarSubscriptionPlan(input: {
   polarSubscriptionId: string;
   productId: string;
-  upgradeFromCredits?: number;
+  upgradeFrom?: { productId: string; credits: number };
 }): Promise<Result<PolarSubscription, PolarPlanChangeError>> {
   const polar = requirePolar();
   try {
-    if (input.upgradeFromCredits === undefined) {
+    if (!input.upgradeFrom) {
       return ok(
         await polar.subscriptions.update(input.polarSubscriptionId, {
           product_id: input.productId,
@@ -331,14 +351,22 @@ export async function changePolarSubscriptionPlan(input: {
       );
     }
     // Polar replaces the metadata: keep what the checkout wrote.
-    const { metadata } = await polar.subscriptions.get(
+    const { metadata, prices, product_id } = await polar.subscriptions.get(
       input.polarSubscriptionId,
     );
+    if (product_id !== input.upgradeFrom.productId) {
+      return err("not_changeable");
+    }
     return ok(
       await polar.subscriptions.update(input.polarSubscriptionId, {
         product_id: input.productId,
         proration_behavior: "invoice",
-        metadata: { ...metadata, upgradeFromCredits: input.upgradeFromCredits },
+        metadata: {
+          ...metadata,
+          upgradeFromCredits: input.upgradeFrom.credits,
+          upgradeFromPriceIds: prices.map((price) => price.id).join(","),
+          upgradeToProductId: input.productId,
+        },
       }),
     );
   } catch (error) {

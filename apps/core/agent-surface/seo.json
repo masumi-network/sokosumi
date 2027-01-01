@@ -84,6 +84,21 @@
       "cli": "seo audit-sync-statistics",
       "mcp": "seo_audit_sync_statistics"
     },
+    "GET /seo/audits/{id}/web-analytics": {
+      "cli": false,
+      "mcp": false,
+      "reason": "First-party app only (requireFirstPartyUserAuthContext): API keys and MCP tokens get 403."
+    },
+    "GET /seo/audits/{id}/web-analytics/{provider}/sites": {
+      "cli": false,
+      "mcp": false,
+      "reason": "First-party app only (requireFirstPartyUserAuthContext): API keys and MCP tokens get 403."
+    },
+    "POST /seo/audits/{id}/web-analytics/{provider}": {
+      "cli": false,
+      "mcp": false,
+      "reason": "First-party app only (requireFirstPartyUserAuthContext): API keys and MCP tokens get 403."
+    },
     "POST /seo/audits/{id}/statistics/traffic": {
       "cli": false,
       "mcp": false,

@@ -13042,6 +13042,17 @@
         "kindsMailCalendar": "Lee tu bandeja de entrada y calendario",
         "connectedNotRead": "Conectado · se lee cuando un resumen o una reunión lo necesita",
         "lastRead": "Conectado · leído {when}",
+        "githubTitle": "Acceso a GitHub",
+        "githubDescription": "Elige qué puede hacer tu asistente con el código, las incidencias y las solicitudes de incorporación. La conexión actual sigue activa hasta que termines.",
+        "githubReadOnly": "Solo lectura",
+        "githubReadWrite": "Lectura y escritura",
+        "githubRepositories": "Elegir repositorios en GitHub (otra pestaña)",
+        "githubInstall": "Instala o configura la aplicación y vuelve aquí para autorizarla. El acceso incluye todas las instalaciones de esta aplicación que puedes usar. Los repositorios públicos podrían seguir siendo visibles.",
+        "githubCancel": "Cancelar",
+        "githubAuthorize": "Continuar con la autorización",
+        "githubUnavailable": "El acceso a GitHub no está configurado. Pide al administrador que configure la aplicación de GitHub.",
+        "githubReconnect": "Vuelve a conectar para elegir el acceso a los repositorios",
+        "githubCheckFailed": "No se pudo verificar el acceso a GitHub",
         "connectedTools": "Conectado",
         "manage": "Gestionar",
         "manageInConnections": "Gestionar en Conexiones"
@@ -15535,7 +15546,11 @@
       "retryPageCheck": "Repetir comprobación de página (gratis)",
       "runMenu": {
         "label": "Más comprobaciones y programación",
-        "runOnce": "Ejecutar una vez",
+        "advanced": "Comprobaciones específicas",
+        "compare": "Comparar auditorías",
+        "diff": "Pruebas de página · {still} siguen fallando · {fixed} corregidos · {added} nuevos",
+        "unverified": "{count, plural, one {# problema anterior sin confirmar} other {# problemas anteriores sin confirmar}}",
+        "actions": "Ver acciones",
         "moreChecks": "Más comprobaciones",
         "lightAudit": "Auditoría ligera",
         "lightAuditHint": "Problemas de las páginas y enlaces de otros sitios web",
@@ -15666,7 +15681,7 @@
         "compactSaved": "Objetivos: {objective}",
         "indexHelp": "Indica a la auditoría si esta página debe aparecer en Google. No cambia tu sitio."
       },
-      "manageStatistics": "Conexiones de Google",
+      "manageStatistics": "Conexiones de analítica",
       "syncStatistics": "Sincronizar estadísticas",
       "all": "Todas",
       "url": "URL de la página",
@@ -17001,7 +17016,8 @@
           "openHelp": "Elige la propiedad de {site} o continúa sin Analytics.",
           "without": "Continuar sin Analytics",
           "sites": "La auditoría solo puede usar Google Analytics para un sitio. Selecciona páginas de un único sitio para incluirlo.",
-          "notConnected": "Google Analytics no está conectado.",
+          "notConnected": "No hay ninguna analítica conectada.",
+          "chooseSite": "Elige un sitio para tu fuente de analítica conectada. Sin él, la auditoría no lee datos de visitas.",
           "unavailable": "Google Analytics no está disponible.",
           "reconnect": "Hay que volver a conectar Google Analytics.",
           "list": "No se pudieron cargar tus propiedades de Google Analytics. Revisa tu conexión de Google.",
@@ -17100,8 +17116,8 @@
         }
       },
       "statistics": {
-        "title": "Conexiones de Google",
-        "description": "Conecta tus fuentes de Google. Las estadísticas de las páginas seleccionadas se cargan automáticamente.",
+        "title": "Conexiones de analítica",
+        "description": "Conecta una o varias fuentes. Cada una se conecta por separado y sus cifras no se mezclan.",
         "provider": "Fuente",
         "ga4": "Google Analytics",
         "search_console": "Search Console",
@@ -17115,8 +17131,7 @@
         "propertiesLoading": "Cargando tus propiedades de Google…",
         "propertiesFailed": "No se pudieron cargar las propiedades. Inténtalo de nuevo.",
         "noProperties": "Google está conectado, pero esta cuenta no tiene propiedades disponibles. Revisa los permisos en Google o conecta otra cuenta.",
-        "ownerOnly": "Sokosumi usa tu cuenta de Google para consultar las estadísticas.",
-        "shared": "Las estadísticas guardadas se comparten en esta auditoría de tu organización. Tu cuenta de Google sigue bajo tu control.",
+        "shared": "Las estadísticas guardadas se comparten en esta auditoría de tu organización. Tus cuentas siguen bajo tu control.",
         "synced": "Estadísticas sincronizadas",
         "readsSearch": "Lee los últimos {days} días de datos de búsqueda de Google.",
         "readsOrganic": "Lee los últimos {days} días de tráfico de búsqueda orgánica.",
@@ -17128,7 +17143,10 @@
           "search_console": "Búsquedas, clics y posiciones en la Búsqueda de Google",
           "ga4": "Visitas y páginas vistas en tu sitio"
         },
-        "propertyNotMatching": "Ninguna propiedad de Search Console cubre todas las páginas seleccionadas de {sites}. Comprueba los permisos de esta cuenta de Google o selecciona páginas de una sola propiedad."
+        "propertyNotMatching": "Ninguna propiedad de Search Console cubre todas las páginas seleccionadas de {sites}. Comprueba los permisos de esta cuenta de Google o selecciona páginas de una sola propiedad.",
+        "plausible": "Plausible",
+        "vercel_analytics": "Vercel Web Analytics",
+        "cloudflare_analytics": "Cloudflare Web Analytics"
       },
       "metrics": {
         "page_views": "Vistas de página",
@@ -17416,12 +17434,26 @@
         "connectShort": "Conectar",
         "connectedShort": "Conectado",
         "googleAccount": "Cuenta de Google",
-        "noneConnected": "Aún no hay ninguna fuente conectada",
+        "noneConnected": "Aún no hay ninguna fuente de Google conectada",
         "options": "Opciones de la cuenta de Google",
         "settings": "Ajustes de estadísticas",
         "switchFor": "Cambiar de cuenta: {provider}",
         "notConnected": "No conectado",
-        "connectedNoData": "Conectado, pero esta cuenta no tiene ninguna propiedad para estas páginas"
+        "connectedNoData": "Conectado, pero esta cuenta no tiene ninguna propiedad para estas páginas",
+        "keySource": {
+          "activationPending": "La clave aún no está lista. Reintenta la verificación en un momento.",
+          "approvalEnded": "Esta conexión ya no puede completarse. Inicia una nueva.",
+          "callbackDone": "La fuente está conectada. Vuelve a la auditoría y elige un sitio.",
+          "callbackWorking": "Verificando tu clave",
+          "checking": "Comprobando la conexión…",
+          "consentFailed": "La clave no se guardó. Vuelve a la auditoría e inténtalo de nuevo.",
+          "needsReconnect": "{provider} ya no acepta la clave guardada. Vuelve a conectar con una clave nueva.",
+          "notReadyYet": "La clave aún se está guardando. Vuelve a intentarlo en un momento.",
+          "pending": "La conexión aún no ha terminado. Si introdujiste la clave, reintenta la verificación.",
+          "signInRequired": "Inicia sesión de nuevo y vuelve a conectar la fuente.",
+          "waiting": "Introduce la clave en la ventana que se abrió. Si cerraste esa ventana, inicia una nueva conexión."
+        },
+        "sourceOptions": "Opciones de {provider}"
       },
       "unavailableTitle": "SEO no disponible en este espacio de trabajo",
       "unavailableBody": "Esta auditoría o selección no está disponible en este espacio de trabajo. Comprueba qué espacio tienes abierto o vuelve a la lista de auditorías.",
@@ -17561,7 +17593,7 @@
           "hold": "En espera",
           "stepCount": "{count, plural, one {# paso prioritario} other {# pasos prioritarios}}",
           "compareToggle": "Comparar plan con {date}",
-          "compareShort": "Comparar",
+          "compareShort": "Cambios del plan",
           "compareActive": "Comparando con {date}",
           "compareSummary": "{added} nuevas · {carried} pendientes · {resolved} ya no figuran desde {date}",
           "stepStatusNew": "Nueva",
@@ -17697,7 +17729,7 @@
         "nextTitle": "El agente propone",
         "chart": "Gráfico que se muestra",
         "chartKeywords": "Búsquedas de palabras clave",
-        "statistics": "{analytics, select, missing {Estadísticas de Google: Analytics no está conectado} no_property {Estadísticas de Google: esta cuenta de Google no tiene ninguna propiedad de Analytics} choose {Estadísticas de Google: no hay ninguna propiedad de Analytics elegida para {site}. Elige una de tus {count, plural, one {# propiedad} other {# propiedades}}.} empty {Estadísticas de Google: la propiedad de Analytics {property} aún no tiene visitas para estas páginas} other {Estadísticas de Google}}",
+        "statistics": "{analytics, select, missing {No hay ninguna analítica conectada} no_property {Estadísticas de Google: esta cuenta de Google no tiene ninguna propiedad de Analytics} choose {Estadísticas de Google: no hay ninguna propiedad de Analytics elegida para {site}. Elige una de tus {count, plural, one {# propiedad} other {# propiedades}}.} empty {Estadísticas de Google: la propiedad de Analytics {property} aún no tiene visitas para estas páginas} other {Estadísticas de Google}}",
         "figures": {
           "label": "Cifras clave",
           "rankings": "{depth, select, same {{found} de {read} {count, plural, one {palabra clave encontrada} other {palabras clave encontradas}} · {max} resultados leídos por palabra clave} range {{found} de {read} {count, plural, one {palabra clave encontrada} other {palabras clave encontradas}} · {min} a {max} resultados leídos por palabra clave} other {{found} de {read} {count, plural, one {palabra clave encontrada} other {palabras clave encontradas}}}}",
@@ -17762,12 +17794,12 @@
         "connectedSearch": "Search Console está conectado",
         "statisticsMissing": "Las estadísticas no están configuradas",
         "analyticsNotice": {
-          "title": "Google Analytics no está conectado",
+          "title": "No hay ninguna analítica conectada",
           "impact": "Prioriza los hallazgos de la auditoría completa según las visitas y las conversiones.",
           "titleSearch": "Google Search Console no está conectado",
           "impactSearch": "Conecta Search Console para seguir impresiones, clics y posiciones.",
-          "titleBoth": "Google Search Console y Analytics no están conectados",
-          "impactBoth": "Conecta Search Console y Google Analytics para priorizar correcciones con datos reales de búsqueda y visitas."
+          "titleBoth": "Search Console y la analítica no están conectadas",
+          "impactBoth": "Conecta Search Console y una fuente de analítica para priorizar correcciones con datos reales de búsqueda y visitas."
         },
         "demand": {
           "title": "Términos revisados con más búsquedas estimadas",
@@ -18367,7 +18399,7 @@
           "checks": "En qué fijarte",
           "audit": "Descubre si los buscadores pueden leer tu contenido, cómo encuentran tus páginas los visitantes y qué puede dificultar una visita.",
           "rankings": "Prioriza las mejoras y compara palabras clave y competidores con los datos de búsqueda disponibles.",
-          "traffic": "El agente compara el contenido público con los resultados de búsqueda. Search Console aporta clics y búsquedas. Google Analytics aporta visitas y lo que hicieron los visitantes. Una búsqueda por sí sola no demuestra interés en tu producto.",
+          "traffic": "El agente compara el contenido público con los resultados de búsqueda. Search Console aporta clics y búsquedas. Una fuente de analítica aporta visitas. Google Analytics aporta además lo que hicieron los visitantes. Una búsqueda por sí sola no demuestra interés en tu producto.",
           "running": "Hay una revisión en curso. Esta vista se actualizará cuando lleguen los resultados.",
           "result": "{count, plural, one {# comprobación en el último resultado.} other {# comprobaciones en el último resultado.}}",
           "next": "Por dónde empezar",
@@ -18389,7 +18421,8 @@
           "checksIncomplete": "Algunas revisiones no dieron resultados. Esta auditoría puede pasar por alto problemas.",
           "title": "Datos que faltan en esta auditoría",
           "noSearchConsole": "No hay datos de Search Console: no se miden los clics, las búsquedas ni el estado en el índice de Google.",
-          "noAnalytics": "No hay datos de Google Analytics: no se miden las visitas, los registros ni las compras.",
+          "noAnalytics": "No hay datos de analítica: no se miden las visitas, los registros ni las compras.",
+          "noEvents": "No se miden los registros ni las compras. Google Analytics los aporta.",
           "statisticsUnavailable": "No pudimos cargar las estadísticas en la última sincronización.",
           "queryFailed": "Falló una solicitud a Google durante la última sincronización. Faltan datos de algunos días.",
           "noAggregate": "Search Console no devolvió totales en la última sincronización.",
@@ -18418,8 +18451,8 @@
         },
         "fix": {
           "connect_search_console": "Conectar Search Console",
-          "connect_ga4": "Conectar Google Analytics",
-          "sync": "Conexiones de Google",
+          "connect_ga4": "Conectar analítica",
+          "sync": "Conexiones de analítica",
           "run_check": "Iniciar comprobación"
         }
       },
@@ -18953,7 +18986,43 @@
         "showMore": "{count, plural, one {Mostrar # hallazgo más} other {Mostrar # hallazgos más}}"
       },
       "reportLanguage": "Los resultados de la auditoría están en inglés. Las búsquedas y las citas de las páginas conservan su idioma original.",
-      "scopeEditHelp": "Las nuevas comprobaciones y programaciones usan este cambio. Las programaciones existentes y los informes anteriores conservan sus páginas."
+      "scopeEditHelp": "Las nuevas comprobaciones y programaciones usan este cambio. Las programaciones existentes y los informes anteriores conservan sus páginas.",
+      "webAnalytics": {
+        "measures": {
+          "plausible": "Visitantes, visitas y páginas vistas",
+          "vercel_analytics": "Visitantes y páginas vistas de un proyecto de Vercel",
+          "cloudflare_analytics": "Visitas y páginas vistas, estimadas a partir de una muestra"
+        },
+        "key": {
+          "plausible": "Necesita una clave de la Stats API de los ajustes de tu cuenta de Plausible.",
+          "vercel_analytics": "Necesita un token de acceso para el equipo propietario del proyecto.",
+          "cloudflare_analytics": "Necesita un token de API con Account Analytics Read y Account Settings Read."
+        },
+        "refused": {
+          "plausible": "Plausible rechazó esta clave. Comprueba que sea una clave de la Stats API y que tu plan incluya la Stats API.",
+          "vercel_analytics": "Vercel rechazó este token. Comprueba que incluya el equipo y que Web Analytics esté activo en el proyecto.",
+          "cloudflare_analytics": "Cloudflare rechazó este token. Comprueba que tenga Account Analytics Read y Account Settings Read."
+        },
+        "site": "Sitio",
+        "chooseSite": "Elige un sitio",
+        "sitesLoading": "Cargando tus sitios…",
+        "noSites": "Esta clave no puede leer ningún sitio. Desconecta la fuente y conéctala con otra clave.",
+        "reading": "Leyendo los últimos 90 días…",
+        "failed": "No se pudo leer esta fuente. Inténtalo de nuevo.",
+        "visitors": "Visitantes",
+        "visits": "Visitas",
+        "pageviews": "Páginas vistas",
+        "notMeasured": "No medido",
+        "sampled": "Estimado a partir de una muestra",
+        "details": "Páginas y fuentes principales",
+        "pages": "Páginas vistas por página",
+        "sources": "Tráfico por fuente",
+        "direct": "Directo o desconocido",
+        "disconnectBody": "Se eliminan la conexión y su clave. Las nuevas auditorías dejan de leer esta fuente. Las auditorías terminadas conservan sus cifras.",
+        "connect": "Ver todas las fuentes de analítica",
+        "keyEntry": "Introduces las claves y los tokens en una ventana de Composio. Sokosumi no los guarda.",
+        "audits": "Las nuevas auditorías completas leen el sitio que elijas para Plausible, Vercel o Cloudflare. El informe puede mostrar esas cifras a todas las personas que puedan abrirlo."
+      }
     },
     "AdDataConsent": {
       "title": "Datos de anuncios",

@@ -777,10 +777,6 @@ export async function startCmoPlanAfterResearch(
 }
 
 /**
- * The owner's words a turn carries: their chat message, or the request a
- * strategy change was started with. Null for Cuso's own runs.
- */
-/**
  * Whether a bot turn worked from an organized context (cmo-v23) without the
  * calendar window a strategy turn sees: its whole-calendar save then keeps
  * every entry it did not send, since it may never have read them.
@@ -818,6 +814,10 @@ async function isMonthlyStrategyRhythm(turn: {
   return schedule?.systemKey === "cmo-monthly-strategy";
 }
 
+/**
+ * The owner's words a turn carries: their chat message, or the request a
+ * strategy change was started with. Null for Cuso's own runs.
+ */
 export async function cmoOwnerRequest(turnId: string): Promise<string | null> {
   const turn = await prisma.sokoBotTurn.findUnique({
     where: { id: turnId },

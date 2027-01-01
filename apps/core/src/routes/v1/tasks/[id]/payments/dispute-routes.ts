@@ -22,6 +22,7 @@ import {
 } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { markTaskPaymentDisputeRequested } from "@/helpers/task-payment-dispute";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -343,20 +344,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // Masumi payment service so a process crash or DB outage after external
     // submission never strands the claim in PURCHASED (sweepMasumiDisputesAndReminders
     // reconciles every DISPUTE_REQUESTED claim against on-chain state).
-    const casClaim = await db.taskPaymentClaim.updateMany({
-      where: {
-        id: claim.id,
-        status: TaskPaymentClaimStatus.PURCHASED,
-        disputeRequestedAt: null,
-      },
-      data: {
-        status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
-        disputeRequestedAt: now,
-        disputeRequestedById: userContext.userId,
-        disputeReason: body.reason ?? null,
-      },
+    const marked = await markTaskPaymentDisputeRequested(networkScope, {
+      claimId: claim.id,
+      userId: userContext.userId,
+      reason: body.reason ?? null,
+      at: now,
     });
-    if (casClaim.count !== 1) {
+    if (!marked) {
       throw conflict(
         "This payment claim is already disputed or no longer eligible",
       );

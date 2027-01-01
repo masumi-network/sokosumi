@@ -5,7 +5,9 @@
     "src/services/soko-bot-guest-turn.postgres.test.ts",
     "src/helpers/job-hire-network.postgres.test.ts",
     "src/routes/v1/coworkers/me/usage/post-spend.postgres.test.ts",
-    "src/services/soko-bot-usage-spend.postgres.test.ts"
+    "src/services/soko-bot-usage-spend.postgres.test.ts",
+    "src/services/polar-yearly-grant-sync.postgres.test.ts",
+    "src/services/contact-capture.postgres.test.ts"
   ],
   "parallel": [
     "src/routes/v1/tasks/[id]/events/post-payment-lock-holds.postgres.test.ts",
@@ -77,6 +79,7 @@
     "src/routes/v1/tasks/[id]/integrations/search-console/reads/post.boundaries.postgres.test.ts",
     "src/routes/v1/tasks/[id]/integrations/search-console/reads/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/integrations/google-analytics/reads/post.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/integrations/web-analytics/reads/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-corrections/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-drafts/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-indexing/post.postgres.test.ts",
@@ -97,7 +100,6 @@
     "src/services/competitor-check-project.postgres.test.ts",
     "src/services/competitor-check-spend.postgres.test.ts",
     "src/services/competitors.postgres.test.ts",
-    "src/services/contact-capture.postgres.test.ts",
     "src/services/contact-companies.postgres.test.ts",
     "src/services/contact-search-path.postgres.test.ts",
     "src/services/contact-search.postgres.test.ts",
@@ -110,6 +112,7 @@
     "src/services/evals/eval-seo-fixtures.postgres.test.ts",
     "src/services/evals/ownerbench/journey-checks.postgres.test.ts",
     "src/services/file-table-index.postgres.test.ts",
+    "src/services/fundraising-research-cap.postgres.test.ts",
     "src/services/fundraising.postgres.test.ts",
     "src/services/image-studio-daily-limit.postgres.test.ts",
     "src/services/image-studio-recovery.postgres.test.ts",

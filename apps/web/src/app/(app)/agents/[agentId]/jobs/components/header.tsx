@@ -34,8 +34,6 @@ export default function Header({
       <div className="bg-background fixed top-[64px] left-0 z-50 flex w-full flex-row items-center justify-between gap-4 p-4 md:hidden">
         <AgentActionButtons
           agent={agent}
-          showBackButton={true}
-          showShareButton={false}
           agentUnavailable={disabled}
           trailingActions={detailActions}
         />

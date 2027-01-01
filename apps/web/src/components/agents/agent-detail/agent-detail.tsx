@@ -133,7 +133,6 @@ function MarketplaceAbout({
   return <AboutList rows={rows} />;
 }
 
-/** A marketplace agent's profile, in the layout every agent shares. */
 /** Who makes the agent: the author logo first, then the author's name. */
 function vendorOf(agent: CoreAgentDto, alt: string) {
   const name = getFullAgentAuthorName(agent);
@@ -144,6 +143,7 @@ function vendorOf(agent: CoreAgentDto, alt: string) {
   return { name, byline, about: name || logo ? byline(name ?? "") : null };
 }
 
+/** A marketplace agent's profile, in the layout every agent shares. */
 export function AgentDetail({
   agent,
   executedJobsCount,

@@ -13599,6 +13599,48 @@ describe("Soko Bot project social tools", () => {
     });
   });
 
+  it("records a denied GitHub write as unsent so it cannot leave an unknown outcome", async () => {
+    const accounts = vi
+      .spyOn(integrations, "activeIntegrationsForBot")
+      .mockResolvedValue([
+        {
+          id: "integration",
+          sokoBotId: SCOPE.sokoBotId,
+          composioAccountId: "legacy",
+          connectorUserId: null,
+          cursor: null,
+          provider: integrations.resolveProvider("github"),
+        },
+      ]);
+    const client = await import("@/clients/composio.client");
+    const unavailable = vi.spyOn(client, "getComposio").mockResolvedValue(null);
+    onTestFinished(() => {
+      accounts.mockRestore();
+      unavailable.mockRestore();
+    });
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "list_integration_tools",
+        toolCallId: "github-list",
+        input: { provider: "github" },
+      }),
+    ).rejects.toBeInstanceOf(SokoBotRefusedUnsentError);
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "run_integration_tool",
+        toolCallId: "github-run",
+        input: { provider: "github", tool: "GITHUB_CREATE_AN_ISSUE" },
+      }),
+    ).rejects.toBeInstanceOf(SokoBotRefusedUnsentError);
+    expect(toolCallUpdateManyMock.mock.calls.at(-1)?.[0].data).toMatchObject({
+      status: "FAILED",
+      disposition: "REJECTED",
+      operationKey: null,
+    });
+  });
+
   describe("integration tools on ad toolkits", () => {
     const lastReceipt = () =>
       toolCallUpdateManyMock.mock.calls.at(-1)?.[0].data;

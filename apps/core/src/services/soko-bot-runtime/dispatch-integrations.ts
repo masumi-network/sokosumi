@@ -31,6 +31,7 @@ import {
   readIntegrationTool,
   runIntegrationTool,
 } from "@/services/composio-integration-tools.service";
+import { GithubToolRefusedError } from "@/services/soko-bot-github.service";
 import { listSokoBotIntegrationsForBot } from "@/services/soko-bot-integration-list.service";
 import {
   activeIntegrationsForBot,
@@ -53,6 +54,12 @@ import {
 import { ownerDirectReader } from "./acting-scope";
 import { listCalendarEvents } from "./calendar";
 import { type RuntimeOperations } from "./operations";
+
+function rethrowIntegrationError(error: unknown): never {
+  if (error instanceof GithubToolRefusedError)
+    throw new SokoBotRefusedUnsentError(error.message, { cause: error });
+  throw error;
+}
 
 /**
  * X direct messages are the owner's alone: read for them only, and sent,
@@ -334,7 +341,7 @@ export async function dispatchIntegrationsTools(
         await listIntegrationTools(integration, {
           query: parsed.query,
           limit: parsed.limit ?? 20,
-        }),
+        }).catch(rethrowIntegrationError),
         parsed.query,
         integration.provider.id,
       );
@@ -358,11 +365,13 @@ export async function dispatchIntegrationsTools(
       if (!integration) {
         throw new SokoBotRuntimeValidationError(notConnected(parsed.provider));
       }
-      return (
+      const execute =
         input.capability === "read_integration_tool" || readOnly
           ? readIntegrationTool
-          : runIntegrationTool
-      )(integration, parsed.tool, parsed.arguments ?? {});
+          : runIntegrationTool;
+      return execute(integration, parsed.tool, parsed.arguments ?? {}).catch(
+        rethrowIntegrationError,
+      );
     }
 
     case "list_calendar_events":

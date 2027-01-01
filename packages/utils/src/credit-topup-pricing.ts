@@ -1,3 +1,5 @@
+import { ExactDecimal } from "./credit.js";
+
 export const ZERO_MARGIN_CREDIT_TOPUP_LOOKUP_KEY = "credit_0_margin";
 export const BASE_CREDIT_TOPUP_LOOKUP_KEY = "credit_20_margin";
 export const MID_CREDIT_TOPUP_LOOKUP_KEY = "credit_15_margin";
@@ -31,13 +33,27 @@ export function getCreditTopUpTotalMinorUnits(
   credits: number,
   amountPerCredit: number,
 ): number {
-  const totalMinorUnits = Math.ceil(credits * amountPerCredit);
+  const totalMinorUnits = new ExactDecimal(credits)
+    .mul(amountPerCredit)
+    .ceil()
+    .toNumber();
 
   if (!Number.isFinite(totalMinorUnits) || totalMinorUnits < 1) {
     throw new Error("Computed credit top-up total is invalid");
   }
 
   return totalMinorUnits;
+}
+
+/**
+ * Stripe's decimal amount as a number, or null when a number cannot hold it
+ * exactly: 16384.000000000001 would be charged as 16384, below its price.
+ */
+export function exactStripeAmount(amount: string): number | null {
+  const value = Number(amount);
+  return Number.isFinite(value) && new ExactDecimal(amount).eq(value)
+    ? value
+    : null;
 }
 
 /**

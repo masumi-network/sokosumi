@@ -2519,15 +2519,6 @@ function parseDirectCreateShape(params: {
   };
 }
 /**
- * Direct rooms are addressed by their participant set, so creation is
- * create-or-get: two clients opening the same conversation must land on one
- * room instead of racing into duplicates.
- *
- * Coworker 1:1 inherits the active organization when set, else personal.
- * Every human Direct (1:1 or group) is a Personal Direct, reused by its
- * participant key whichever workspace is active (ADR-0059).
- */
-/**
  * Self Direct has only the current user and is always personal.
  * Other valid direct create targets: human-direct (≥1 humans, no coworkers or
  * sokoBots), coworker-1to1 (exactly one coworker, no humans or
@@ -2561,6 +2552,15 @@ type DirectCreateShape =
       sokoBotIds: [string];
     };
 
+/**
+ * Direct rooms are addressed by their participant set, so creation is
+ * create-or-get: two clients opening the same conversation must land on one
+ * room instead of racing into duplicates.
+ *
+ * Coworker 1:1 inherits the active organization when set, else personal.
+ * Every human Direct (1:1 or group) is a Personal Direct, reused by its
+ * participant key whichever workspace is active (ADR-0059).
+ */
 export async function createOrGetDirectRoom(params: {
   transaction?: Prisma.TransactionClient;
   organizationId: string | null;

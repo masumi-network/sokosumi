@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   link: vi.fn(),
   get: vi.fn(),
   remove: vi.fn(),
+  getAuthConfig: vi.fn(),
+  proxy: vi.fn(),
   listAuthConfigs: vi.fn(),
   createAuthConfig: vi.fn(),
   getToolkit: vi.fn(),
@@ -120,7 +122,9 @@ beforeEach(() => {
       delete: mocks.remove,
     },
     toolkits: { get: mocks.getToolkit },
+    tools: { proxyExecute: mocks.proxy },
     authConfigs: {
+      get: mocks.getAuthConfig,
       list: mocks.listAuthConfigs,
       create: mocks.createAuthConfig,
     },
@@ -346,5 +350,136 @@ describe("choosing the Composio auth config", () => {
     expect(mocks.createAuthConfig).not.toHaveBeenCalled();
     expect(mocks.link).not.toHaveBeenCalled();
     expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("GitHub App consent", () => {
+  const github = {
+    userId: "connector",
+    workspaceId: WORKSPACE_ID,
+    provider: "github",
+    returnUrl: "https://app.example/return",
+    selector: BY_ID,
+  };
+  beforeEach(() => {
+    mocks.env = {
+      GITHUB_READ_ONLY_APP_SLUG: "reader",
+      GITHUB_READ_WRITE_APP_SLUG: "writer",
+      COMPOSIO_GITHUB_READ_ONLY_AUTH_CONFIG_ID: "ac_read",
+      COMPOSIO_GITHUB_READ_WRITE_AUTH_CONFIG_ID: "ac_write",
+    };
+    mocks.getAuthConfig.mockImplementation(async (id: string) => ({
+      id,
+      toolkit: { slug: "github" },
+      isComposioManaged: false,
+      status: "ENABLED",
+    }));
+  });
+
+  it.each([
+    [undefined, "ac_read"],
+    ["read_only", "ac_read"],
+    ["read_write", "ac_write"],
+  ] as const)(
+    "links only the configured GitHub App for %s",
+    async (githubAccess, id) => {
+      await connectSokoBotIntegration({ ...github, githubAccess });
+      expect(mocks.link).toHaveBeenCalledWith(
+        "sokobot:bot",
+        id,
+        expect.objectContaining({ allowMultiple: true }),
+      );
+      expect(mocks.listAuthConfigs).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["missing", "duplicate", "managed"])(
+    "refuses a %s configuration without falling back to broad OAuth",
+    async (problem) => {
+      if (problem === "missing")
+        mocks.env.GITHUB_READ_ONLY_APP_SLUG = undefined;
+      if (problem === "duplicate")
+        mocks.env.COMPOSIO_GITHUB_READ_ONLY_AUTH_CONFIG_ID = "ac_write";
+      if (problem === "managed")
+        mocks.getAuthConfig.mockResolvedValue({
+          id: "ac_read",
+          toolkit: { slug: "github" },
+          status: "ENABLED",
+          isComposioManaged: true,
+        });
+      await expect(connectSokoBotIntegration(github)).rejects.toThrow(/GitHub/);
+      expect(mocks.link).not.toHaveBeenCalled();
+      expect(mocks.createAuthConfig).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "legacy",
+    "wrong app",
+    "write",
+    "missing permission",
+    "extra permission",
+    "no installation",
+    "valid",
+    "writer",
+  ])("checks GitHub before promoting a replacement (%s)", async (scenario) => {
+    mocks.find.mockResolvedValue({
+      id: "i",
+      composioAccountId: "selected",
+      pendingComposioAccountId: "replacement",
+      connectorUserId: "connector",
+    });
+    mocks.get.mockResolvedValue({
+      id: "replacement",
+      toolkit: { slug: "github" },
+      status: "ACTIVE",
+      isDisabled: false,
+      authConfig: {
+        id:
+          scenario === "legacy"
+            ? "old"
+            : scenario === "writer"
+              ? "ac_write"
+              : "ac_read",
+        isComposioManaged: false,
+        isDisabled: false,
+      },
+    });
+    const level = scenario === "writer" ? "write" : "read";
+    const installations =
+      scenario === "no installation"
+        ? []
+        : [
+            {
+              app_slug:
+                scenario === "wrong app" || scenario === "writer"
+                  ? "writer"
+                  : "reader",
+              permissions: {
+                metadata: "read",
+                contents: scenario === "write" ? "write" : level,
+                ...(scenario === "missing permission" ? {} : { issues: level }),
+                ...(scenario === "extra permission"
+                  ? { administration: "read" }
+                  : {}),
+                pull_requests: level,
+              },
+            },
+          ];
+    mocks.proxy.mockResolvedValue({
+      status: 200,
+      data: { total_count: installations.length, installations },
+    });
+    const result = finalizeSokoBotIntegration(github);
+    if (scenario === "valid" || scenario === "writer") {
+      await expect(result).resolves.toBe("ACTIVE");
+      expect(mocks.updateMany.mock.calls[0][0].data.composioAccountId).toBe(
+        "replacement",
+      );
+    } else {
+      await expect(result).rejects.toThrow(/GitHub/);
+      expect(mocks.updateMany).not.toHaveBeenCalled();
+      expect(mocks.remove).not.toHaveBeenCalled();
+    }
   });
 });

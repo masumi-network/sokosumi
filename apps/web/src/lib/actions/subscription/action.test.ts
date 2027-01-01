@@ -64,6 +64,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 0,
@@ -86,6 +87,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 9,
@@ -98,11 +100,32 @@ describe("subscription actions", () => {
     expect(updateOrganizationSubscriptionSeatsMock).toHaveBeenCalledWith(
       "org-1",
       9,
+      3,
     );
     expect(invalidatePrivateSidebarChromeMock).toHaveBeenCalledWith({
       userId: "user-1",
       organizationId: "org-1",
     });
+  });
+
+  it("leaves the decision to Core when an older tab sends no seen count", async () => {
+    updateOrganizationSubscriptionSeatsMock.mockResolvedValue({
+      data: { scheduledReduction: null, seats: 9 },
+    });
+    const { updateOrganizationSubscriptionSeats } = await import("./action");
+
+    const result = await updateOrganizationSubscriptionSeats({
+      session: organizationSession,
+      organizationId: "org-1",
+      seats: 9,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(updateOrganizationSubscriptionSeatsMock).toHaveBeenCalledWith(
+      "org-1",
+      9,
+      undefined,
+    );
   });
 
   it("returns the Core seat preview", async () => {
@@ -157,6 +180,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 9,
@@ -183,6 +207,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -215,6 +240,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 3,
@@ -245,6 +271,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -274,6 +301,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -302,6 +330,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -330,6 +359,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -358,6 +388,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -386,6 +417,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,
@@ -418,6 +450,7 @@ describe("subscription actions", () => {
     const { updateOrganizationSubscriptionSeats } = await import("./action");
 
     const result = await updateOrganizationSubscriptionSeats({
+      expectedCurrentSeats: 3,
       session: organizationSession,
       organizationId: "org-1",
       seats: 5,

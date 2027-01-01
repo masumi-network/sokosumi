@@ -540,7 +540,6 @@ it("removes a canonical topic and its workspace alias with a single click", asyn
     <CardTags
       tags={{ manual: [], automatic: ["design", "research"], rejected: [] }}
       workspaceTags={[label]}
-      compact
       inLink
     />,
   );

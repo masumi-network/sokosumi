@@ -30,7 +30,6 @@ export function SeoStep({
   doneLabel,
   expandable = false,
   last = false,
-  heading: Heading = "h3",
   children,
 }: {
   index: number;
@@ -43,8 +42,6 @@ export function SeoStep({
   /** The heading can expand the details while the step remains a native list item. */
   expandable?: boolean;
   last?: boolean;
-  /** The level under the card title that holds the list. */
-  heading?: "h3" | "h4";
   children?: ReactNode;
 }) {
   const quiet = mark === "todo";
@@ -79,7 +76,7 @@ export function SeoStep({
         )}
       </span>
       <div className="min-w-0 flex-1 space-y-1 pt-1">
-        <Heading
+        <h4
           className={cn(
             "text-base",
             // The next step is heavier, so weight marks it as well as colour.
@@ -93,7 +90,7 @@ export function SeoStep({
           {mark === "done" && doneLabel ? (
             <span className="sr-only"> ({doneLabel})</span>
           ) : null}
-        </Heading>
+        </h4>
         {body ? (
           <div className="text-muted-foreground max-w-prose text-sm text-pretty">
             {body}

@@ -53,6 +53,7 @@ import {
 import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
 import { cn } from "@/lib/utils";
 import { CliCard } from "./cli-card.client";
+import { ConnectionStatus } from "./connection-status.client";
 import { McpCard } from "./mcp-card.client";
 import { useProviderSearch } from "./use-provider-search.client";
 
@@ -130,7 +131,11 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
     void reload().then((fresh) => {
       const row = fresh?.connections.find((c) => c.provider === provider);
       if (!fresh) toast.error(t("loadError"));
-      else if (row?.status === "connected") toast.success(t("connected"));
+      else if (
+        row?.status === "connected" &&
+        row.githubAccess !== "unavailable"
+      )
+        toast.success(t("connected"));
       else toast.error(t("notConnected", { name: row?.name ?? provider }));
       document
         .getElementById(`connection-${provider}`)
@@ -452,11 +457,7 @@ function ConnectionTile({
       purpose={c.description}
       extra={accountLine ?? (c.via === "soko-bot" ? t("viaSokoBot") : null)}
       status={
-        reconnect || (team && c.status !== "connected") ? (
-          <Badge variant="destructive">{t("status.needs_reconnect")}</Badge>
-        ) : connected ? (
-          <Badge variant="muted">{t("status.connected")}</Badge>
-        ) : null
+        connected || reconnect ? <ConnectionStatus connection={c} /> : null
       }
       meta={
         team ? (

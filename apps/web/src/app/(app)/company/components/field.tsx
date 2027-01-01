@@ -12,7 +12,6 @@ export function Field({
   type = "text",
   multiline = false,
   required = false,
-  hint,
   className,
 }: {
   label: string;
@@ -21,7 +20,6 @@ export function Field({
   type?: "text" | "email" | "date" | "url" | "number" | "tel";
   multiline?: boolean;
   required?: boolean;
-  hint?: string;
   className?: string;
 }) {
   const id = useId();
@@ -37,7 +35,6 @@ export function Field({
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
-      {hint ? <p className="text-muted-foreground text-xs">{hint}</p> : null}
     </div>
   );
 }

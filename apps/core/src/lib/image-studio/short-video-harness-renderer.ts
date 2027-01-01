@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { escapeHtml } from "@sokosumi/utils/html";
 import sharp from "sharp";
 import {
   CAPTION_FONT_FAMILY,
@@ -735,15 +736,6 @@ export function buildSubtitlePhraseOverlayHtml(input: {
 </head>
 <body><div class="caption">${spans}</div></body>
 </html>`;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 function pickBrandAccent(colors?: readonly string[]): string {

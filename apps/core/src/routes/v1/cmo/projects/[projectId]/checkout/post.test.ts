@@ -25,7 +25,7 @@ const m = vi.hoisted(() => ({
     organization: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
     polarSubscription: { findFirst: vi.fn() },
-    member: { findFirst: vi.fn() },
+    member: { findFirst: vi.fn(), findMany: vi.fn() },
     project: { findUnique: vi.fn() },
     sokoBot: { findFirst: vi.fn() },
     workspace: { findUnique: vi.fn() },
@@ -176,6 +176,10 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
     m.prisma.polarSubscription.findFirst.mockResolvedValue(null);
     m.prisma.organization.findUnique.mockResolvedValue({ name: "Acme Inc" });
     m.prisma.user.findUnique.mockResolvedValue({ email: "payer@acme.io" });
+    m.prisma.member.findMany.mockResolvedValue([
+      { userId: "user-owner", user: { email: "owner@acme.io" } },
+      { userId: "user-owner-2", user: { email: "owner2@acme.io" } },
+    ]);
     m.ensurePolarOrganizationCustomer.mockResolvedValue("cus_org_1");
     m.updatePolarCustomerBilling.mockResolvedValue(undefined);
     m.getOrganizationBillingDetailsById.mockResolvedValue(NO_STRIPE_BILLING);
@@ -210,24 +214,87 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
     });
   });
 
-  it("checks out as the organization's Polar customer, with the payer as its owner", async () => {
-    await startCheckout({
-      interval: "month",
-      returnUrl: RETURN_URL,
-      backUrl: BACK_URL,
+  describe("the Polar customer's owner", () => {
+    const start = () =>
+      startCheckout({
+        interval: "month",
+        returnUrl: RETURN_URL,
+        backUrl: BACK_URL,
+      });
+    /** The owner the new Polar customer got; `lookup` runs during Polar's lookup. */
+    let ownerEmail: string | undefined;
+    function polarHasNoCustomer(lookup = () => {}) {
+      m.ensurePolarOrganizationCustomer.mockImplementation(
+        async (input: { resolveOwnerEmail: () => Promise<string> }) => {
+          lookup();
+          ownerEmail = await input.resolveOwnerEmail();
+          return "cus_org_1";
+        },
+      );
+    }
+
+    beforeEach(() => {
+      ownerEmail = undefined;
     });
 
-    expect(m.ensurePolarOrganizationCustomer).toHaveBeenCalledWith({
-      organizationId: "org-1",
-      name: "Acme Inc",
-      ownerEmail: "payer@acme.io",
+    it("is the longest-standing organization owner, not the paying member", async () => {
+      polarHasNoCustomer();
+
+      expect((await start()).status).toBe(200);
+
+      expect(ownerEmail).toBe("owner@acme.io");
+      expect(m.prisma.member.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { organizationId: "org-1", role: "owner" },
+          orderBy: { createdAt: "asc" },
+        }),
+      );
+      expect(m.createPolarCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerId: "cus_org_1",
+          customerEmail: "payer@acme.io",
+        }),
+      );
     });
-    expect(m.createPolarCheckout).toHaveBeenCalledWith(
-      expect.objectContaining({
-        customerId: "cus_org_1",
-        customerEmail: "payer@acme.io",
-      }),
-    );
+
+    it("is the payer when they own the organization", async () => {
+      m.prisma.member.findMany.mockResolvedValue([
+        { userId: "user-owner", user: { email: "owner@acme.io" } },
+        { userId: "user-1", user: { email: "payer@acme.io" } },
+      ]);
+      polarHasNoCustomer();
+
+      await start();
+
+      expect(ownerEmail).toBe("payer@acme.io");
+    });
+
+    it("is not an owner removed while Polar looks the customer up", async () => {
+      polarHasNoCustomer(() =>
+        m.prisma.member.findMany.mockResolvedValue([
+          { userId: "user-owner-2", user: { email: "owner2@acme.io" } },
+        ]),
+      );
+
+      await start();
+
+      expect(ownerEmail).toBe("owner2@acme.io");
+    });
+
+    it("is not needed when the organization already has a Polar customer", async () => {
+      m.prisma.member.findMany.mockResolvedValue([]);
+
+      expect((await start()).status).toBe(200);
+      expect(m.createPolarCheckout).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops the first checkout of an organization without an owner", async () => {
+      m.prisma.member.findMany.mockResolvedValue([]);
+      polarHasNoCustomer();
+
+      expect((await start()).status).toBe(503);
+      expect(m.createPolarCheckout).not.toHaveBeenCalled();
+    });
   });
 
   it("copies the organization's Stripe billing address and first tax ID to its Polar customer", async () => {

@@ -4,6 +4,7 @@ import { seoArticleHistory } from "./seo-article-dates-model";
 import { currentDiscoveryResult } from "./seo-audit-discovery";
 import { seoIndexStatusView } from "./seo-index-triage-model";
 import { actionablePageDetails, seoOverviewModel } from "./seo-overview-model";
+import { seoRunAction } from "./seo-setup-model";
 import { seoSiteCrawlView } from "./seo-site-crawl-model";
 import { seoSpeedOutsideTable } from "./seo-speed-model";
 import { lastAuditResearch, seoSummary } from "./seo-summary-model";
@@ -15,6 +16,8 @@ export const SEO_ADVANCED_VIEWS = [
   "indexing",
   "pages",
   "content",
+  "compare",
+  "checks",
 ] as const;
 export type SeoAdvancedView = (typeof SEO_ADVANCED_VIEWS)[number];
 
@@ -68,7 +71,11 @@ export function seoAdvanced(
   const index = seoIndexStatusView(data);
   const articles = seoArticleHistory(data);
   const onTimeline = new Set(data.timeline.map((event) => event.observationId));
+  const comparisons = seoComparisons(data);
+  const run = seoRunAction(data);
   const shown: Record<SeoAdvancedView, boolean> = {
+    compare: comparisons.length > 0,
+    checks: Boolean(run?.kinds.length),
     // The section reads the newest full audit only, so the sub tab does too.
     crawl:
       Boolean(
@@ -106,5 +113,29 @@ export function seoAdvanced(
     views: SEO_ADVANCED_VIEWS.filter((view) => shown[view]),
     overview,
     discovery,
+    comparisons,
+    run,
   };
+}
+
+/** Only the checks in this selection. A missing comparison never borrows the previous run's numbers. */
+export function seoComparisons(
+  data: Pick<ProjectSeoWorkspace, "runs" | "scope">,
+) {
+  const { from, to } = data.scope;
+  return (data.runs ?? [])
+    .filter((run) => {
+      // Timeline rows include dates outside the loaded report period.
+      const day = new Date(run.observedAt).toISOString().slice(0, 10);
+      if ((from && day < from) || (to && day > to)) return false;
+      const check = run.recheck;
+      return (
+        run.runDiff ||
+        (check &&
+          [check.actions, check.findings].some((group) =>
+            Object.values(group).some((count) => count > 0),
+          ))
+      );
+    })
+    .toSorted((a, b) => +new Date(b.observedAt) - +new Date(a.observedAt));
 }

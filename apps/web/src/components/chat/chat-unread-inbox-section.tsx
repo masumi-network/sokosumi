@@ -19,10 +19,6 @@ import {
 } from "./chat-room-sidebar-row";
 
 /**
- * A room the All unreads filter lists with nothing unread: read during the
- * pass, or pinned. Dimmed.
- */
-/**
  * One timing for everything the All unreads filter animates: motion's
  * presence, and the same curve and length for its CSS dim and fade.
  */
@@ -33,6 +29,10 @@ export const UNREAD_FILTER_TRANSITION: Transition = {
 export const UNREAD_FILTER_CSS_TIMING =
   "motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.2,0,0,1)]";
 
+/**
+ * A room the All unreads filter lists with nothing unread: read during the
+ * pass, or pinned. Dimmed.
+ */
 export const READ_INBOX_ROOM_ITEM_PROPS = {
   "data-read": "true",
   // Eases down when the reader moves on from a room they just read. Coming

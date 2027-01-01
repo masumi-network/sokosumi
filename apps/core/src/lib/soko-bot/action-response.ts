@@ -286,7 +286,6 @@ function describeRead(capability: string, value: unknown): string[] {
   return observations;
 }
 
-/** Whether `later` repeats every field `earlier` set, with the same value. */
 /**
  * What a file's name is chosen by. A voice-over refused because its filename
  * was taken, then made again under a new name, read "Not confirmed: made
@@ -624,6 +623,7 @@ function recoveredBy(
   );
 }
 
+/** Whether `later` repeats every field `earlier` set, with the same value. */
 function inputCovers(
   later: unknown,
   earlier: unknown,

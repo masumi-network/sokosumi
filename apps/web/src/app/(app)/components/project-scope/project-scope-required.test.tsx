@@ -304,11 +304,8 @@ describe("ProjectScopeRequired", () => {
           <ProjectScopeRequired
             body="Choose a project to continue."
             testId="compact-project-action"
-            title="Choose a project"
             variant="action"
-          >
-            <div data-testid="creative-backdrop" />
-          </ProjectScopeRequired>
+          />
         </NextIntlClientProvider>,
       );
 
@@ -317,7 +314,6 @@ describe("ProjectScopeRequired", () => {
       );
       expect(screen.queryByRole("heading")).toBeNull();
       expect(screen.queryByText("Choose a project to continue.")).toBeNull();
-      expect(screen.queryByTestId("creative-backdrop")).toBeNull();
       expect(container.querySelector("svg")).toBeNull();
       const wrapper = screen.getByTestId("compact-project-action");
       expect(wrapper.tagName).toBe("DIV");
@@ -469,38 +465,6 @@ describe("ProjectScopeRequired", () => {
     expect(mocks.cancel).not.toHaveBeenCalled();
     expect(mocks.setScopeCreateOpen).not.toHaveBeenCalled();
   });
-
-  it.each([
-    { isPending: false, hasProjects: false },
-    { isPending: false, hasProjects: true },
-    { isPending: true, hasProjects: false },
-    { isPending: true, hasProjects: true },
-  ])(
-    "keeps explicit autoOpen working with availability $isPending/$hasProjects",
-    (availability) => {
-      mocks.useHasAnyScopeProject.mockReturnValue(availability);
-      const { unmount } = render(
-        <NextIntlClientProvider locale="en" messages={en}>
-          <ProjectScopeRequired
-            autoOpen
-            body="An explicit action needs a project."
-          />
-        </NextIntlClientProvider>,
-      );
-
-      expect(mocks.openProjectScope).toHaveBeenCalledExactlyOnceWith({
-        required: true,
-        reason: "An explicit action needs a project.",
-        onSelect: undefined,
-      });
-      expect(screen.queryByTestId("project-scope-select-button")).toBeNull();
-      expect(mocks.openScopeCreate).not.toHaveBeenCalled();
-
-      unmount();
-      expect(mocks.cancel).toHaveBeenCalledOnce();
-      expect(mocks.setScopeCreateOpen).not.toHaveBeenCalled();
-    },
-  );
 });
 
 it("keeps RequireProjectScope opening required scope for explicit actions", () => {

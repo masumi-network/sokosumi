@@ -99,7 +99,7 @@ it("keeps property settings available without requiring a manual Sync step", asy
   renderWithClient(<Settings />);
   const dialog = within(screen.getByRole("dialog"));
   expect(await dialog.findByLabelText("Property")).toBeVisible();
-  // The dialog opened for Google Analytics: its section is marked, and no button has the first focus.
+  // The dialog opened for Google Analytics: its row is marked, and no button has the first focus.
   expect(
     dialog.getByRole("region", { name: "Google Analytics" }),
   ).toHaveAttribute("aria-current", "true");
@@ -136,12 +136,12 @@ it("shows the connected source's property choice beside the other source", async
     dialog.getByRole("region", { name: "Google Analytics" }),
   );
   expect(await analytics.findByLabelText("Property")).toBeVisible();
-  // Search Console is not connected: the account card offers it, and it has no property section.
-  const card = within(screen.getByTestId("seo-google-accounts"));
+  // Search Console is not connected: its row offers the connection and has no property.
+  const search = within(dialog.getByRole("region", { name: "Search Console" }));
   expect(
-    await card.findByRole("button", { name: "Connect Search Console" }),
+    await search.findByRole("button", { name: "Connect Search Console" }),
   ).toBeVisible();
-  expect(dialog.queryByRole("region", { name: "Search Console" })).toBeNull();
+  expect(search.queryByLabelText("Property")).toBeNull();
   expect(dialog.queryByRole("button", { name: /sync/i })).toBeNull();
 });
 
@@ -207,7 +207,9 @@ it("explains missing Search Console access in Traffic and settings when no prope
   expect(
     traffic.queryByRole("button", { name: "Choose a property" }),
   ).toBeNull();
-  await user.click(traffic.getByRole("button", { name: "Google connections" }));
+  await user.click(
+    traffic.getByRole("button", { name: "Analytics connections" }),
+  );
   const search = within(
     await screen.findByRole("region", { name: "Search Console" }),
   );

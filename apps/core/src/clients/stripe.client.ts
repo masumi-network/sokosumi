@@ -1,11 +1,13 @@
 import {
   BASE_CREDIT_TOPUP_LOOKUP_KEY,
   type CreditTopUpLookupKey,
+  exactStripeAmount,
   getCreditTopUpLookupKeyByCredits,
   getCreditTopUpTotalMinorUnits,
 } from "@sokosumi/utils";
 import Stripe from "stripe";
 import { getEnv, getWebAppBaseUrl } from "@/config/env";
+import { isStripeDisputeWon } from "@/helpers/dispute-won-alert";
 import { recordCoreError } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
@@ -53,8 +55,7 @@ function isSupportedCreditPriceCurrency(currency: string): boolean {
 
 function getStripeUnitAmount(price: Stripe.Price): number | null {
   if (price.unit_amount_decimal !== null) {
-    const decimalAmount = Number(price.unit_amount_decimal);
-    return Number.isFinite(decimalAmount) ? decimalAmount : null;
+    return exactStripeAmount(price.unit_amount_decimal.toString());
   }
 
   if (price.unit_amount !== null) {
@@ -197,6 +198,40 @@ function mapStripeCustomerBillingDetails(
     address: mapStripeCustomerAddress(customer.address),
     taxIds: mapStripeCustomerTaxIds(customer.tax_ids),
   };
+}
+
+/** The charge behind a paid invoice payment, read when Stripe left it out. */
+async function chargeOfInvoicePayment(
+  payment: Stripe.InvoicePayment.Payment,
+): Promise<Stripe.Charge> {
+  let { charge } = payment;
+  if (payment.payment_intent) {
+    const intent =
+      typeof payment.payment_intent === "string"
+        ? await stripe.paymentIntents.retrieve(payment.payment_intent, {
+            expand: ["latest_charge"],
+          })
+        : payment.payment_intent;
+    charge = intent.latest_charge ?? undefined;
+  }
+  if (!charge) {
+    throw new Error(`Stripe shows no charge for a paid ${payment.type}`);
+  }
+  return typeof charge === "string"
+    ? await stripe.charges.retrieve(charge)
+    : charge;
+}
+
+/** `charge.disputed` stays true after a win, so the disputes decide. */
+async function hasDisputeNotWon(charge: Stripe.Charge): Promise<boolean> {
+  if (!charge.disputed) return false;
+  const { data } = await stripe.disputes.list({
+    charge: charge.id,
+    limit: 100,
+  });
+  return (
+    data.length === 0 || data.some(({ status }) => !isStripeDisputeWon(status))
+  );
 }
 
 export const stripeClient = {
@@ -752,6 +787,17 @@ export const stripeClient = {
     });
   },
 
+  /** Every line of an invoice: the invoice itself carries only the first page. */
+  async listInvoiceLines(invoiceId: string): Promise<Stripe.InvoiceLineItem[]> {
+    const lines: Stripe.InvoiceLineItem[] = [];
+    for await (const line of stripe.invoices.listLineItems(invoiceId, {
+      limit: 100,
+    })) {
+      lines.push(line);
+    }
+    return lines;
+  },
+
   /** The invoices a payment intent paid: none for a payment without one. */
   async getInvoiceIdsOfPaymentIntent(
     paymentIntentId: string,
@@ -769,20 +815,74 @@ export const stripeClient = {
     return invoiceIds;
   },
 
-  /** Whether any of an invoice's payments was refunded, in part too, or disputed. */
+  /**
+   * The invoices a charge paid. Stripe finds invoice payments by payment
+   * intent only, so for a charge without one this reads the customer's paid
+   * invoices.
+   */
+  async getInvoiceIdsOfCharge(chargeId: string): Promise<string[]> {
+    const { created, customer, payment_intent } =
+      await stripe.charges.retrieve(chargeId);
+    if (payment_intent) {
+      return await stripeClient.getInvoiceIdsOfPaymentIntent(
+        typeof payment_intent === "string" ? payment_intent : payment_intent.id,
+      );
+    }
+    if (!customer) return [];
+    const invoices = stripe.invoices.list({
+      customer: typeof customer === "string" ? customer : customer.id,
+      status: "paid",
+      created: { lte: created },
+      limit: 100,
+      expand: ["data.payments"],
+    });
+    const invoiceIds: string[] = [];
+    for await (const { id, payments } of invoices) {
+      const all =
+        payments && !payments.has_more
+          ? payments.data
+          : stripe.invoicePayments.list({ invoice: id, limit: 100 });
+      for await (const { amount_paid, payment } of all) {
+        const charge = payment.charge;
+        if (
+          amount_paid &&
+          (typeof charge === "string" ? charge : charge?.id) === chargeId
+        ) {
+          invoiceIds.push(id);
+          break;
+        }
+      }
+    }
+    return invoiceIds;
+  },
+
+  /** Whether a dispute has ended in our favour by now. */
+  async isDisputeWon(disputeId: string): Promise<boolean> {
+    const { status } = await stripe.disputes.retrieve(disputeId);
+    return isStripeDisputeWon(status);
+  },
+
+  /**
+   * Whether any of an invoice's payments was refunded, in part too, or has a
+   * dispute that is not won. Throws when Stripe shows no charge to read.
+   */
   async isInvoicePaymentReturned(invoiceId: string): Promise<boolean> {
     const payments = stripe.invoicePayments.list({
       invoice: invoiceId,
       status: "paid",
       limit: 100,
-      expand: ["data.payment.payment_intent.latest_charge"],
+      expand: [
+        "data.payment.payment_intent.latest_charge",
+        "data.payment.charge",
+      ],
     });
     for await (const { amount_paid, payment } of payments) {
-      const intent = payment.payment_intent;
-      if (!amount_paid || !intent || typeof intent === "string") continue;
-      const charge = intent.latest_charge;
-      if (!charge || typeof charge === "string") continue;
-      if (charge.amount_refunded > 0 || charge.disputed) return true;
+      // A payment record is money received outside Stripe, without a charge.
+      if (!amount_paid || payment.type === "payment_record") continue;
+      const charge = await chargeOfInvoicePayment(payment);
+      if (charge.amount_refunded > 0 || (await hasDisputeNotWon(charge))) {
+        return true;
+      }
     }
     return false;
   },

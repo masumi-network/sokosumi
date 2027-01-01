@@ -19,6 +19,7 @@ export type SeoAuditGap = {
     | "noSearchConsole"
     | "noSearchTraffic"
     | "noAnalytics"
+    | "noEvents"
     | "statisticsUnavailable"
     | SeoStatisticsNoteGap
     | "note"
@@ -95,11 +96,16 @@ export function seoHelpContext(
   data: ProjectSeoWorkspace,
   narrowed: boolean,
   running: boolean,
+  /** Whether a source beside Google gives the visits. Undefined while that is not known. */
+  otherAnalytics: boolean | undefined,
 ) {
   const coverage = latestSeoCheck(data)?.coverage;
-  const gaps = seoCustomerAuditGaps(data, narrowed).filter(
-    (gap) => !running || gap.message !== "noCheck",
-  );
+  const gaps = seoCustomerAuditGaps(data, narrowed).flatMap((gap) => {
+    if (running && gap.message === "noCheck") return [];
+    if (gap.message !== "noAnalytics" || otherAnalytics === false) return [gap];
+    // The other sources count visits only: signups and purchases stay unmeasured.
+    return otherAnalytics ? [{ ...gap, message: "noEvents" as const }] : [];
+  });
   return { coverage, gaps, running };
 }
 
@@ -202,6 +208,7 @@ type CustomerAuditGap = {
     | "noSearchConsole"
     | "noSearchTraffic"
     | "noAnalytics"
+    | "noEvents"
     | "statisticsIncomplete"
     | "checksIncomplete"
     | "noCheck"
@@ -222,6 +229,7 @@ export function seoCustomerAuditGaps(
       case "noSearchConsole":
       case "noSearchTraffic":
       case "noAnalytics":
+      case "noEvents":
       case "noCheck":
       case "paidOff":
       case "historyLimited":

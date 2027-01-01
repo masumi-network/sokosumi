@@ -110,7 +110,6 @@ export function YouHelpStackClient(): ReactElement {
               )}
               testId={`you-help-${item.translationKey}`}
               onClick={() => openExternalUrl(item.url)}
-              chevron={false}
             />
           );
         })}
@@ -143,7 +142,6 @@ export function YouLegalStackClient(): ReactElement {
               )}
               testId={`you-legal-${item.translationKey}`}
               onClick={() => openExternalUrl(item.url)}
-              chevron={false}
             />
           );
         })}
@@ -152,7 +150,6 @@ export function YouLegalStackClient(): ReactElement {
           label={tConsent("settings")}
           testId="you-cookie-consent"
           onClick={openConsentPreferences}
-          chevron={false}
         />
       </MobileStackedMenuGroup>
     </MobileStackedMenuScreen>

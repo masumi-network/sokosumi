@@ -1,4 +1,3 @@
-import * as Sentry from "@sentry/node";
 import { CreditBucketReferenceType } from "@sokosumi/database";
 import { getNextMonthlyPeriodEnd } from "@sokosumi/database/helpers";
 import { convertCreditsToCents } from "@sokosumi/utils";
@@ -9,12 +8,14 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { emitCoreError } from "@/lib/evlog";
-import { getCmoCatalog } from "@/services/cmo-catalog.service";
 import { grantPolarCredits } from "@/services/polar-credit-grant.service";
 
 /**
  * A yearly CMO plan is paid once a year and granted month by month (ADR 0068).
- * The paid order grants month 0; this job grants months 1 to 11.
+ * Each paid order grants its own credits: the year's order the plan's, an
+ * upgrade's order what it adds. The payment grants the month it falls in; this
+ * job grants the later ones, and reads neither the current tier nor another
+ * order, so the order Polar delivers its events in does not matter.
  */
 
 /** The last month a yearly order pays for. */
@@ -42,80 +43,52 @@ export function monthOfPaidYear(
   return { expiresAt, index, startsAt };
 }
 
+/** One year earlier. */
+export function yearBefore(date: Date): Date {
+  const before = new Date(date);
+  before.setUTCFullYear(before.getUTCFullYear() - 1);
+  return before;
+}
+
 /**
- * The started months of a paid year after month 0 (which came with the paid
- * order), each with its bucket key and expiry. A missed month is granted
- * late, never already expired.
+ * The started months of a paid year that begin after the order was paid (its
+ * payment granted the month it fell in), each with its bucket key and expiry.
+ * A missed month is granted late, never already expired.
  */
-function startedMonths(
-  periodStart: Date,
-  paidOrderId: string,
+export function startedMonths(
+  order: { paidFrom: Date; polarOrderId: string; yearStartsAt: Date },
   now: Date,
 ): { expiresAt: Date; referenceId: string }[] {
+  const { paidFrom, polarOrderId, yearStartsAt } = order;
   const lateExpiry = getNextMonthlyPeriodEnd(now, now);
-  const current = monthOfPaidYear(periodStart, now);
+  const current = monthOfPaidYear(yearStartsAt, now);
   const months = [];
-  let expiresAt = getNextMonthlyPeriodEnd(periodStart, periodStart);
+  let startsAt = yearStartsAt;
   for (let index = 1; index <= current.index; index += 1) {
-    expiresAt = getNextMonthlyPeriodEnd(expiresAt, periodStart);
+    startsAt = getNextMonthlyPeriodEnd(startsAt, yearStartsAt);
+    if (startsAt <= paidFrom) continue;
+    const expiresAt = getNextMonthlyPeriodEnd(startsAt, yearStartsAt);
     months.push({
       expiresAt: expiresAt > now ? expiresAt : lateExpiry,
-      referenceId: `${paidOrderId}:${index}`,
+      referenceId: `${polarOrderId}:${index}`,
     });
   }
   return months;
 }
 
 /**
- * Grants a yearly subscription's started months it lacks, at the tier it is
- * on now. An upgrade calls it before it changes the tier: a month that began
- * on the old tier gets the old tier's credits and the upgrade's order adds
- * the prorated rest, where this job would grant the whole month at the new
- * tier. A month granted already ends on the bucket's unique key.
- */
-export async function grantStartedPolarYearlyMonths(
-  subscription: {
-    id: string;
-    projectId: string;
-    organizationId: string;
-    currentPeriodStart: Date;
-    lastPaidOrderId: string;
-  },
-  plan: { credits: number; name: string },
-): Promise<void> {
-  const paidOrderId = subscription.lastPaidOrderId;
-  const scope = createNetworkScope("mainnet");
-  for (const month of startedMonths(
-    subscription.currentPeriodStart,
-    paidOrderId,
-    new Date(),
-  )) {
-    await grantPolarCredits({
-      scope,
-      amount: convertCreditsToCents(plan.credits),
-      expiresAt: month.expiresAt,
-      organizationId: subscription.organizationId,
-      projectId: subscription.projectId,
-      referenceId: month.referenceId,
-      referenceNote: plan.name,
-      referenceType: CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
-      subscription: { subscriptionRowId: subscription.id, paidOrderId },
-    });
-  }
-}
-
-/**
- * Grants each active yearly CMO subscription every started month of its paid
- * year it does not have yet, so a month a run missed is granted by the next
- * (a subscriber never loses a paid month). A month whose own end has passed
+ * Grants each paid yearly order of an active subscription every started month
+ * it does not have yet, so a month a run missed is granted by the next (a
+ * subscriber never loses a paid month). A month whose own end has passed
  * expires one month from its grant instead. The grant rides on the bucket's
- * unique key (last paid order id and month index), so a repeated or raced
- * run ends there.
+ * unique key (order id and month index), so a repeated or raced run ends
+ * there.
  */
 export async function syncPolarYearlyGrants(
   shouldContinue: () => boolean,
 ): Promise<PolarYearlyGrantSyncResult> {
   const now = new Date();
+  const result = { errors: 0, granted: 0, stoppedEarly: false };
   // Past due and ended subscriptions are not `active`; one with a scheduled
   // cancel is, until its paid year ends.
   const subscriptions = await prisma.polarSubscription.findMany({
@@ -123,27 +96,47 @@ export async function syncPolarYearlyGrants(
       interval: "year",
       status: "active",
       endedAt: null,
-      lastPaidOrderId: { not: null },
-      lastPaidOrderRefundedAt: null,
       currentPeriodEnd: { gt: now },
     },
     select: {
       id: true,
       projectId: true,
       organizationId: true,
-      polarProductId: true,
-      currentPeriodStart: true,
-      lastPaidOrderId: true,
+      polarSubscriptionId: true,
     },
   });
-  const due = subscriptions.flatMap((subscription) => {
-    const { lastPaidOrderId: paidOrderId, projectId } = subscription;
-    if (!paidOrderId || !projectId) return [];
-    return startedMonths(subscription.currentPeriodStart, paidOrderId, now).map(
-      (month) => ({ ...subscription, ...month, paidOrderId, projectId }),
+  if (subscriptions.length === 0) return result;
+  const bySubscription = new Map(
+    subscriptions.map((row) => [row.polarSubscriptionId, row]),
+  );
+  const orders = await prisma.polarOrder.findMany({
+    where: {
+      polarSubscriptionId: { in: [...bySubscription.keys()] },
+      refundedAt: null,
+      monthlyCredits: { gt: 0 },
+      // The year before too: its renewal can arrive before its last months
+      // are granted.
+      yearStartsAt: { gt: yearBefore(yearBefore(now)) },
+    },
+    orderBy: { polarOrderId: "asc" },
+  });
+  const due = orders.flatMap((order) => {
+    const { monthlyCredits, paidFrom, polarOrderId, yearStartsAt } = order;
+    const subscription = bySubscription.get(order.polarSubscriptionId ?? "");
+    const projectId = subscription?.projectId;
+    if (!projectId || !monthlyCredits || !paidFrom || !yearStartsAt) return [];
+    return startedMonths({ paidFrom, polarOrderId, yearStartsAt }, now).map(
+      (month) => ({
+        ...month,
+        credits: monthlyCredits,
+        note: order.productName ?? "",
+        organizationId: subscription.organizationId,
+        polarOrderId,
+        projectId,
+        subscriptionRowId: subscription.id,
+      }),
     );
   });
-  const result = { errors: 0, granted: 0, stoppedEarly: false };
   if (due.length === 0) return result;
 
   const referenceType = CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH;
@@ -161,59 +154,40 @@ export async function syncPolarYearlyGrants(
       })
     ).map((bucket) => bucket.referenceId),
   );
-  const missing = due.filter((grant) => !granted.has(grant.referenceId));
-  if (missing.length === 0) return result;
 
-  const { plans } = await getCmoCatalog();
-  for (const grant of missing) {
+  for (const grant of due) {
+    if (granted.has(grant.referenceId)) continue;
     if (!shouldContinue()) {
       result.stoppedEarly = true;
       break;
     }
-    // The amount is the tier the subscription is on now, not the one paid for.
-    const plan = plans.find((plan) => plan.productId === grant.polarProductId);
-    if (!plan) {
-      Sentry.captureMessage("CMO yearly grant skipped: unknown plan product", {
-        level: "error",
-        tags: { error_type: "polar_yearly_grant_skipped" },
-        extra: {
-          subscriptionRowId: grant.id,
-          polarProductId: grant.polarProductId,
-        },
-      });
-      result.errors += 1;
-      continue;
-    }
     try {
-      const granted = await grantPolarCredits({
+      const outcome = await grantPolarCredits({
         scope,
-        amount: convertCreditsToCents(plan.credits),
+        amount: convertCreditsToCents(grant.credits),
         expiresAt: grant.expiresAt,
         organizationId: grant.organizationId,
         projectId: grant.projectId,
         referenceId: grant.referenceId,
-        referenceNote: plan.name,
+        referenceNote: grant.note,
         referenceType,
-        subscription: {
-          subscriptionRowId: grant.id,
-          paidOrderId: grant.paidOrderId,
-        },
+        subscription: { subscriptionRowId: grant.subscriptionRowId },
       });
       // Otherwise granted by a concurrent run, or the subscription ended
-      // or its order was refunded since it was read.
-      if (granted === "granted") result.granted += 1;
+      // or the order was refunded since it was read.
+      if (outcome === "granted") result.granted += 1;
     } catch (error) {
       result.errors += 1;
       // The polar-yearly-grants cron, after its response.
       emitCoreError(
         {
           operation: "polar_yearly_grant_sync",
-          polarSubscription: { subscriptionRowId: grant.id },
+          polarSubscription: { subscriptionRowId: grant.subscriptionRowId },
           creditGrant: {
             referenceId: grant.referenceId,
-            paidOrderId: grant.paidOrderId,
+            paidOrderId: grant.polarOrderId,
             projectId: grant.projectId,
-            credits: plan.credits,
+            credits: grant.credits,
           },
         },
         {

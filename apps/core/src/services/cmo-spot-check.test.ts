@@ -10,6 +10,7 @@ import { claimedComparison, visibleMatch } from "./seo-intent-sharing";
 const io = vi.hoisted(() => ({
   fetch: vi.fn(),
   account: vi.fn(),
+  githubAccess: vi.fn(),
   proxy: vi.fn(),
   read: vi.fn(),
   approved: vi.fn(),
@@ -76,6 +77,9 @@ vi.mock("./cmo-seo-builder.service", () => ({}));
 vi.mock("./seo-impact-record", () => ({}));
 vi.mock("./seo-connections.service", () => ({
   requireSeoConnectionOwner: vi.fn(),
+}));
+vi.mock("./soko-bot-github.service", () => ({
+  githubAccountAccess: io.githubAccess,
 }));
 vi.mock("./composio-integration-tools.service", () => ({
   composioEntityId: (id: string) => "sokobot:" + id,
@@ -144,6 +148,7 @@ beforeEach(() => {
   });
   io.approved.mockResolvedValue({ composioAccountId: "google" });
   io.account.mockResolvedValue([owner]);
+  io.githubAccess.mockResolvedValue("read_only");
   io.proxy.mockResolvedValue({ status: 200, data: file });
   io.read.mockImplementation(async (_account, _tool, args) => ({
     rows: args.dimensions.length
@@ -194,6 +199,17 @@ it("compares the builder's wording, unrendered page and exact-page clicks withou
     JSON.stringify([result, io.read.mock.calls, io.fetch.mock.calls]),
   ).not.toContain("PRIVATETEXT");
 });
+it.each(["reconnect", "unavailable"])(
+  "does not proxy a private file when GitHub access is %s",
+  async (access) => {
+    io.githubAccess.mockResolvedValue(access);
+    expect(
+      (await checkCmoEvidence(user, { ...input, source })).repository,
+    ).toBe("unavailable");
+    expect(io.githubAccess).toHaveBeenCalledWith("mine");
+    expect(io.proxy).not.toHaveBeenCalled();
+  },
+);
 it("requires a real, exact public repo link and does not fall back to private access", async () => {
   const brand = {
     purpose: "brand" as const,

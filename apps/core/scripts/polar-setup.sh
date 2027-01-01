@@ -246,7 +246,8 @@ CATALOG=(
 
 # Scopes Core's calls need: checkouts, customers (the organization's Polar
 # customer: look up, create, copy billing), customer sessions (portal link),
-# subscriptions (read, change plan, revoke), products (catalog), orders.
+# subscriptions (read, change plan, revoke), products (catalog), orders,
+# disputes (whether one that opened is won by now).
 TOKEN_SCOPES=(
   "checkouts:read"
   "checkouts:write"
@@ -256,6 +257,7 @@ TOKEN_SCOPES=(
   "subscriptions:write"
   "products:read"
   "orders:read"
+  "disputes:read"
 )
 
 # Events Core's webhook route handles; any other type is answered 202.

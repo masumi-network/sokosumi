@@ -8492,6 +8492,18 @@
             "1",
             "0"
           ]
+        },
+        {
+          "sql": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"referenceId\" FROM \"mainnet\".\"credit_bucket\" WHERE (\"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $1) OR \"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $2)) OFFSET $3",
+          "values": [
+            ":in_admin-pay-false:topup",
+            ":in_admin-pay-false:subscription",
+            "0"
+          ]
+        },
+        {
+          "sql": "SELECT COALESCE(SUM(cc.amount), 0)::bigint AS cents FROM \"mainnet\".\"credit_consumption\" cc WHERE cc.\"bucketId\" IN ($1) AND cc.\"createdAt\" >= $2 AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"Job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_event_charge\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_payment_claim\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_x402_payment\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"coworker_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"soko_bot_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"seo_audit_chat_turn\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"competitor_check\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"contact_people_search\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"project_image_job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\")",
+          "values": ["<id 1>", "<ms 0>"]
         }
       ]
     },
@@ -8526,12 +8538,12 @@
         "order": [
           "2 call outside",
           "10 call in transaction 0",
-          "6 call outside"
+          "8 call outside"
         ],
         "overlap": []
       }
     ],
-    "order": ["2 call outside", "10 call in transaction 0", "6 call outside"],
+    "order": ["2 call outside", "10 call in transaction 0", "8 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -8551,7 +8563,9 @@
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
         "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
-        "551e1dc69037c69d165aa488f667ca35bb51c645c818acc58bd07c30d2c3bb20"
+        "551e1dc69037c69d165aa488f667ca35bb51c645c818acc58bd07c30d2c3bb20",
+        "3d8080a03c4a2e8045434d3b5a1decb94a2005205f275b2cc11abe822a082348",
+        "6327bdae507e36b748c8b400a8d6227aa346997fa8187c84f910600d82cf005b"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],
@@ -8744,6 +8758,18 @@
             "1",
             "0"
           ]
+        },
+        {
+          "sql": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"referenceId\" FROM \"mainnet\".\"credit_bucket\" WHERE (\"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $1) OR \"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $2)) OFFSET $3",
+          "values": [
+            ":in_admin-pay-false:topup",
+            ":in_admin-pay-false:subscription",
+            "0"
+          ]
+        },
+        {
+          "sql": "SELECT COALESCE(SUM(cc.amount), 0)::bigint AS cents FROM \"mainnet\".\"credit_consumption\" cc WHERE cc.\"bucketId\" IN ($1) AND cc.\"createdAt\" >= $2 AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"Job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_event_charge\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_payment_claim\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_x402_payment\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"coworker_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"soko_bot_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"seo_audit_chat_turn\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"competitor_check\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"contact_people_search\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"project_image_job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\")",
+          "values": ["<id 2>", "<ms 0>"]
         }
       ]
     },
@@ -8778,12 +8804,12 @@
         "order": [
           "2 call outside",
           "4 call in transaction 0",
-          "7 call outside"
+          "9 call outside"
         ],
         "overlap": []
       }
     ],
-    "order": ["2 call outside", "4 call in transaction 0", "7 call outside"],
+    "order": ["2 call outside", "4 call in transaction 0", "9 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -8798,7 +8824,9 @@
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
         "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "ef4e8a4287c12178952011bd880a30e1fbd328927f810a04c3c2e83cef8e2f70",
-        "551e1dc69037c69d165aa488f667ca35bb51c645c818acc58bd07c30d2c3bb20"
+        "551e1dc69037c69d165aa488f667ca35bb51c645c818acc58bd07c30d2c3bb20",
+        "3d8080a03c4a2e8045434d3b5a1decb94a2005205f275b2cc11abe822a082348",
+        "6327bdae507e36b748c8b400a8d6227aa346997fa8187c84f910600d82cf005b"
       ],
       "expires": [],
       "bucketMatchesTransaction": [],
@@ -8816,7 +8844,7 @@
     },
     "events": [
       {
-        "id": "<id 2>",
+        "id": "<id 3>",
         "createdAt": "<time>",
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
@@ -8841,7 +8869,7 @@
     },
     "billing": [
       {
-        "id": "<id 3>",
+        "id": "<id 4>",
         "userId": "user-admin-pay-false",
         "workspaceId": null,
         "organizationId": null,
@@ -9109,6 +9137,18 @@
             "1",
             "0"
           ]
+        },
+        {
+          "sql": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"referenceId\" FROM \"mainnet\".\"credit_bucket\" WHERE (\"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $1) OR \"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $2)) OFFSET $3",
+          "values": [
+            ":in_admin-pay-true:topup",
+            ":in_admin-pay-true:subscription",
+            "0"
+          ]
+        },
+        {
+          "sql": "SELECT COALESCE(SUM(cc.amount), 0)::bigint AS cents FROM \"mainnet\".\"credit_consumption\" cc WHERE cc.\"bucketId\" IN ($1) AND cc.\"createdAt\" >= $2 AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"Job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_event_charge\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_payment_claim\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_x402_payment\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"coworker_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"soko_bot_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"seo_audit_chat_turn\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"competitor_check\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"contact_people_search\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"project_image_job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\")",
+          "values": ["<id 1>", "<ms 0>"]
         }
       ]
     },
@@ -9143,12 +9183,12 @@
         "order": [
           "6 call outside",
           "10 call in transaction 0",
-          "8 call outside"
+          "10 call outside"
         ],
         "overlap": ["call 19 before 18"]
       }
     ],
-    "order": ["6 call outside", "10 call in transaction 0", "8 call outside"],
+    "order": ["6 call outside", "10 call in transaction 0", "10 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -9174,7 +9214,9 @@
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
         "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
-        "e4829eb9c8745bfbeb3bbc0c1de9510ad9c38d8da5907c3b5606c2a64700dbcf"
+        "e4829eb9c8745bfbeb3bbc0c1de9510ad9c38d8da5907c3b5606c2a64700dbcf",
+        "3d8080a03c4a2e8045434d3b5a1decb94a2005205f275b2cc11abe822a082348",
+        "6327bdae507e36b748c8b400a8d6227aa346997fa8187c84f910600d82cf005b"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],
@@ -9409,6 +9451,18 @@
             "1",
             "0"
           ]
+        },
+        {
+          "sql": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"referenceId\" FROM \"mainnet\".\"credit_bucket\" WHERE (\"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $1) OR \"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $2)) OFFSET $3",
+          "values": [
+            ":in_admin-pay-true:topup",
+            ":in_admin-pay-true:subscription",
+            "0"
+          ]
+        },
+        {
+          "sql": "SELECT COALESCE(SUM(cc.amount), 0)::bigint AS cents FROM \"mainnet\".\"credit_consumption\" cc WHERE cc.\"bucketId\" IN ($1) AND cc.\"createdAt\" >= $2 AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"Job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_event_charge\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_payment_claim\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_x402_payment\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"coworker_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"soko_bot_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"seo_audit_chat_turn\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"competitor_check\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"contact_people_search\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"project_image_job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\")",
+          "values": ["<id 2>", "<ms 0>"]
         }
       ]
     },
@@ -9443,12 +9497,12 @@
         "order": [
           "6 call outside",
           "4 call in transaction 0",
-          "9 call outside"
+          "11 call outside"
         ],
         "overlap": ["call 13 before 12"]
       }
     ],
-    "order": ["6 call outside", "4 call in transaction 0", "9 call outside"],
+    "order": ["6 call outside", "4 call in transaction 0", "11 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -9469,7 +9523,9 @@
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
         "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "ef4e8a4287c12178952011bd880a30e1fbd328927f810a04c3c2e83cef8e2f70",
-        "e4829eb9c8745bfbeb3bbc0c1de9510ad9c38d8da5907c3b5606c2a64700dbcf"
+        "e4829eb9c8745bfbeb3bbc0c1de9510ad9c38d8da5907c3b5606c2a64700dbcf",
+        "3d8080a03c4a2e8045434d3b5a1decb94a2005205f275b2cc11abe822a082348",
+        "6327bdae507e36b748c8b400a8d6227aa346997fa8187c84f910600d82cf005b"
       ],
       "expires": [],
       "bucketMatchesTransaction": [],
@@ -9487,7 +9543,7 @@
     },
     "events": [
       {
-        "id": "<id 2>",
+        "id": "<id 3>",
         "createdAt": "<time>",
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
@@ -9512,7 +9568,7 @@
     },
     "billing": [
       {
-        "id": "<id 3>",
+        "id": "<id 4>",
         "userId": "user-admin-pay-true",
         "workspaceId": null,
         "organizationId": null,
@@ -9747,6 +9803,18 @@
             "1",
             "0"
           ]
+        },
+        {
+          "sql": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"referenceId\" FROM \"mainnet\".\"credit_bucket\" WHERE (\"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $1) OR \"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $2)) OFFSET $3",
+          "values": [
+            ":in_admin-issue:topup",
+            ":in_admin-issue:subscription",
+            "0"
+          ]
+        },
+        {
+          "sql": "SELECT COALESCE(SUM(cc.amount), 0)::bigint AS cents FROM \"mainnet\".\"credit_consumption\" cc WHERE cc.\"bucketId\" IN ($1) AND cc.\"createdAt\" >= $2 AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"Job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_event_charge\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_payment_claim\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_x402_payment\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"coworker_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"soko_bot_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"seo_audit_chat_turn\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"competitor_check\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"contact_people_search\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"project_image_job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\")",
+          "values": ["<id 1>", "<ms 0>"]
         }
       ]
     },
@@ -9781,12 +9849,12 @@
         "order": [
           "3 call outside",
           "10 call in transaction 0",
-          "6 call outside"
+          "8 call outside"
         ],
         "overlap": ["call 1 before 0"]
       }
     ],
-    "order": ["3 call outside", "10 call in transaction 0", "6 call outside"],
+    "order": ["3 call outside", "10 call in transaction 0", "8 call outside"],
     "raw": {
       "statementDigests": [
         "c74377de2196e0f569f68239ea9eca5c3d41a28247861146b1a81ffaa3e0d362",
@@ -9807,7 +9875,9 @@
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
         "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
-        "551e1dc69037c69d165aa488f667ca35bb51c645c818acc58bd07c30d2c3bb20"
+        "551e1dc69037c69d165aa488f667ca35bb51c645c818acc58bd07c30d2c3bb20",
+        "3d8080a03c4a2e8045434d3b5a1decb94a2005205f275b2cc11abe822a082348",
+        "6327bdae507e36b748c8b400a8d6227aa346997fa8187c84f910600d82cf005b"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],
@@ -13087,6 +13157,14 @@
             "1",
             "0"
           ]
+        },
+        {
+          "sql": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"referenceId\" FROM \"mainnet\".\"credit_bucket\" WHERE (\"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $1) OR \"mainnet\".\"credit_bucket\".\"referenceId\"::text LIKE ('%' || $2)) OFFSET $3",
+          "values": [":in_admin-free:topup", ":in_admin-free:subscription", "0"]
+        },
+        {
+          "sql": "SELECT COALESCE(SUM(cc.amount), 0)::bigint AS cents FROM \"mainnet\".\"credit_consumption\" cc WHERE cc.\"bucketId\" IN ($1) AND cc.\"createdAt\" >= $2 AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"Job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_event_charge\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_payment_claim\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"task_x402_payment\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"coworker_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"mainnet\".\"soko_bot_usage\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"seo_audit_chat_turn\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"competitor_check\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"contact_people_search\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\") AND NOT EXISTS (SELECT 1 FROM \"shared\".\"project_image_job\" charge WHERE charge.\"transactionId\" = cc.\"transactionId\")",
+          "values": ["<id 1>", "<ms 0>"]
         }
       ]
     },
@@ -13121,12 +13199,12 @@
         "order": [
           "6 call outside",
           "10 call in transaction 0",
-          "8 call outside"
+          "10 call outside"
         ],
         "overlap": ["call 19 before 18"]
       }
     ],
-    "order": ["6 call outside", "10 call in transaction 0", "8 call outside"],
+    "order": ["6 call outside", "10 call in transaction 0", "10 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -13152,7 +13230,9 @@
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
         "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
-        "e4829eb9c8745bfbeb3bbc0c1de9510ad9c38d8da5907c3b5606c2a64700dbcf"
+        "e4829eb9c8745bfbeb3bbc0c1de9510ad9c38d8da5907c3b5606c2a64700dbcf",
+        "3d8080a03c4a2e8045434d3b5a1decb94a2005205f275b2cc11abe822a082348",
+        "6327bdae507e36b748c8b400a8d6227aa346997fa8187c84f910600d82cf005b"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],

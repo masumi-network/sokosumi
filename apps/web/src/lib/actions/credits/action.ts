@@ -17,6 +17,11 @@ import {
   withSession,
 } from "@/middleware/auth-middleware";
 
+/** Core lets only owners and admins buy or claim credits for an organization. */
+function isForbiddenByCore(error: unknown): boolean {
+  return error instanceof CoreApiRequestError && error.status === 403;
+}
+
 interface PurchaseCreditsParameters extends AuthenticatedRequest {
   organizationId: string | null;
   credits: number;
@@ -67,7 +72,9 @@ export const purchaseCredits = withSession<
     console.error("Failed to purchase credits", error);
     return toActionResult(
       err({
-        code: CommonErrorCode.INTERNAL_SERVER_ERROR,
+        code: isForbiddenByCore(error)
+          ? CommonErrorCode.UNAUTHORIZED
+          : CommonErrorCode.INTERNAL_SERVER_ERROR,
       }),
     );
   }
@@ -136,7 +143,9 @@ export const claimFreeCreditsWithCoupon = withSession<
     }
     return toActionResult(
       err({
-        code: CommonErrorCode.INTERNAL_SERVER_ERROR,
+        code: isForbiddenByCore(error)
+          ? CommonErrorCode.UNAUTHORIZED
+          : CommonErrorCode.INTERNAL_SERVER_ERROR,
       }),
     );
   }

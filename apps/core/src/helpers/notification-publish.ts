@@ -104,7 +104,6 @@ async function resolveChatDelivery(
   return "message";
 }
 
-/** Replays the current committed revision. Failed attempts keep the queued row. */
 /**
  * Ends a revision the source it points at no longer supports.
  *
@@ -151,6 +150,7 @@ async function hasWorkspaceAccess(
   });
 }
 
+/** Replays the current committed revision. Failed attempts keep the queued row. */
 export async function dispatchNotificationPublish(
   notificationId: string,
   now = new Date(),

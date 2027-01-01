@@ -1,5 +1,6 @@
 import type {
   AddSokoBotMcpServerRequest,
+  ConnectSokoBotIntegrationRequest,
   CreateScopedSokoBotRequest,
   CreateSokoBotRequest,
   CreateSokoBotScheduleRequest,
@@ -332,7 +333,7 @@ export function createSokoBotClient(getClient: GetCoreClient) {
 
   async function connectMySokoBotIntegration(
     provider: string,
-    body: { returnUrl: string },
+    body: ConnectSokoBotIntegrationRequest,
     sokoBotId?: string,
   ) {
     return executeCoreOperation(

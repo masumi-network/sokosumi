@@ -748,7 +748,6 @@ export function RoomComposer({
         aboveCard={aboveCard}
         formRef={attachForm}
         onSubmit={onSubmit}
-        withOuterPadding={false}
         withSafeAreaPadding
         className={cn("px-3 md:px-5", className)}
         attachments={attachments}

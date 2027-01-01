@@ -18,9 +18,12 @@ import {
   seoConnectionCallbackUrl,
   seoConnectionErrorKey,
 } from "@/lib/seo/connection-callback";
+import {
+  SEO_CONNECTION_NAMES,
+  type SeoConnectionProvider,
+  seoConnectionMessage,
+} from "@/lib/seo/connection-provider";
 import { seoViewerHeaders } from "@/lib/seo/owner";
-
-export type SeoConnectionProvider = SeoConnectionStatus["provider"];
 
 /** The Google account behind a connected source, when Core could read it. */
 export type SeoGoogleAccount = NonNullable<SeoConnectionStatus["account"]>;
@@ -66,13 +69,39 @@ export function useSeoConnectionStatus(
   return { status, queryKey };
 }
 
+/**
+ * Whether a key connects at least one analytics source. Undefined until every status was read; a read that
+ * failed counts as not connected, so it never hides a missing source.
+ */
+export function useSeoKeySources(enabled: boolean) {
+  const statuses = [
+    useSeoConnectionStatus("plausible", enabled).status,
+    useSeoConnectionStatus("vercel_analytics", enabled).status,
+    useSeoConnectionStatus("cloudflare_analytics", enabled).status,
+  ];
+  const connected = statuses.some(
+    (status) => status.data?.status === "connected",
+  );
+  return {
+    connected:
+      connected ||
+      (statuses.some((status) => status.isPending) ? undefined : false),
+    /** Changes when a source gets another key, connects or disconnects. */
+    version: statuses
+      .map((status) => status.data?.connectionVersion ?? status.data?.status)
+      .join(),
+  };
+}
+
 export type SeoConnection = ReturnType<typeof useSeoConnection>;
 
 export function useSeoConnection(
   provider: SeoConnectionProvider,
   onConnected?: () => void,
 ) {
-  const t = useTranslations("App.Seo.connections");
+  const translate = useTranslations("App.Seo.connections");
+  const t = (key: string, values: { provider: string }) =>
+    translate(seoConnectionMessage(provider, key), values);
   const { data: session } = useSession();
   const queryClient = useQueryClient();
   const { runPopupOAuth } = useComposioOAuthPopup();
@@ -171,9 +200,7 @@ export function useSeoConnection(
         onConnected?.();
         await queryClient.invalidateQueries({ queryKey: ["seo-properties"] });
       } else if (outcome.kind !== "cancelled") {
-        const name =
-          status.data?.name ??
-          (provider === "ga4" ? "Google Analytics" : "Search Console");
+        const name = status.data?.name ?? SEO_CONNECTION_NAMES[provider];
         const key =
           outcome.kind === "popup_blocked"
             ? "popupBlocked"
@@ -191,7 +218,7 @@ export function useSeoConnection(
       if (current())
         setError(
           t(seoConnectionErrorKey(toActionRejectionError(error)), {
-            provider: status.data?.name ?? provider,
+            provider: status.data?.name ?? SEO_CONNECTION_NAMES[provider],
           }),
         );
     } finally {
@@ -229,7 +256,7 @@ export function useSeoConnection(
               : key === "activationPending"
                 ? "notReadyYet"
                 : key,
-            { provider: status.data?.name ?? provider },
+            { provider: status.data?.name ?? SEO_CONNECTION_NAMES[provider] },
           ),
         );
         // The attempt can have expired, or another window can have finished it.
@@ -246,7 +273,7 @@ export function useSeoConnection(
       if (alive.current)
         setError(
           t(seoConnectionErrorKey(toActionRejectionError(error)), {
-            provider: status.data?.name ?? provider,
+            provider: status.data?.name ?? SEO_CONNECTION_NAMES[provider],
           }),
         );
     } finally {
@@ -288,7 +315,9 @@ export function useSeoConnection(
       if (!alive.current) return;
       if (!result.ok) {
         setError(
-          t("disconnectFailed", { provider: status.data?.name ?? provider }),
+          t("disconnectFailed", {
+            provider: status.data?.name ?? SEO_CONNECTION_NAMES[provider],
+          }),
         );
         return;
       }
@@ -299,7 +328,9 @@ export function useSeoConnection(
     } catch {
       if (alive.current)
         setError(
-          t("disconnectFailed", { provider: status.data?.name ?? provider }),
+          t("disconnectFailed", {
+            provider: status.data?.name ?? SEO_CONNECTION_NAMES[provider],
+          }),
         );
     } finally {
       busyRef.current = false;

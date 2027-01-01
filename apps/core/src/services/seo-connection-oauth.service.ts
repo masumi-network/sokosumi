@@ -12,6 +12,7 @@ import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { captureExternalServiceError } from "@/lib/external-service-errors";
 import {
+  isApiKeySeoProvider,
   SEO_CONNECTION_PROVIDERS,
   type SeoConnectionProvider,
 } from "@/schemas/seo-connection.schema";
@@ -54,6 +55,37 @@ async function authConfig(toolkit: string) {
   );
 }
 
+/**
+ * The project's own auth config for an API-key toolkit. It holds no credential:
+ * each person types their key on Composio's page, so it never reaches Sokosumi.
+ */
+async function apiKeyAuthConfig(toolkit: string) {
+  const composio = await requireComposio();
+  const name = `sokosumi-${toolkit}`;
+  const configs = await withComposio("auth config", () =>
+    composio.authConfigs.list({ toolkit }),
+  );
+  const own = configs.items.find(
+    (item) =>
+      item.toolkit.slug.toLowerCase() === toolkit &&
+      !item.isComposioManaged &&
+      item.name === name,
+  );
+  return (
+    own?.id ??
+    (
+      await withComposio("auth config", () =>
+        composio.authConfigs.create(toolkit, {
+          type: "use_custom_auth",
+          authScheme: "API_KEY",
+          credentials: {},
+          name,
+        }),
+      )
+    ).id
+  );
+}
+
 export async function connectSeoConnection(
   owner: SeoConnectionOwner,
   provider: SeoConnectionProvider,
@@ -73,7 +105,9 @@ export async function connectSeoConnection(
   )
     throw unprocessableEntity("Unknown return address");
   const toolkit = SEO_CONNECTION_PROVIDERS[provider].toolkit;
-  const authConfigId = await authConfig(toolkit);
+  const authConfigId = await (isApiKeySeoProvider(provider)
+    ? apiKeyAuthConfig(toolkit)
+    : authConfig(toolkit));
   const identity = entityId(owner);
   const linked = await initiateComposioConnection({
     authConfigId,
@@ -291,7 +325,10 @@ export async function finalizeSeoConnection(
     });
     intent = await requireIntent({ ...owner, provider, connectionId });
   }
-  if (!intent.callbackRedeemedAt)
+  // An API key has no OAuth session to redeem. The proof is the account itself: it must be active and
+  // carry this exact intent's account id, auth config and entity.
+  const apiKey = isApiKeySeoProvider(provider);
+  if (!intent.callbackRedeemedAt && !apiKey)
     throw conflict("Complete the provider consent first");
   await verifyAccount(intent);
   const superseded = await serializableTransaction(async (tx) => {
@@ -305,7 +342,7 @@ export async function finalizeSeoConnection(
         connectionId,
         ...key,
         finalizedAt: null,
-        callbackRedeemedAt: { not: null },
+        ...(!apiKey && { callbackRedeemedAt: { not: null } }),
         expiresAt: { gt: new Date() },
       },
       data: { finalizedAt: new Date() },
@@ -330,10 +367,11 @@ export async function finalizeSeoConnection(
       throw conflict("SEO connection changed. Please retry.");
     return previous?.composioAccountId;
   }, "SEO connection changed. Please retry.");
-  await recordSeoConnectionIdentity(
-    { composioAccountId: connectionId, entityId: intent.executorEntityId },
-    { claimed: true },
-  );
+  if (!apiKey)
+    await recordSeoConnectionIdentity(
+      { composioAccountId: connectionId, entityId: intent.executorEntityId },
+      { claimed: true },
+    );
   const status = await getSeoConnection(owner, provider);
   if (superseded && superseded !== connectionId)
     await deleteProjectSocialConnectionIntent({

@@ -1,0 +1,229 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { NextIntlClientProvider } from "next-intl";
+import { afterEach, expect, it, vi } from "vitest";
+import { createFormats } from "@/i18n/time-format";
+import {
+  connectSeoStatisticsAction,
+  disconnectSeoStatisticsAction,
+} from "@/lib/actions/seo-connections/action";
+import messages from "../../../../../messages/en.json";
+import { SeoStatisticsDialog } from "./seo-statistics-dialog";
+import { seoTestWorkspace } from "./seo-test-fixture";
+import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+vi.mock("@/lib/actions/seo-connections/action", () => ({
+  connectSeoStatisticsAction: vi.fn(),
+  finalizeSeoStatisticsAction: vi.fn(),
+  disconnectSeoStatisticsAction: vi.fn(async () => ({
+    ok: true,
+    value: { disconnected: true },
+  })),
+}));
+// The window itself has tests of its own: here every press gets one that opens.
+vi.mock("@/lib/composio/use-composio-oauth-popup", () => ({
+  useComposioOAuthPopup: () => ({
+    runPopupOAuth: async (run: (flow: unknown) => Promise<unknown>) => ({
+      kind: "completed",
+      value: await run({ nonce: "nonce", navigate: vi.fn() }),
+    }),
+  }),
+}));
+vi.mock("@/lib/auth/auth.client", () => ({
+  useSession: () => ({
+    data: { session: { activeOrganizationId: "org" }, user: { id: "owner" } },
+  }),
+}));
+
+const clients: QueryClient[] = [];
+afterEach(() => {
+  cleanup();
+  for (const client of clients.splice(0)) client.clear();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+function view(
+  connected: string[],
+  readStatus = 200,
+  other: string = "not_connected",
+) {
+  const reads: { url: string; body: Record<string, string> }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const last = input.split("/").at(-1) ?? "";
+      if (input.includes("/seo/connections/"))
+        return Response.json({
+          provider: last,
+          name: last,
+          status: connected.includes(last) ? "connected" : other,
+          source: "native",
+          connectionVersion: "a".repeat(64),
+        });
+      if (last === "sites")
+        return Response.json({
+          sites: [
+            { id: "one", name: "one.test", hosts: ["one.test"] },
+            { id: "two", name: "two.test", hosts: ["two.test"] },
+          ],
+        });
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        reads.push({ url: input, body });
+        if (readStatus !== 200)
+          return Response.json({ error: "x" }, { status: readStatus });
+        return Response.json({
+          provider: last,
+          siteId: body.siteId,
+          siteName: "two.test",
+          from: body.from,
+          to: body.to,
+          totals: { visitors: null, visits: 1200, pageviews: 3400 },
+          pages: [
+            {
+              host: null,
+              path: "/pricing",
+              visitors: null,
+              visits: null,
+              pageviews: 77,
+            },
+          ],
+          sources: [],
+          sampled: true,
+          limited: false,
+        });
+      }
+      return Response.json({ reports: [] });
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  render(
+    <QueryClientProvider client={client}>
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoStatisticsDialog
+          model={
+            {
+              data: seoTestWorkspace(),
+              filters: {},
+              pending: false,
+              setDialog: vi.fn(),
+            } as unknown as SeoWorkspaceModel
+          }
+        />
+      </NextIntlClientProvider>
+    </QueryClientProvider>,
+  );
+  return { reads, user: userEvent.setup() };
+}
+
+const SOURCES = [
+  "Search Console",
+  "Google Analytics",
+  "Plausible",
+  "Vercel Web Analytics",
+  "Cloudflare Web Analytics",
+];
+
+it("offers one connect button for each source at once, and presses only its own", async () => {
+  vi.mocked(connectSeoStatisticsAction).mockImplementation(
+    () => new Promise(() => {}),
+  );
+  const { user } = view([]);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  for (const name of SOURCES)
+    expect(
+      await within(screen.getByRole("region", { name })).findByRole("button", {
+        name: `Connect ${name}`,
+      }),
+    ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Connect Plausible" }));
+  await waitFor(() =>
+    expect(connectSeoStatisticsAction).toHaveBeenCalledTimes(1),
+  );
+  expect(connectSeoStatisticsAction).toHaveBeenCalledWith(
+    expect.objectContaining({ provider: "plausible" }),
+  );
+  // The approval of one source does not hold up another one.
+  expect(
+    screen.getByRole("button", { name: "Connect Cloudflare Web Analytics" }),
+  ).toBeEnabled();
+});
+
+it("keeps the way to remove a source that has to be connected again", async () => {
+  const { user } = view([], 200, "needs_reconnect");
+  const row = within(screen.getByRole("region", { name: "Plausible" }));
+  expect(
+    await row.findByRole("button", { name: "Reconnect Plausible" }),
+  ).toBeVisible();
+  await user.click(row.getByRole("button", { name: "Plausible options" }));
+  expect(
+    await screen.findByRole("menuitem", { name: "Disconnect" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: "Switch account" })).toBeNull();
+});
+
+it("reads the chosen site and never shows a missing metric as zero", async () => {
+  const { user, reads } = view(["cloudflare_analytics"]);
+  await user.click(await screen.findByRole("combobox", { name: "Site" }));
+  await user.click(await screen.findByRole("option", { name: "two.test" }));
+  expect(await screen.findByText("3,400")).toBeVisible();
+  expect(screen.getByText("Not measured")).toBeVisible();
+  expect(screen.getByText(/Estimated from a sample/)).toBeVisible();
+  expect(reads).toHaveLength(1);
+  expect(reads[0].url).toMatch(/\/web-analytics\/cloudflare_analytics$/);
+  expect(reads[0].body).toMatchObject({ siteId: "two" });
+});
+
+it("says what to check when the provider refuses the key", async () => {
+  const { user } = view(["cloudflare_analytics"], 422);
+  await user.click(await screen.findByRole("combobox", { name: "Site" }));
+  await user.click(await screen.findByRole("option", { name: "two.test" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Account Settings Read",
+  );
+});
+
+it.each([
+  ["plausible", "Plausible"],
+  ["ga4", "Google Analytics"],
+])("asks before it removes %s", async (provider, name) => {
+  const { user } = view([provider]);
+  const options = await screen.findByRole("button", {
+    name: `${name} options`,
+  });
+  await user.click(options);
+  await user.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(disconnectSeoStatisticsAction).not.toHaveBeenCalled();
+  await waitFor(() => expect(options).toHaveFocus());
+  await user.click(options);
+  await user.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
+  await user.click(
+    await screen.findByRole("button", { name: `Disconnect ${name}` }),
+  );
+  await waitFor(() =>
+    expect(disconnectSeoStatisticsAction).toHaveBeenCalledWith(
+      expect.objectContaining({ provider }),
+    ),
+  );
+  // The row stays when its menu goes, so the focus has a place.
+  await waitFor(() =>
+    expect(screen.getByRole("region", { name })).toHaveFocus(),
+  );
+});

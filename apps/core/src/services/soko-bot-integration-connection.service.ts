@@ -26,6 +26,7 @@ import {
   runAsBackgroundWork,
 } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import type { GithubAccess } from "@/schemas/soko-bot-integration-auth.schema";
 import {
   composioEntityId,
   requireComposio,
@@ -37,6 +38,10 @@ import { clearStoredCalendar } from "@/services/connected-calendar-store";
 import { scheduleContactCapture } from "@/services/contact-capture.service";
 import type { SokoBotIntegrationView } from "@/services/soko-bot-integration-list.service";
 import { resolveProvider } from "@/services/soko-bot-integrations.service";
+import {
+  githubApps,
+  verifyGithubInstallation,
+} from "./soko-bot-github.service";
 
 async function lookupToolkit(
   slug: string,
@@ -77,8 +82,36 @@ export async function requireBot(
  * offers no managed auth for some social toolkits (X), so those fall back to
  * the auth config Project socials use.
  */
-async function ensureAuthConfigId(toolkit: string): Promise<string> {
+async function ensureAuthConfigId(
+  toolkit: string,
+  githubAccess?: GithubAccess,
+): Promise<string> {
   const composio = await requireComposio();
+  if (toolkit === "github") {
+    const app = githubApps().find(
+      (app) => app.access === (githubAccess ?? "read_only"),
+    );
+    if (!app)
+      throw new SokoBotIntegrationError(
+        "This GitHub access level is not configured",
+        "NOT_CONFIGURED",
+      );
+    const config = await composio.authConfigs.get(app.authConfigId);
+    if (
+      config.id !== app.authConfigId ||
+      config.toolkit.slug.toLowerCase() !== "github" ||
+      config.isComposioManaged !== false ||
+      config.status !== "ENABLED"
+    ) {
+      throw new SokoBotIntegrationError(
+        "GitHub requires a dedicated GitHub App configuration",
+        "NOT_CONFIGURED",
+      );
+    }
+    return app.authConfigId;
+  }
+  if (githubAccess)
+    throw new SokoBotIntegrationError("GitHub access applies only to GitHub");
   const existing = await composio.authConfigs.list({ toolkit });
   const managed = existing.items.find(
     (item) =>
@@ -101,6 +134,7 @@ export async function connectSokoBotIntegration(input: {
   workspaceId: string;
   provider: string;
   returnUrl: string;
+  githubAccess?: GithubAccess;
   selector?: SokoBotSelector;
 }): Promise<{ redirectUrl: string }> {
   const provider = resolveProvider(input.provider);
@@ -122,7 +156,7 @@ export async function connectSokoBotIntegration(input: {
   const composio = await requireComposio();
   const toolkit = await lookupToolkit(provider.id);
   const authConfigId = await withComposio("auth config", () =>
-    ensureAuthConfigId(provider.id),
+    ensureAuthConfigId(provider.id, input.githubAccess),
   );
   const request = await withComposio("start OAuth", () =>
     composio.connectedAccounts.link(composioEntityId(bot.id), authConfigId, {
@@ -290,6 +324,17 @@ export async function finalizeSokoBotIntegration(input: {
         : account.status === "REVOKED"
           ? "REVOKED"
           : "FAILED";
+  if (
+    provider.id === "github" &&
+    status === "ACTIVE" &&
+    !(await withComposio("GitHub installation", () =>
+      verifyGithubInstallation(account, composioEntityId(bot.id)),
+    ))
+  ) {
+    throw new SokoBotIntegrationError(
+      "Install the selected GitHub App and review its repository permissions before connecting.",
+    );
+  }
   // A failed/pending replacement must not disable the working selection.
   if (row.pendingComposioAccountId && status !== "ACTIVE") return status;
   // A calendar reconnected to another account starts its stored copy over:

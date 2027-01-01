@@ -13,7 +13,10 @@ import { SEO_CONNECTION_PROVIDERS } from "@/schemas/seo-connection.schema";
 import { managesCompany } from "@/services/company.service";
 import { composioEntityId } from "@/services/composio-integration-tools.service";
 import { projectConnectorUserId } from "@/services/project-social-connections.service";
-import { listOptionalSokoBotIntegrations } from "@/services/soko-bot-integration-list.service";
+import {
+  listOptionalSokoBotIntegrations,
+  type SokoBotIntegrationView,
+} from "@/services/soko-bot-integration-list.service";
 import {
   type HiddenToolkit,
   listSokoBotIntegrationCatalog,
@@ -45,6 +48,7 @@ export interface ConnectionView {
   categoryName: string;
   source: "composio" | "social" | "seo" | "ads";
   status: Status;
+  githubAccess?: SokoBotIntegrationView["githubAccess"];
   via: string | null;
   owner: "you" | "team";
   ownerName: string | null;
@@ -389,11 +393,13 @@ export async function listConnections(
   const rows: ConnectionView[] = await Promise.all(
     bot.integrations.map(async (i) => {
       const status: Status =
-        i.status === "ACTIVE"
-          ? "connected"
-          : i.status === "FAILED" || i.status === "REVOKED"
-            ? "needs_reconnect"
-            : "not_connected";
+        i.githubAccess === "reconnect"
+          ? "needs_reconnect"
+          : i.status === "ACTIVE"
+            ? "connected"
+            : i.status === "FAILED" || i.status === "REVOKED"
+              ? "needs_reconnect"
+              : "not_connected";
       // A social toolkit the bot holds on its own is not the Social tab's
       // account, so it is named for what it is.
       const socialToolkit = socialProviderForToolkit(i.provider);
@@ -417,6 +423,7 @@ export async function listConnections(
           : null;
       return view({
         provider: i.provider,
+        ...(i.githubAccess ? { githubAccess: i.githubAccess } : {}),
         name: socialToolkit ? socialToolkit.name : i.name,
         via: socialToolkit ? "soko-bot" : null,
         logoUrl: i.logoUrl,

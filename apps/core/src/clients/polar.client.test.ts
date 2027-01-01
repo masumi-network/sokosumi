@@ -11,6 +11,7 @@ import {
   createPolarCheckout,
   createPolarCustomerPortalUrl,
   ensurePolarOrganizationCustomer,
+  getPolarDispute,
   listPolarProducts,
   revokePolarSubscription,
   updatePolarCustomerBilling,
@@ -311,26 +312,60 @@ const NOT_FOUND: [number, unknown] = [
 ];
 
 describe("ensurePolarOrganizationCustomer", () => {
+  const resolveOwnerEmail = vi.fn<() => Promise<string>>();
   const input = {
     organizationId: "org_1",
     name: "Acme",
-    ownerEmail: "payer@acme.io",
+    resolveOwnerEmail,
   };
 
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("returns the Polar customer the organization already has", async () => {
+  beforeEach(() => {
+    resolveOwnerEmail.mockReset().mockResolvedValue("owner@acme.io");
+  });
+
+  it("returns the Polar customer the organization already has, without asking for an owner", async () => {
     const sent = polarAnswersInTurn([200, polarCustomer("cus_1")]);
 
     await expect(ensurePolarOrganizationCustomer(input)).resolves.toBe("cus_1");
     expect(sent).toEqual([
       { method: "GET", path: "/v1/customers/external/org_1", body: null },
     ]);
+    expect(resolveOwnerEmail).not.toHaveBeenCalled();
   });
 
-  it("creates the organization as a team customer without an email, the payer as its owner", async () => {
+  it("asks for the owner only after Polar answered that it has no customer", async () => {
+    const sent = polarAnswersInTurn(NOT_FOUND, [201, polarCustomer("cus_2")]);
+    let sentBefore: unknown[] = [];
+    resolveOwnerEmail.mockImplementation(async () => {
+      sentBefore = [...sent];
+      return "new-owner@acme.io";
+    });
+
+    await ensurePolarOrganizationCustomer(input);
+
+    expect(sentBefore).toEqual([
+      { method: "GET", path: "/v1/customers/external/org_1", body: null },
+    ]);
+    expect(sent[1]?.body).toMatchObject({
+      owner: { email: "new-owner@acme.io" },
+    });
+  });
+
+  it("creates nothing when the owner cannot be resolved", async () => {
+    const sent = polarAnswersInTurn(NOT_FOUND);
+    resolveOwnerEmail.mockRejectedValue(new Error("no owner"));
+
+    await expect(ensurePolarOrganizationCustomer(input)).rejects.toThrow(
+      "no owner",
+    );
+    expect(sent.map((request) => request.method)).toEqual(["GET"]);
+  });
+
+  it("creates the organization as a team customer without an email, with the given owner", async () => {
     const sent = polarAnswersInTurn(NOT_FOUND, [201, polarCustomer("cus_2")]);
 
     await expect(ensurePolarOrganizationCustomer(input)).resolves.toBe("cus_2");
@@ -341,7 +376,7 @@ describe("ensurePolarOrganizationCustomer", () => {
         type: "team",
         external_id: "org_1",
         name: "Acme",
-        owner: { email: "payer@acme.io" },
+        owner: { email: "owner@acme.io" },
       },
     });
   });
@@ -624,14 +659,22 @@ describe("plan changes and the customer portal", () => {
 
   it("invoices an upgrade at once and keeps the checkout's metadata beside the old credits", async () => {
     const fetchMock = polarAnswers(
-      [200, { id: "sub_1", metadata: { projectId: "p1", kind: "plan" } }],
+      [
+        200,
+        {
+          id: "sub_1",
+          product_id: "prod_growth",
+          prices: [{ id: "price_growth" }],
+          metadata: { projectId: "p1", kind: "plan" },
+        },
+      ],
       [200, {}],
     );
 
     await changePolarSubscriptionPlan({
       polarSubscriptionId: "sub_1",
       productId: "prod_scale",
-      upgradeFromCredits: 25_000,
+      upgradeFrom: { productId: "prod_growth", credits: 25_000 },
     }).catch(() => undefined);
 
     expect((await requests(fetchMock))[1]).toEqual({
@@ -640,24 +683,49 @@ describe("plan changes and the customer portal", () => {
       body: {
         product_id: "prod_scale",
         proration_behavior: "invoice",
-        metadata: { projectId: "p1", kind: "plan", upgradeFromCredits: 25_000 },
+        metadata: {
+          projectId: "p1",
+          kind: "plan",
+          upgradeFromCredits: 25_000,
+          upgradeFromPriceIds: "price_growth",
+          upgradeToProductId: "prod_scale",
+        },
       },
     });
   });
 
   it("says so when the upgrade's payment fails", async () => {
     polarAnswers(
-      [200, { id: "sub_1", metadata: {} }],
+      [
+        200,
+        { id: "sub_1", product_id: "prod_growth", prices: [], metadata: {} },
+      ],
       [402, { error: "PaymentFailed", detail: "card declined" }],
     );
 
     const result = await changePolarSubscriptionPlan({
       polarSubscriptionId: "sub_1",
       productId: "prod_scale",
-      upgradeFromCredits: 25_000,
+      upgradeFrom: { productId: "prod_growth", credits: 25_000 },
     });
 
     expect(result._unsafeUnwrapErr()).toBe("payment_failed");
+  });
+
+  it("refuses an upgrade counted from a plan Polar no longer holds", async () => {
+    const fetchMock = polarAnswers([
+      200,
+      { id: "sub_1", product_id: "prod_starter", prices: [], metadata: {} },
+    ]);
+
+    const result = await changePolarSubscriptionPlan({
+      polarSubscriptionId: "sub_1",
+      productId: "prod_scale",
+      upgradeFrom: { productId: "prod_growth", credits: 25_000 },
+    });
+
+    expect(result._unsafeUnwrapErr()).toBe("not_changeable");
+    expect((await requests(fetchMock)).map((r) => r.method)).toEqual(["GET"]);
   });
 
   it("clears a scheduled change and nothing else", async () => {
@@ -726,5 +794,25 @@ describe("plan changes and the customer portal", () => {
         returnUrl: "https://app.cmo.xyz/",
       }),
     ).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+describe("getPolarDispute", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [403, null],
+    [404, "rejects"],
+  ])("answers a %i from Polar with %s", async (status, outcome) => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ error: "Refused", detail: "Refused" }, { status }),
+    );
+
+    const read = getPolarDispute("dispute_1");
+
+    if (outcome === null) expect(await read).toBeNull();
+    else await expect(read).rejects.toThrow();
   });
 });

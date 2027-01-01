@@ -1434,6 +1434,9 @@ export async function markNotDuplicates(
   });
 }
 
+/** Why contacts were grouped: the same name, or surname + first initial + email domain. */
+export type ContactDuplicateReason = "same_name" | "same_company";
+
 /**
  * Live contacts that may be one person: the same name (case and spacing
  * ignored; a first name alone only at the same organization), or the same
@@ -1441,9 +1444,6 @@ export async function markNotDuplicates(
  * ("Tom Berger" tom@acme.com and "Thomas Berger" t.berger@acme.com).
  * Pairs marked as different people (`markNotDuplicates`) are left apart.
  */
-/** Why contacts were grouped: the same name, or surname + first initial + email domain. */
-export type ContactDuplicateReason = "same_name" | "same_company";
-
 export async function findDuplicateContacts(
   actor: ContactActor,
   options: { contactId?: string; limit?: number } = {},
@@ -1969,19 +1969,6 @@ const SHARED_MAIL_DOMAIN =
   "^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|gmx|web|t-online|bluewin|aon|chello|hin|proton|protonmail|pm|aol|mail|yandex|freenet|posteo|mailbox|arcor|vodafone|online|a1|sunrise|orange|free|wanadoo|libero|tiscali|seznam|wp|o2|qq|163|naver)\\.";
 
 /**
- * Which company each live contact of a workspace belongs to, as a CTE ending
- * in `assigned (id, raw, org, key, cluster_org)`.
- *
- * People write one company many ways ("House of Communication", "House of
- * Communications", "House of Communication / Serviceplan Group"), so the name
- * alone splits it. An email domain is the stronger signal: a domain whose
- * named people mostly use one name, or names that contain it ("Acme",
- * "Acme Ltd"), is that company, and its people join it when their own name is
- * empty or resembles that one. Domains whose people
- * use the same name are one company. Names compare as lowercase letters and
- * digits only. Everyone else is grouped by name.
- */
-/**
  * Before people are archived, adds what everyone at their companies writes
  * to those companies' aliases: once the last of them is archived, a renamed
  * company is found only by what it remembered.
@@ -2009,6 +1996,19 @@ export async function rememberCompanyAliases(
   `;
 }
 
+/**
+ * Which company each live contact of a workspace belongs to, as a CTE ending
+ * in `assigned (id, raw, org, key, cluster_org)`.
+ *
+ * People write one company many ways ("House of Communication", "House of
+ * Communications", "House of Communication / Serviceplan Group"), so the name
+ * alone splits it. An email domain is the stronger signal: a domain whose
+ * named people mostly use one name, or names that contain it ("Acme",
+ * "Acme Ltd"), is that company, and its people join it when their own name is
+ * empty or resembles that one. Domains whose people
+ * use the same name are one company. Names compare as lowercase letters and
+ * digits only. Everyone else is grouped by name.
+ */
 export function contactCompaniesCte(workspaceId: string) {
   return PrismaRaw.sql`
     WITH live AS (

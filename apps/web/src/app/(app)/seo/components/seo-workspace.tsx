@@ -40,7 +40,7 @@ import { useSeoNavigationFocus } from "@/hooks/effects/use-seo-navigation-focus"
 import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";
 import { useSeoFixesQueue } from "./seo-action-counts";
-import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
+import type { SeoAdvancedView } from "./seo-advanced-model";
 import { SeoAgentHome } from "./seo-agent-home";
 import { SeoAskButton } from "./seo-ask-button";
 import { SeoChatPanel } from "./seo-chat-panel";
@@ -124,11 +124,6 @@ export function SeoWorkspace({
   // One count with the Fixes & actions sub-tab and the queue's All chip.
   const actionsBadgeCount = useSeoFixesQueue(model, selectedPlan.report).total;
   const actionsBadgeId = useId();
-  const hasWrittenPlan = Boolean(
-    selectedPlan.report?.auditPlan?.steps?.length &&
-      (selectedPlan.report.auditPlan.summary ||
-        selectedPlan.report.auditPlan.thesis?.trim()),
-  );
   // Phones show the agent first; pages and filters open on demand (always open from md up).
   // With only the date filter left, its own button is enough and needs no fold.
   const controls = seoScopeControls(model);
@@ -158,10 +153,8 @@ export function SeoWorkspace({
   const [filtersOpen, setFiltersOpen] = useState(
     Boolean(model.filters.from || model.filters.to) && !picked,
   );
-  const [healthJump, setHealthJump] = useState<SeoSiteHealthJumpTarget | null>(
-    null,
-  );
-  const openSiteHealth = (target: SeoSiteHealthJumpTarget) => {
+  const [healthJump, setHealthJump] = useState<SeoAdvancedView | null>(null);
+  const openSiteHealth = (target: SeoAdvancedView) => {
     setHealthJump(target);
     void model.setFilters({ tab: "health" });
   };
@@ -207,8 +200,7 @@ export function SeoWorkspace({
     activeTab === "agent" &&
     !setup &&
     !unavailable &&
-    Boolean(model.data.auditId) &&
-    (hasWrittenPlan || Boolean(model.filters.pageId));
+    Boolean(model.data.auditId);
   // Clear floating sheet visibility whenever inline chat owns the Agent tab so switching tabs later never reopens it.
   if (inlineChatActive && model.chatOpen) {
     model.setChatOpen(false);
@@ -366,6 +358,7 @@ export function SeoWorkspace({
               <SeoRunButton
                 model={model}
                 run={runAudit}
+                onAdvanced={() => openSiteHealth("checks")}
                 ready={runReady}
                 unavailable={unavailable}
                 // The last line of the checks card says checks are off.
@@ -591,6 +584,7 @@ export function SeoWorkspace({
             {/* Each tab comes in part by part when it opens. */}
             <TabsContent value="agent" className="stagger">
               <SeoAgentHome
+                onCompare={() => openSiteHealth("compare")}
                 model={model}
                 githubSuggestion={githubInAgent ? githubSuggestion : null}
               />

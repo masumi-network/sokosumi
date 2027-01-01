@@ -5,6 +5,7 @@ import { cmoMonthFloor } from "@sokosumi/utils";
 import { ArrowRight, Calendar, Check, Loader2 } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
+import { useStoredString } from "../../hooks/use-stored-string";
 import { AGENT_NAME } from "../../lib/agent";
 import { firstWeekPosts } from "../../lib/by-hand";
 import {
@@ -229,12 +230,6 @@ function launchCelebrationCopy(
   };
 }
 
-/**
- * Hiring's last step, once Cuso is paid for: where he posts, and the one
- * thing he needs to start, one of the plan's networks connected. Pressing
- * Launch shows the celebration; Go to Today records the finish and opens the
- * app.
- */
 /** One of Launch's two answers: a whole-card radio with a check once picked. */
 function ChoiceCard({
   selected,
@@ -272,6 +267,12 @@ function ChoiceCard({
   );
 }
 
+/**
+ * Hiring's last step, once Cuso is paid for: where he posts, and the one
+ * thing he needs to start, one of the plan's networks connected. Pressing
+ * Launch shows the celebration; Go to Today records the finish and opens the
+ * app.
+ */
 export function LaunchStep({
   setChannelMode,
   setPostingMode,
@@ -337,9 +338,23 @@ export function LaunchStep({
     Boolean(setPostingMode) &&
     required.length > 0 &&
     !required.some((key) => connected.has(key));
-  const [mode, setMode] = useState<CmoOverview["postingMode"] | null>(
-    overview.postingMode === "self" ? "self" : null,
+  // Connecting leaves the page, so the pick is kept in this browser too. The
+  // state still holds it when storage is refused.
+  const [picked, setPicked] = useState<CmoOverview["postingMode"] | null>(null);
+  const [stored, store] = useStoredString(
+    `cmo-launch-posting:${overview.projectId}`,
   );
+  const mode =
+    picked ??
+    (stored === "cuso" || stored === "self"
+      ? stored
+      : overview.postingMode === "self"
+        ? "self"
+        : null);
+  const pick = (next: CmoOverview["postingMode"]) => {
+    setPicked(next);
+    store(next);
+  };
   const [launching, setLaunching] = useState(false);
   const week = firstWeekPosts(calendar, required, dayIn(overview.timeZone));
   const weekTotal = [...week.values()].reduce((sum, count) => sum + count, 0);
@@ -628,14 +643,14 @@ export function LaunchStep({
             tag="Recommended"
             detail="Connect your accounts. Each post goes out on time by itself."
             disabled={launching || openingToday}
-            onSelect={() => setMode("cuso")}
+            onSelect={() => pick("cuso")}
           />
           <ChoiceCard
             selected={mode === "self"}
             title="Post them yourself"
             detail={`No accounts needed. Connect any time and ${AGENT_NAME} takes over.`}
             disabled={launching || openingToday}
-            onSelect={() => setMode("self")}
+            onSelect={() => pick("self")}
           />
         </fieldset>
       ) : null}

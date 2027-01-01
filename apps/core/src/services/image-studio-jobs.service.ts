@@ -26,6 +26,7 @@ import {
   studioImageIntentSchema,
   TALKING_VIDEO_PRICE,
   talkingVideoQuotedSeconds,
+  usdToCreditsRoundedUp,
   VIDEO_SHAPE_FRAMES,
   type VideoShape,
   videoRecipeFor,
@@ -407,7 +408,7 @@ export interface CreativeHarnessChainBudget {
 export function creativeHarnessQuoteCredits(maxUsd?: number): number {
   const env = getEnv();
   const usd = maxUsd ?? env.CMO_CREATIVE_HARNESS_MAX_USD;
-  return Math.max(1, Math.ceil(usd * env.SOKO_BOT_CREDITS_PER_USD));
+  return Math.max(1, usdToCreditsRoundedUp(usd, env.SOKO_BOT_CREDITS_PER_USD));
 }
 
 const OUTAGE_ERROR_NAMES = new Set([
@@ -652,12 +653,12 @@ export interface CreateImageJobInput {
   settings: ImageJobSettings;
   /** Assets whose bytes become references. Empty means text-to-image. */
   referenceAssetIds: string[];
+  /** Number of leading file references selected from the brand kit. */
+  brandReferenceCount?: number;
   /**
    * Files in this workspace sent as references after the assets: a brand's
    * product photos. The caller checks the person may open them.
    */
-  /** Number of leading file references selected from the brand kit. */
-  brandReferenceCount?: number;
   referenceFileIds?: string[];
   /** The REST caller, whose file access must be checked for new requests. */
   referenceFileActor?: FileActor;
@@ -2421,8 +2422,9 @@ export async function createCreativeHarnessJob(
           "image/png",
           token,
         );
-        const meteredCredits = Math.ceil(
-          result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
+        const meteredCredits = usdToCreditsRoundedUp(
+          result.totalUsd,
+          getEnv().SOKO_BOT_CREDITS_PER_USD,
         );
         const settledCredits = input.platformPaid
           ? 0
@@ -3112,8 +3114,9 @@ export async function createShortVideoHarnessJob(
           "video/mp4",
           token,
         );
-        const meteredCredits = Math.ceil(
-          result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
+        const meteredCredits = usdToCreditsRoundedUp(
+          result.totalUsd,
+          getEnv().SOKO_BOT_CREDITS_PER_USD,
         );
         // A held cut is free, as a failed run was: the owner never pays for
         // a video no review passed, even once Alexa lets it out.
@@ -3585,13 +3588,6 @@ export async function talkingVideoShowsSite(
 }
 
 /**
- * Create (or replay) a talking video job and, when this caller owns the lease,
- * send it. The same row, lease, quote and settlement as every studio job.
- *
- * The quote comes from the script, because the video is as long as the voice
- * and the voice is not made until the job is sent.
- */
-/**
  * The shapes a new video is made in: the first is the job itself, the rest
  * are cut from its parts once it is delivered. Vertical when none are named.
  */
@@ -3615,6 +3611,13 @@ function wantedShapes(
   };
 }
 
+/**
+ * Create (or replay) a talking video job and, when this caller owns the lease,
+ * send it. The same row, lease, quote and settlement as every studio job.
+ *
+ * The quote comes from the script, because the video is as long as the voice
+ * and the voice is not made until the job is sent.
+ */
 export async function createTalkingVideoJob(input: CreateTalkingVideoJobInput) {
   const access = await requireProjectAccess({
     projectId: input.projectId,

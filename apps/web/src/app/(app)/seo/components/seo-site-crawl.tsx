@@ -249,7 +249,6 @@ function undecidedLines(row: Undecided, t: T) {
   return [t(row.empty)];
 }
 
-/** A check the crawl could not decide: a dash, no number, and why. It never reads as a pass. */
 /** A dash: no value. A dashed ring read as a spinner, and grey dots already mean minor problems. */
 function UndecidedMark({ className }: { className?: string }) {
   return (
@@ -259,6 +258,7 @@ function UndecidedMark({ className }: { className?: string }) {
   );
 }
 
+/** A check the crawl could not decide: a dash, no number, and why. It never reads as a pass. */
 function UndecidedRow({
   title,
   lines,

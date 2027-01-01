@@ -235,10 +235,6 @@ export type CmoSaveBrandBrainInput = z.input<
   typeof cmoSaveBrandBrainInputSchema
 >;
 /**
- * What Cuso saves: only channels and formats he can run today. Reading a
- * stored strategy stays lenient so older plans still show.
- */
-/**
  * A post Core made from a video's alsoOn in another shape (`<entry>@<target>`,
  * e.g. an X video), by its plan id.
  */
@@ -314,12 +310,6 @@ const cmoStrategySaveSchema = marketingStrategyPlanSchema
   .partial();
 export type CmoStrategySave = z.input<typeof cmoStrategySaveSchema>;
 
-/**
- * What a save replaces: the plan (every field but the calendar), the
- * calendar alone, or all of it. A long plan goes in two short calls; the
- * part keeps the fields a call must still fill in from replacing the saved
- * ones.
- */
 /** clientTurnId prefix of the run that makes the month after payment. */
 export const CMO_PRODUCTION_TURN_PREFIX = "cmo:production:";
 
@@ -339,8 +329,18 @@ export const CMO_STRATEGY_SAVE_PARTS = [
   "patch",
   "all",
 ] as const;
+/**
+ * What a save replaces: the plan (every field but the calendar), the
+ * calendar alone, or all of it. A long plan goes in two short calls; the
+ * part keeps the fields a call must still fill in from replacing the saved
+ * ones.
+ */
 export type CmoStrategySavePart = (typeof CMO_STRATEGY_SAVE_PARTS)[number];
 
+/**
+ * What Cuso saves: only channels and formats he can run today. Reading a
+ * stored strategy stays lenient so older plans still show.
+ */
 export const cmoSaveStrategyInputSchema = z
   .object({
     part: z.enum(CMO_STRATEGY_SAVE_PARTS).default("all"),
@@ -683,10 +683,6 @@ export function isCmoScheduleKey(
   return SOKO_BOT_CMO_SCHEDULES.some((schedule) => schedule.key === key);
 }
 
-/**
- * The fields a save_strategy call replaces. Tool calls must fill every field,
- * often with empty lists, so only the fields of the named part are taken.
- */
 /** Which part a save_strategy call replaces; see CMO_STRATEGY_SAVE_PARTS. */
 export function cmoStrategySavePart(input: unknown): CmoStrategySavePart {
   const part = (input as { part?: unknown } | null)?.part;
@@ -705,6 +701,10 @@ export function cmoStrategySaveClears(input: unknown): string[] {
     : [];
 }
 
+/**
+ * The fields a save_strategy call replaces. Tool calls must fill every field,
+ * often with empty lists, so only the fields of the named part are taken.
+ */
 export function parseCmoStrategySave(input: unknown): CmoStrategySave {
   const raw = (input ?? {}) as { part?: unknown; strategy?: unknown };
   const sent = (

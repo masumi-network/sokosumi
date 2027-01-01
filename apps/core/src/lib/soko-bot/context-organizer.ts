@@ -307,7 +307,6 @@ export function organizePacket(
   };
 }
 
-/** Every source: how many exist, how many the packet shows, how to read the rest. */
 /** The tools a map hint names (`list_tasks`, `read_context`, …). */
 const toolsNamed = (read: string) =>
   read.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
@@ -350,6 +349,7 @@ type PacketMapInput = Pick<
   memory: { markdown: string };
 };
 
+/** Every source: how many exist, how many the packet shows, how to read the rest. */
 export function packetMap(
   packet: PacketMapInput,
   facts: PacketMapFacts,

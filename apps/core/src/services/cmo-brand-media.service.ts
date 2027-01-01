@@ -1752,11 +1752,6 @@ export async function captureCmoHomepage(
   nudgeFileIndexing();
 }
 
-/**
- * Captures in the background once Cuso saves the essentials (competitors
- * named, pages cited). A second essentials save in the same research, or one
- * while a capture runs here, does not start another.
- */
 /** A Cuso whose capture read no page is tried again after this long. */
 const RETRY_INDEX_AFTER_MS = 6 * 60 * 60_000;
 
@@ -1803,6 +1798,11 @@ export async function scheduleMissingCmoBrandIndex(
   return next !== undefined;
 }
 
+/**
+ * Captures in the background once Cuso saves the essentials (competitors
+ * named, pages cited). A second essentials save in the same research, or one
+ * while a capture runs here, does not start another.
+ */
 export function scheduleCmoBrandMedia(sokoBotId: string): void {
   if (capturing.has(sokoBotId)) return;
   capturing.add(sokoBotId);

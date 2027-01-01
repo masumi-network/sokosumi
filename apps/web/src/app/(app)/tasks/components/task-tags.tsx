@@ -107,14 +107,9 @@ function renderTagBadge(
 export function TaskTags({
   tags,
   workspaceTags = [],
-  compact = false,
-  quiet = false,
   showManualTopics = true,
   inLink = false,
 }: TaskTagsProps & {
-  compact?: boolean;
-  /** Tags with no box, for a board card. */
-  quiet?: boolean;
   showManualTopics?: boolean;
   inLink?: boolean;
 }) {
@@ -122,19 +117,16 @@ export function TaskTags({
   const topics = useTopicTags(tags, workspaceTags, showManualTopics);
   const badges = [...workspaceTags, ...topics];
   if (!badges.length) return null;
-  const visible = badges.slice(0, compact ? 1 : 2);
+  const visible = badges.slice(0, 1);
   const remaining = badges.length - visible.length;
   return (
     <div
       role="group"
-      className={cn(
-        "flex min-w-0 items-center gap-1",
-        // One tag on one line: it truncates, the count after it stays whole.
-        compact ? "*:first:min-w-0 *:first:shrink" : "flex-wrap",
-      )}
+      // One tag on one line: it truncates, the count after it stays whole.
+      className="flex min-w-0 items-center gap-1 *:first:min-w-0 *:first:shrink"
       aria-label={t("label")}
     >
-      {visible.map((tag) => renderTagBadge(tag, quiet))}
+      {visible.map((tag) => renderTagBadge(tag, true))}
       {remaining > 0 &&
         (inLink ? (
           <span
@@ -153,12 +145,8 @@ export function TaskTags({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className={cn(
-                  "relative z-10 min-h-6 px-1.5 text-xs",
-                  quiet && "text-muted-foreground",
-                  // On a card's one-line row the count keeps one fixed height.
-                  compact && "h-6",
-                )}
+                // On a card's one-line row the count keeps one fixed height.
+                className="text-muted-foreground relative z-10 h-6 min-h-6 px-1.5 text-xs"
                 aria-label={t("moreTags", { count: remaining })}
                 onPointerDown={(event) => event.stopPropagation()}
                 onKeyDown={(event) => event.stopPropagation()}

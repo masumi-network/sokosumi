@@ -9,7 +9,6 @@
 import { HOLDOUT_PREFIX } from "./holdout";
 import { wordingForRepeat } from "./journey-variants";
 
-/** The slice of one run's report this reads (`sokosumi evals show RUN_ID --json`). */
 /** A run's label when the run itself was found invalid (e.g. a refused external call). */
 export const INVALID_RUN_PREFIX = "INVALID:";
 
@@ -36,6 +35,7 @@ export interface ParityResult {
   output?: unknown;
 }
 
+/** The slice of one run's report this reads (`sokosumi evals show RUN_ID --json`). */
 export interface ParityReport {
   /** The run (getEvalRunReport); older reports may lack fields. */
   run?: {

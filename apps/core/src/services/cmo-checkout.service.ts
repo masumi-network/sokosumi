@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/node";
+import { MemberRole } from "@sokosumi/database";
 
 import {
   createPolarCheckout,
@@ -113,6 +114,8 @@ export async function startCmoCheckout(
  * email the payer types: with only an external id, Polar takes the customer
  * that already has that email (it may be another organization's). Without
  * it there is no checkout; its billing details are copied on a best effort.
+ * Any member may pay, but only an organization owner owns a new customer
+ * (`polarCustomerOwnerEmail`).
  */
 export async function polarCustomerFor(
   organizationId: string,
@@ -130,7 +133,7 @@ export async function polarCustomerFor(
   const customerId = await ensurePolarOrganizationCustomer({
     organizationId,
     name: organization.name,
-    ownerEmail: payer.email,
+    resolveOwnerEmail: () => polarCustomerOwnerEmail(organizationId, userId),
   }).catch((error: unknown) => {
     Sentry.captureException(error, {
       tags: { context: "cmo_polar_customer" },
@@ -144,6 +147,21 @@ export async function polarCustomerFor(
       }),
   );
   return { customerId, customerEmail: payer.email };
+}
+
+/** The payer when they own the organization, else its longest-standing owner. */
+async function polarCustomerOwnerEmail(
+  organizationId: string,
+  userId: string,
+): Promise<string> {
+  const owners = await prisma.member.findMany({
+    where: { organizationId, role: MemberRole.OWNER },
+    orderBy: { createdAt: "asc" },
+    select: { userId: true, user: { select: { email: true } } },
+  });
+  const owner = owners.find((o) => o.userId === userId) ?? owners[0];
+  if (!owner) throw new Error("The organization has no owner");
+  return owner.user.email;
 }
 
 /**

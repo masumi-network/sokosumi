@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import {
   coreSessionUnavailableJson,
   readRouteSession,
 } from "@/lib/auth/route-session";
 import { CoreApiRequestError } from "@/lib/clients/core.client";
+import { seoConnectionProviderSchema } from "@/lib/seo/connection-provider";
 import { requireMatchingSeoViewer } from "@/lib/seo/read-response";
 import { seoConnectionService } from "@/lib/services/seo-connection.service";
 
@@ -17,9 +17,9 @@ export async function GET(
     return coreSessionUnavailableJson("SEO connection unavailable", session);
   if (session.status === "signedOut")
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const provider = z
-    .enum(["ga4", "search_console"])
-    .safeParse((await params).provider);
+  const provider = seoConnectionProviderSchema.safeParse(
+    (await params).provider,
+  );
   if (!provider.success)
     return NextResponse.json(
       { error: "Invalid statistics provider" },

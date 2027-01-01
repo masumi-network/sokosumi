@@ -183,7 +183,6 @@ export function strategyChecks(
   return { strategy, checks };
 }
 
-/** Failed checks as the lab's findings list. */
 /**
  * A business with no profile anywhere: every live network is planned or left
  * out with a reason, and each planned one says the owner opens the account.
@@ -316,6 +315,7 @@ function firstStrategyAdsCheck(strategy: MarketingStrategyPlan): ScenarioCheck {
   };
 }
 
+/** Failed checks as the lab's findings list. */
 export function findings(checks: readonly ScenarioCheck[]): string[] {
   return checks
     .filter((check) => !check.pass)

@@ -74,10 +74,6 @@ jobs:
               - ".github/workflows/apple.yml"
             lint:
               - *apple
-              - ".nvmrc"
-              - "package.json"
-              - "pnpm-lock.yaml"
-              - "pnpm-workspace.yaml"
               - "patches/vitest@*.patch"
 
   # CI signing note: the project carries a developer team for local runs, but
@@ -214,8 +210,10 @@ jobs:
   lint:
     name: Swift lint and format
     needs: changes
-    # Required check name: keep this `name:` stable. Runs for Apple and appcast
-    # test tooling changes on PRs and merge groups. Mint is saved by `Warm Apple caches`.
+    # Required check name: keep this `name:` stable. Runs for Apple changes and
+    # the Vitest patch on PRs and merge groups. Root package and lock files do
+    # not start it: GitHub often has no macOS runner, so `Warm Apple caches`
+    # runs the appcast test daily instead. It also saves Mint.
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.lint == 'true'
     runs-on: xcode-27
     steps:
@@ -352,6 +350,22 @@ jobs:
         with:
           path: ~/.mint
           key: ${{ runner.os }}-mint-${{ hashFiles('apps/apple/Mintfile') }}
+
+      # Dependency bumps do not start `lint`, so this catches a Vitest or Node
+      # upgrade that breaks the appcast test. Last, so it cannot block a save.
+      - uses: pnpm/setup@v3.2.0
+        with:
+          install: false
+          node-version-file: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install root test tools
+        run: pnpm install --filter sokosumi --frozen-lockfile
+
+      - name: Test the appcast check
+        run: pnpm exec vitest run --config apps/apple/scripts/vitest.appcast.config.mts
 
   # The Beta build. Every Apple change that reaches main replaces the assets
   # of the single rolling `macos-beta` prerelease, so

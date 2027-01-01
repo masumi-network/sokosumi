@@ -47,7 +47,6 @@ export const provideJobInput = withSession<
       const userId = session.user.id;
       const { jobId, eventId, inputData } = input;
 
-      // Validate input
       const parsedResult = provideJobInputSchema.safeParse(input);
       if (!parsedResult.success) {
         scope.setTag("error_type", "validation_error");

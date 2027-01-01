@@ -30,6 +30,8 @@ const PROPER_PHRASES = [
   "Google Trends",
   "Core Web Vitals",
   "Search Console",
+  "Vercel Web Analytics",
+  "Cloudflare Web Analytics",
   "Display Network",
   // Google's spreadsheet product, which Files links.
   "Google Sheets",

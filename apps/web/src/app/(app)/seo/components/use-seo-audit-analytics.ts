@@ -3,14 +3,16 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { useState } from "react";
 import {
+  type SeoAuditAnalytics,
   type SeoAuditAnalyticsChoice,
   seoAuditAnalytics,
   seoAuditAnalyticsSettled,
   seoAuditSites,
 } from "./seo-audit-analytics-model";
 import { savedSeoStatistics } from "./seo-statistics-model";
-import { useSeoConnectionStatus } from "./use-seo-connection";
+import { useSeoConnectionStatus, useSeoKeySources } from "./use-seo-connection";
 import { useSeoStatisticsProperties } from "./use-seo-statistics-properties";
+import { useSeoWebAnalyticsChosen } from "./use-seo-web-analytics";
 
 export type SeoAuditAnalyticsControl = ReturnType<typeof useSeoAuditAnalytics>;
 
@@ -35,6 +37,18 @@ export function useSeoAuditAnalytics(
   const oneSite = sites.length === 1;
   const connection = useSeoConnectionStatus("ga4", oneSite).status;
   const connected = connection.data?.status === "connected";
+  const googleMissing =
+    connection.data?.status === "not_connected" ||
+    connection.data?.status === "pending";
+  const { connected: otherSource, version } = useSeoKeySources(
+    oneSite && googleMissing,
+  );
+  // The audit reads the site saved for a key source on its own. Without one it reads nothing, so the form says so.
+  const siteChosen = useSeoWebAnalyticsChosen(
+    workspace,
+    version,
+    oneSite && googleMissing && otherSource === true,
+  );
   const { properties } = useSeoStatisticsProperties(
     workspace,
     "ga4",
@@ -52,7 +66,7 @@ export function useSeoAuditAnalytics(
   } | null>(null);
   const decide = (choice: SeoAuditAnalyticsChoice | null) =>
     setDecision(choice && { key: choiceKey, choice });
-  const state = seoAuditAnalytics({
+  const google = seoAuditAnalytics({
     sites,
     connection: connection.data
       ? connection.data.status
@@ -73,6 +87,12 @@ export function useSeoAuditAnalytics(
         ? decision.choice
         : null,
   });
+  const state: SeoAuditAnalytics =
+    !googleMissing || !oneSite || otherSource === false
+      ? google
+      : siteChosen === false
+        ? { status: "excluded", reason: "chooseSite" }
+        : { status: "off" };
   return {
     state,
     settled: seoAuditAnalyticsSettled(state),

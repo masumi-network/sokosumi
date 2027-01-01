@@ -9,8 +9,6 @@ import { StatusBadge } from "./status-badge";
 
 interface LegacyHistoryProps {
   messages: readonly SokoBotLegacyMessage[];
-  /** Admin view adds ids/kind for support diagnostics. */
-  diagnostics?: boolean;
   className?: string;
 }
 
@@ -21,7 +19,6 @@ interface LegacyHistoryProps {
  */
 export async function LegacyHistory({
   messages,
-  diagnostics = false,
   className,
 }: LegacyHistoryProps) {
   const [t, format] = await Promise.all([
@@ -78,30 +75,26 @@ export async function LegacyHistory({
                   {message.content}
                 </p>
               )}
-              {steps > 0 || duration || diagnostics ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  {steps > 0 ? (
-                    <StatusBadge tone="neutral">
-                      {t("steps", { count: steps })}
-                    </StatusBadge>
-                  ) : null}
-                  {duration ? (
-                    <span className="text-muted-foreground text-xs tabular-nums">
-                      {duration}
-                    </span>
-                  ) : null}
-                  {diagnostics && message.kind ? (
-                    <span className="text-muted-foreground font-mono text-xs">
-                      {message.kind}
-                    </span>
-                  ) : null}
-                  {diagnostics ? (
-                    <span className="text-muted-foreground font-mono text-xs">
-                      {message.id}
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {steps > 0 ? (
+                  <StatusBadge tone="neutral">
+                    {t("steps", { count: steps })}
+                  </StatusBadge>
+                ) : null}
+                {duration ? (
+                  <span className="text-muted-foreground text-xs tabular-nums">
+                    {duration}
+                  </span>
+                ) : null}
+                {message.kind ? (
+                  <span className="text-muted-foreground font-mono text-xs">
+                    {message.kind}
+                  </span>
+                ) : null}
+                <span className="text-muted-foreground font-mono text-xs">
+                  {message.id}
+                </span>
+              </div>
             </div>
           </li>
         );

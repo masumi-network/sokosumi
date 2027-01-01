@@ -58,15 +58,13 @@ function SearchPreview({
   return <SearchAdCard ad={searchAdPreview(values, variant)} />;
 }
 
-/** A Search ad as Google lays it out. Ads' no-project backdrop shows samples. */
+/** A Search ad as Google lays it out. */
 export function SearchAdCard({
   ad,
   className,
-  imageSrc,
 }: {
   ad: ReturnType<typeof searchAdPreview>;
   className?: string;
-  imageSrc?: string;
 }) {
   const t = useTranslations("App.Ads.newCampaign.preview");
 
@@ -78,9 +76,6 @@ export function SearchAdCard({
         className,
       )}
     >
-      {imageSrc ? (
-        <Picture className="mb-3 aspect-[1.91/1] rounded-lg" src={imageSrc} />
-      ) : null}
       <p className="text-foreground text-xs font-semibold">{t("sponsored")}</p>
       <div className="mt-1 flex min-w-0 items-center gap-3">
         <Initial text={ad.domain} />
@@ -155,17 +150,12 @@ function DisplayPreview({
 
 type DisplayAd = ReturnType<typeof displayAdPreview>;
 
-/**
- * A landscape Display ad. `art` stands in for a missing image, as the
- * no-project backdrop's samples have none.
- */
+/** A landscape Display ad. */
 export function DisplayLandscapeCard({
   ad,
-  art,
   className,
 }: {
   ad: DisplayAd;
-  art?: React.ReactNode;
   className?: string;
 }) {
   return (
@@ -175,7 +165,7 @@ export function DisplayLandscapeCard({
         className,
       )}
     >
-      <Picture art={art} className="aspect-[1.91/1]" src={ad.landscape} />
+      <Picture className="aspect-[1.91/1]" src={ad.landscape} />
       <div className="flex items-center gap-3 p-4">
         <Logo name={ad.businessName} src={ad.logo} />
         <div className="min-w-0 flex-1">
@@ -195,14 +185,12 @@ export function DisplayLandscapeCard({
   );
 }
 
-/** A square Display ad; `art` as for `DisplayLandscapeCard`. */
+/** A square Display ad. */
 export function DisplaySquareCard({
   ad,
-  art,
   className,
 }: {
   ad: DisplayAd;
-  art?: React.ReactNode;
   className?: string;
 }) {
   const t = useTranslations("App.Ads.newCampaign.preview");
@@ -214,7 +202,7 @@ export function DisplaySquareCard({
         className,
       )}
     >
-      <Picture art={art} className="aspect-square" src={ad.square} />
+      <Picture className="aspect-square" src={ad.square} />
       <div className="flex flex-col gap-1 p-4">
         <p className="text-sm font-medium text-pretty">{ad.headline}</p>
         <p className="text-muted-foreground text-xs text-pretty">
@@ -234,11 +222,9 @@ export function DisplaySquareCard({
 }
 
 function Picture({
-  art,
   className,
   src,
 }: {
-  art?: React.ReactNode;
   className: string;
   src: string | null;
 }) {
@@ -261,9 +247,7 @@ function Picture({
           src={src}
         />
       ) : (
-        (art ?? (
-          <span className="text-muted-foreground text-xs">{t("noImage")}</span>
-        ))
+        <span className="text-muted-foreground text-xs">{t("noImage")}</span>
       )}
     </div>
   );

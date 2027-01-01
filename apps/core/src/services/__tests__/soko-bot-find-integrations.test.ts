@@ -100,6 +100,31 @@ describe("find_integrations", () => {
     expect(mocks.catalog).toHaveBeenCalledWith("crm", 10);
   });
 
+  it("distinguishes GitHub setup from a legacy connection the owner can replace", async () => {
+    mocks.bot.mockResolvedValue({ userId });
+    mocks.catalog.mockResolvedValue([entry("github", "GitHub")]);
+    mocks.list.mockResolvedValue({ githubApps: [], integrations: [] });
+    expect(await run("github")).toMatchObject({
+      apps: [
+        { connectLink: null, note: expect.stringContaining("administrator") },
+      ],
+    });
+    mocks.list.mockResolvedValue({
+      githubApps: [{ access: "read_only" }],
+      integrations: [
+        { provider: "github", status: "ACTIVE", githubAccess: "reconnect" },
+      ],
+    });
+    expect(await run("github")).toMatchObject({
+      apps: [
+        {
+          connectLink: "/personal-assistant?connect=github",
+          githubAccess: "reconnect",
+        },
+      ],
+    });
+  });
+
   it("links a team bot's own page", async () => {
     mocks.bot.mockResolvedValue({ userId: null });
 

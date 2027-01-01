@@ -82,7 +82,6 @@ export async function ownerFile(
   return file;
 }
 
-/** Moves one of the owner's Drive files into a folder of the same Drive. */
 /** A file in the owner's Files, by id; Task files stay with their Task. */
 export async function ownerDriveFile(
   runtime: RuntimeOperations,

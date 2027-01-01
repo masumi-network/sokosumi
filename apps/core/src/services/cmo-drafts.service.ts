@@ -207,7 +207,6 @@ function reportFileId(call: { capability: string; result: unknown }) {
   return made.success ? [made.data.file.id] : [];
 }
 
-/** Track attachment sources without resolving public URLs on a shell poll. */
 /**
  * The turns Cuso filed a report card from: the only turns whose calls
  * `cmoReportAttachments` reads. Only the path is selected, never the whole

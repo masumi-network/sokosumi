@@ -8,13 +8,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { useSeoConnectionErrorReport } from "@/hooks/effects/use-seo-connection-error-report";
 import { useSession } from "@/lib/auth/auth.client";
+import {
+  type SeoConnectionProvider,
+  seoConnectionMessage,
+} from "@/lib/seo/connection-provider";
 import { cn } from "@/lib/utils";
 import { SeoConnectedAccount } from "./seo-connected-account";
 import { SEO_WRAP_CLASS } from "./seo-shared";
 import {
   type SeoConnection,
   type SeoConnectionAction,
-  type SeoConnectionProvider,
   useSeoConnection,
 } from "./use-seo-connection";
 
@@ -25,8 +28,8 @@ const COMPACT_STACK_CLASS =
   "ml-auto flex max-w-full min-w-0 flex-col items-end gap-2 text-right";
 /**
  * A compact connect joins its row: its one button at the row's end, also when it wraps under the row's
- * text, and the note and the error on a line of their own, where a long note reads as left-aligned
- * helper text.
+ * text, and the note and the error on a line of their own after everything else in the row, where a
+ * long note reads as left-aligned helper text.
  */
 const COMPACT_ACTIONS_CLASS = "ml-auto flex max-w-full min-w-0";
 const NOTE_CLASS = "text-muted-foreground empty:sr-only";
@@ -106,6 +109,8 @@ function SeoConnectionControl({
   // A shared model belongs to a view that shows its errors already.
   const ownError = onError || shared ? null : error;
   const name = t(`statistics.${provider}`);
+  const message = (key: string) =>
+    t(`connections.${seoConnectionMessage(provider, key)}`, { provider: name });
   const stack = compact ? COMPACT_STACK_CLASS : STACK_CLASS;
   // Only the pressed button loads; the others wait.
   const state = (action: SeoConnectionAction) => ({
@@ -132,7 +137,7 @@ function SeoConnectionControl({
   if (model.status.isPending)
     return (
       <div role="status" className={stack}>
-        <p className="sr-only">{t("connections.checking")}</p>
+        <p className="sr-only">{message("checking")}</p>
         <Skeleton className="h-8 w-44" />
       </div>
     );
@@ -193,13 +198,13 @@ function SeoConnectionControl({
     model.busy !== "connect";
   // One note at a time: the window that waits says more than the saved state.
   const note = model.waiting
-    ? "connections.waiting"
+    ? "waiting"
     : data?.status === "pending"
       ? resumable
-        ? "connections.pending"
-        : "connections.pendingRestart"
+        ? "pending"
+        : "pendingRestart"
       : data?.status === "needs_reconnect"
-        ? "connections.needsReconnect"
+        ? "needsReconnect"
         : null;
   return (
     <div className={compact ? "contents" : stack}>
@@ -255,16 +260,19 @@ function SeoConnectionControl({
       <p
         key="note"
         role="status"
-        className={cn(NOTE_CLASS, compact ? "basis-full text-xs" : "text-sm")}
+        className={cn(
+          NOTE_CLASS,
+          compact ? "order-last basis-full text-xs" : "text-sm",
+        )}
       >
-        {note ? t(note, { provider: name }) : null}
+        {note ? message(note) : null}
       </p>
       {ownError ? (
         <p
           role="alert"
           className={cn(
             "text-destructive",
-            compact ? "basis-full text-xs" : "text-sm",
+            compact ? "order-last basis-full text-xs" : "text-sm",
           )}
         >
           {ownError}

@@ -14,10 +14,9 @@ import { cn } from "@/lib/utils";
 interface ShareButtonProps {
   url: URL;
   className?: string;
-  disabled?: boolean;
 }
 
-export function ShareButton({ url, className, disabled }: ShareButtonProps) {
+export function ShareButton({ url, className }: ShareButtonProps) {
   const t = useTranslations("Components.ShareButton");
   const network = useCoreNetwork();
 
@@ -39,7 +38,6 @@ export function ShareButton({ url, className, disabled }: ShareButtonProps) {
       size="icon"
       onClick={handleShare}
       className={cn(className)}
-      disabled={disabled}
       aria-label={t("share")}
     >
       <Share />

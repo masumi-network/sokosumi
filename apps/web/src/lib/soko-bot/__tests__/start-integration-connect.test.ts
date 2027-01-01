@@ -22,6 +22,26 @@ describe("startSokoBotConnect", () => {
     vi.unstubAllGlobals();
   });
 
+  it("takes GitHub links to the right bot for access selection before OAuth", async () => {
+    await startSokoBotConnect("GitHub", { botId: BOT_ID });
+    expect(assign).toHaveBeenCalledWith(`/soko-bots/${BOT_ID}?connect=github`);
+    await startSokoBotConnect("github");
+    expect(assign).toHaveBeenCalledWith("/personal-assistant?connect=github");
+    expect(connectMock).not.toHaveBeenCalled();
+  });
+
+  it("preserves the chat return path through the GitHub access choice", async () => {
+    const returnTo = "/chat/rooms/one?thread=2";
+    await startSokoBotConnect("github", { returnTo });
+    const search = "?connect=github&next=%2Fchat%2Frooms%2Fone%3Fthread%3D2";
+    expect(assign).toHaveBeenCalledWith(`/personal-assistant${search}`);
+    vi.stubGlobal("location", { origin: "https://app.test", search, assign });
+    connectMock.mockResolvedValue({ ok: true, value: { redirectUrl: "r" } });
+    await startSokoBotConnect("github", { githubAccess: "read_only" });
+    const url = new URL(connectMock.mock.calls[0][0].returnUrl);
+    expect(url.searchParams.get("next")).toBe(returnTo);
+  });
+
   it("stores a shared bot for the callback and leaves for Composio", async () => {
     connectMock.mockResolvedValue({ ok: true, value: { redirectUrl: "r" } });
     await expect(

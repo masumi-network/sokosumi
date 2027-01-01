@@ -41,6 +41,31 @@ describe("creditsPerImageCents", () => {
     ).toBe(15);
   });
 
+  it("adds no credit to a price that is a whole number of cents", () => {
+    for (const [unitPriceUsd, credits] of [
+      [0.07, 7],
+      [0.14, 14],
+      [0.28, 28],
+      [0.55, 55],
+    ] as const) {
+      const byUnit = { unit: "images", unitPriceUsd };
+      const byTier = {
+        unit: "units",
+        unitPriceUsd: 1,
+        perImageUsd: { "1K": unitPriceUsd },
+      };
+      expect(creditsPerImageCents(byUnit, SQUARE_1K)).toBe(credits);
+      expect(creditsPerImageCents(byTier, SQUARE_1K)).toBe(credits);
+    }
+    // 512x384 is 0.196608 megapixels: exactly $1.92.
+    expect(
+      creditsPerImageCents(
+        { unit: "megapixels", unitPriceUsd: 9.765625 },
+        { aspectRatio: "4:3", resolution: "0.5K" },
+      ),
+    ).toBe(192);
+  });
+
   it("scales an area-priced unit by the frame the studio asks for", () => {
     // 1024x1024 is 1.048576 megapixels, so $0.03/MP rounds up to 4 credits.
     expect(

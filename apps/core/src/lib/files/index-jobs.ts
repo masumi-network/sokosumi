@@ -240,11 +240,6 @@ export interface LeasedFileIndexJob {
 }
 
 /**
- * Take one runnable job under a lease. `updateMany` on the id plus the state
- * it was read in is the compare-and-set: two runners racing for the same row
- * produce one winner and one zero-count loser.
- */
-/**
  * Bring long-FAILED suggestion jobs back, a bounded number of times.
  *
  * `leaseNextFileIndexJob` leases QUEUED and expired-LEASED rows only.
@@ -408,6 +403,11 @@ export async function backfillMissingSuggestionJobs(input?: {
   return queued;
 }
 
+/**
+ * Take one runnable job under a lease. `updateMany` on the id plus the state
+ * it was read in is the compare-and-set: two runners racing for the same row
+ * produce one winner and one zero-count loser.
+ */
 export async function leaseNextFileIndexJob(input: {
   pipeline?: FileIndexJobPipeline;
   /** Only this file's job: a fixture's setup leaves everyone else's queue alone. */

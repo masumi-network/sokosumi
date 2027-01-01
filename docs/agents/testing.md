@@ -7,7 +7,7 @@ A `*.postgres.test.ts` also follows [PostgreSQL tests](./concurrency.md#postgres
 
 ## Check a PR before it is ready
 
-`pnpm check:pr` checks the changes since the merge base with `origin/main`. It needs Docker, and prints each step's result, time and log. `pnpm check:pr:instabox` runs the same check for your commits (it refuses uncommitted changes) on a new [instabox](https://instabox.sh) machine and deletes it after. It starts from the snapshot `sokosumi-check-pr` (`CHECK_PR_SNAPSHOT` names another), saved after a check on `main`. Its Turbo cache keeps the run short: save it again from a machine that just checked a recent `main` when most suites run uncached.
+`pnpm check:pr` checks the changes since the merge base with `origin/main`. It prints each step's result, time and log. PostgreSQL runs in Docker; without Docker it starts a temporary server from Homebrew's `postgresql@17` and `pgvector`, and deletes it after. `pnpm check:pr:instabox` runs the same check for your commits (it refuses uncommitted changes) on a new [instabox](https://instabox.sh) machine and deletes it after. It starts from the snapshot `sokosumi-check-pr` (`CHECK_PR_SNAPSHOT` names another), saved after a check on `main`. Its Turbo cache keeps the run short: save it again from a machine that just checked a recent `main` when most suites run uncached.
 
 | Step        | Runs                                                                                                                    |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------- |

@@ -312,10 +312,10 @@ describe("SEO audit first run", () => {
 
     const warning = await start();
     await user.click(
-      within(warning).getByRole("button", { name: "Google connections" }),
+      within(warning).getByRole("button", { name: "Analytics connections" }),
     );
     const settings = await screen.findByRole("dialog", {
-      name: "Google connections",
+      name: "Analytics connections",
     });
     const section = within(settings).getByRole("region", {
       name: "Search Console",
@@ -834,7 +834,6 @@ describe("SEO audit first run", () => {
     expect(
       screen.getAllByRole("button", { name: "Connect Google" }),
     ).toHaveLength(1);
-    expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
   });
 
   it("keeps the Google step current while the free first check waits to start", async () => {
@@ -902,7 +901,6 @@ describe("SEO audit first run", () => {
     expect(primaryButtons(setup)).toEqual(["Run full audit"]);
     // The connected account is a completed step; the check is the primary action.
 
-    expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
     expect(
       screen.queryByRole("heading", { name: copy.agent.nextTitle }),
     ).toBeNull();
@@ -945,7 +943,6 @@ describe("SEO audit first run", () => {
     });
     await renderWorkspace(workspace);
     // The check needs no more input, so the wait is the time for the statistics.
-    expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
     const setup = screen.getByTestId("seo-setup");
     // The settings are in the account card's menu: no second button stands under the card.
     expect(
@@ -954,7 +951,7 @@ describe("SEO audit first run", () => {
       }),
     ).toBeVisible();
     expect(
-      within(setup).queryByRole("button", { name: "Google connections" }),
+      within(setup).queryByRole("button", { name: "Analytics connections" }),
     ).toBeNull();
     expect(within(setup).getByText(copy.setup.checkRunning)).toBeVisible();
     expect(primaryButtons(setup)).toEqual([]);
@@ -991,11 +988,11 @@ describe("SEO audit first run", () => {
       expect(button).not.toHaveAttribute("aria-disabled");
     await user.click(screen.getByRole("button", { name: copy.runMenu.label }));
     expect(
-      screen.getByRole("menuitem", { name: /^Light audit/ }),
+      screen.getByRole("menuitem", { name: "Targeted checks" }),
     ).not.toHaveAttribute("aria-disabled");
     expect(
-      screen.getByRole("menuitem", { name: /^Custom check/ }),
-    ).not.toHaveAttribute("aria-disabled");
+      screen.queryByRole("menuitem", { name: /^(Light audit|Custom check)/ }),
+    ).toBeNull();
     await user.click(
       screen.getByRole("menuitem", { name: copy.monitor.create }),
     );
@@ -1038,7 +1035,7 @@ describe("SEO audit first run", () => {
     // Nothing is measured yet: one card asks for the sync, and no second empty card asks again.
     expect(screen.queryByText(copy.queries.notSynced)).toBeNull();
     expect(
-      screen.getAllByRole("button", { name: "Google connections" }),
+      screen.getAllByRole("button", { name: "Analytics connections" }),
     ).toHaveLength(1);
   });
 
@@ -1066,11 +1063,12 @@ describe("SEO audit first run", () => {
       const pageId = workspace.pages[0].id;
       await renderWorkspace(workspace, count === 1 ? "?pageId=" + pageId : "");
       const verdict = await screen.findByTestId("seo-agent-verdict");
-      if (count === 1)
-        expect(
-          await screen.findByTestId("seo-plan-inline-chat"),
-        ).toContainElement(verdict);
-      expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
+      expect(
+        await screen.findByTestId("seo-plan-inline-chat"),
+      ).toContainElement(verdict);
+      expect(
+        screen.queryByRole("button", { name: "Ask the SEO agent" }),
+      ).toBeNull();
       expect(screen.queryByTestId("seo-agent-statistics")).toBeNull();
     },
   );
@@ -1152,7 +1150,6 @@ describe("SEO audit first run", () => {
     expect(
       await screen.findByText(copy.agent.analyticsNotice.title),
     ).toBeVisible();
-    expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
   });
 
   it("asks for the account on the Traffic tab while no account is connected", async () => {
@@ -1166,7 +1163,7 @@ describe("SEO audit first run", () => {
       }),
     });
     await renderWorkspace(workspace, "?tab=traffic");
-    // The sentence names the button under it ("Set up statistics"), not the button of the Agent banner.
+    // The sentence names the button under it ("Set up statistics").
     expect(
       await screen.findByText(copy.overview.trafficSetupBody),
     ).toBeVisible();
@@ -1830,7 +1827,7 @@ describe("SEO agent chat", () => {
     ).toBeVisible();
   });
 
-  it("offers the agent from one floating button on every tab, and reads no conversation before it is pressed", async () => {
+  it("offers the agent from one floating button on other tabs, and reads no conversation before it is pressed", async () => {
     const user = userEvent.setup();
     const workspace = chatWorkspace();
     const reads = vi.fn();
@@ -1840,9 +1837,8 @@ describe("SEO agent chat", () => {
         return Response.json({ sharing: "personal", turns: [] });
       },
     });
-    await renderWorkspace(workspace);
-    // The result card has no question field: the button is the one way to the agent.
-    await screen.findByTestId("seo-agent-verdict");
+    await renderWorkspace(workspace, "?tab=keywords");
+    await screen.findByRole("button", { name: copy.chat.title });
     expect(screen.queryByLabelText("Your question")).toBeNull();
     expect(
       screen.getAllByRole("button", { name: copy.chat.title }),
@@ -1879,7 +1875,7 @@ describe("SEO agent chat", () => {
     network(workspace, {
       chat: () => Response.json({ sharing: "personal", turns: [saved] }),
     });
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const sheet = await openChat(userEvent.setup());
     expect(
       await within(sheet).findByText(/The <title> is 82 characters\./),
@@ -1902,7 +1898,7 @@ describe("SEO agent chat", () => {
         return Response.json(turns[0]);
       },
     });
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const box = within(await openChat(userEvent.setup())).getByLabelText(
       "Your question",
     );
@@ -1939,7 +1935,7 @@ describe("SEO agent chat", () => {
             })
           : Response.json({ sharing: "personal", turns: [] }),
     });
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const sheet = await openChat(user);
     const box = within(sheet).getByLabelText("Your question");
     await user.type(box, "Why did clicks fall?");
@@ -1981,7 +1977,7 @@ describe("SEO agent chat", () => {
     // The audited page's own row is in the same list; it is no competitor.
     workspace.competitors = [{ ...rival, id: "own", role: "page" }];
     network(workspace);
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const user = userEvent.setup();
     const sheet = await openChat(user);
     expect(
@@ -1996,7 +1992,7 @@ describe("SEO agent chat", () => {
     ).toBeNull();
     cleanup();
     workspace.competitors.push(rival);
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     expect(
       await within(await openChat(user)).findByRole("button", {
         name: copy.agent.prompts.competitors,
@@ -2018,7 +2014,7 @@ describe("SEO agent chat", () => {
         return Response.json(turns[0]);
       },
     });
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const sheet = await openChat(user);
     await user.click(
       await within(sheet).findByRole("button", {
@@ -2061,7 +2057,7 @@ describe("SEO agent chat", () => {
     network(workspace, {
       chat: () => Response.json({ sharing: "personal", turns: [failed] }),
     });
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const sheet = await openChat(user);
     expect(
       await within(sheet).findByRole("button", {
@@ -2097,7 +2093,7 @@ describe("SEO agent chat", () => {
         return Response.json(answered);
       },
     });
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const sheet = await openChat(user);
     expect(await within(sheet).findAllByText(copy.chat.failed)).toHaveLength(2);
     // One button: a re-ask of the teammate's question would carry the reader's name.
@@ -2116,7 +2112,7 @@ describe("SEO agent chat", () => {
     const workspace = chatWorkspace();
     network(workspace, {});
     vi.mocked(window.matchMedia).mockImplementation(() => media(false));
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const sheet = await openChat(user);
     await waitFor(() =>
       expect(
@@ -2136,7 +2132,7 @@ describe("SEO agent chat", () => {
         return Response.json({ sharing: "personal", turns: [running] });
       },
     });
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const first = await openChat(user);
     await within(first).findByText("Earlier");
     // A turn in flight takes no second question: Enter sends nothing.
@@ -2171,7 +2167,7 @@ describe("SEO agent chat", () => {
         return Response.json(turns[0]);
       },
     });
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const sheet = await openChat(user);
     const box = within(sheet).getByLabelText("Your question");
     await user.type(box, "First{Enter}");
@@ -2200,7 +2196,7 @@ describe("SEO agent chat", () => {
         });
       },
     });
-    await renderWorkspace(workspace);
+    await renderWorkspace(workspace, "?tab=keywords");
     const sheet = await openChat(userEvent.setup());
     const box = within(sheet).getByLabelText("Your question");
     const first = "a".repeat(2_500);

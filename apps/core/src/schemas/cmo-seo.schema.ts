@@ -31,8 +31,10 @@ export type CmoSeoEvidence = z.infer<typeof cmoSeoEvidenceSchema>;
 /** What a change that went live did, once Google has data for the weeks after it. */
 export const cmoSeoImpactSchema = z
   .object({
-    /** waiting: the weeks after the change are not complete yet. */
-    /** up, down: the page's clicks moved that way against the rest of the site. */
+    /**
+     * waiting: the weeks after the change are not complete yet.
+     * up, down: the page's clicks moved that way against the rest of the site.
+     */
     state: z.enum(["waiting", "up", "down", "no_effect", "not_measurable"]),
     changedAt: at,
     /** The compared weeks; null until Google has crawled the change. */

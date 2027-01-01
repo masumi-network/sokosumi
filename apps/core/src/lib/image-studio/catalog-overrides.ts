@@ -407,8 +407,7 @@ function imageModelOverrides(): ImageModelOverride[] {
  * Ids rather than endpoints because this is what a client sorts on, and they are
  * pinned here so a rename upstream cannot silently empty the shortlist. Asserted
  * against the resolved catalog in tests.
- */
-/**
+ *
  * fal publishes no usage or popularity figure. `GET /v1/models` rows carry only
  * `highlighted`, `pinned`, `tags` and `is_favorited` (the caller's own), and the
  * usage endpoint reports the calling account's spend, not the platform's. So

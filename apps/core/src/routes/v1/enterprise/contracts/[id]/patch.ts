@@ -16,6 +16,10 @@ import {
   jsonEnterpriseErrorResponse,
   jsonEnterpriseSuccessResponse,
 } from "@/helpers/openapi";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -155,26 +159,36 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           : optionalOneTimeCreditsToCents(body.oneTimeCredits)
         : undefined;
 
-    const updated = await prisma.enterpriseContract.update({
-      where: { id },
-      data: {
-        ...(body.periods !== undefined && { periodCount: body.periods }),
-        ...(body.seats !== undefined && { seats: body.seats }),
-        ...(centsPerMonth !== undefined && { centsPerMonth }),
-        ...(oneTimeCents !== undefined && { oneTimeCents }),
-        ...(body.oneTimeExpiresAt !== undefined && {
-          oneTimeExpiresAt: body.oneTimeExpiresAt,
+    let updated;
+    try {
+      updated = requireWrittenRow(
+        await prisma.enterpriseContract.update({
+          // Activation may have won since the read above.
+          where: { id, status: EnterpriseContractStatus.draft },
+          data: {
+            ...(body.periods !== undefined && { periodCount: body.periods }),
+            ...(body.seats !== undefined && { seats: body.seats }),
+            ...(centsPerMonth !== undefined && { centsPerMonth }),
+            ...(oneTimeCents !== undefined && { oneTimeCents }),
+            ...(body.oneTimeExpiresAt !== undefined && {
+              oneTimeExpiresAt: body.oneTimeExpiresAt,
+            }),
+            ...(body.paymentReference !== undefined && {
+              paymentReference: body.paymentReference,
+            }),
+            ...(body.notes !== undefined && { notes: body.notes }),
+            ...(body.externalReference !== undefined && {
+              externalReference: body.externalReference,
+            }),
+          },
+          include: enterpriseContractOrganizationSelect,
         }),
-        ...(body.paymentReference !== undefined && {
-          paymentReference: body.paymentReference,
-        }),
-        ...(body.notes !== undefined && { notes: body.notes }),
-        ...(body.externalReference !== undefined && {
-          externalReference: body.externalReference,
-        }),
-      },
-      include: enterpriseContractOrganizationSelect,
-    });
+      );
+    } catch (error) {
+      if (isPrismaRecordNotFoundError(error))
+        throw conflict("Enterprise contract is no longer a draft; reload it");
+      throw error;
+    }
 
     return ok(
       c,

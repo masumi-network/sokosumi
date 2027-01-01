@@ -56,6 +56,7 @@ import { createSeoConsoleExportsRouter } from "./console-exports";
 import { createSeoCrawlContinuationsRouter } from "./crawl-continuations";
 import { createSeoPageChangesRouter } from "./page-changes";
 import { createSeoStatisticsRouter } from "./statistics";
+import { createSeoWebAnalyticsRouter } from "./web-analytics";
 
 export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
   const app = new OpenAPIHonoWithAuth({
@@ -495,6 +496,7 @@ export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
     },
   );
   app.route("/statistics", createSeoStatisticsRouter(ownerKind));
+  app.route("/web-analytics", createSeoWebAnalyticsRouter(ownerKind));
   app.route("/", createSeoPageChangesRouter(ownerKind));
   app.route("/", createSeoBrandTermsRouter(ownerKind));
   app.route("/", createSeoBriefRouter(ownerKind));

@@ -367,23 +367,18 @@ function Words({
   entry,
   count,
   seed,
-  big = false,
 }: {
   entry: Entry;
   count: number;
   seed: number;
-  big?: boolean;
 }) {
   const text = entry.draft ? plainText(entry.draft) : "";
   return text ? (
-    <span
-      className={big ? "mw-text big" : "mw-text"}
-      style={{ maxHeight: `${(count + 2) * 1.35}em` }}
-    >
+    <span className="mw-text" style={{ maxHeight: `${(count + 2) * 1.35}em` }}>
       {text}
     </span>
   ) : (
-    <Lines count={count} seed={seed} big={big} />
+    <Lines count={count} seed={seed} />
   );
 }
 

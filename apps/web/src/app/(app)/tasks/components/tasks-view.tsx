@@ -156,7 +156,6 @@ interface TasksBoardProps extends TasksBoardModelProps {
   canCreateTask: boolean;
   density: TasksDensity;
   shownSort: TasksSort;
-  /** The server has no Tasks at all. */
   /** No Tasks, and no search or filter that hides them. */
   nothingYet: boolean;
   onClearFilters: () => void;

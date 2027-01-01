@@ -5,7 +5,6 @@ import {
   Check,
   MoreHorizontal,
   Settings2,
-  TriangleAlert,
   Unplug,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -30,28 +29,23 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSession } from "@/lib/auth/auth.client";
+import {
+  SEO_GOOGLE_PROVIDERS,
+  type SeoGoogleProvider,
+} from "@/lib/seo/connection-provider";
 import { cn } from "@/lib/utils";
 import { SeoConnectionButton } from "./seo-connection-button";
 import { SeoGoogleAvatar } from "./seo-google-avatar";
 import {
   type SeoConnection,
-  type SeoConnectionProvider,
   type SeoGoogleAccount,
   seoConnectionAccount,
   useSeoConnection,
 } from "./use-seo-connection";
 
-/** Search Console first: it is the first Google approval and the one most views need. */
-export const SEO_GOOGLE_SOURCES: SeoConnectionProvider[] = [
-  "search_console",
-  "ga4",
-];
-
 type GoogleAccountsProps = {
   /** Opens the statistics settings. Left out where the card is inside them. */
   onSettings?: () => void;
-  /** Connected sources whose account has no property for these pages: no data can load from them. */
-  withoutData?: readonly SeoConnectionProvider[];
 };
 
 /**
@@ -74,19 +68,16 @@ export function SeoGoogleAccounts(props: GoogleAccountsProps) {
   );
 }
 
-function SeoGoogleAccountsCard({
-  onSettings,
-  withoutData = [],
-}: GoogleAccountsProps) {
+function SeoGoogleAccountsCard({ onSettings }: GoogleAccountsProps) {
   const t = useTranslations("App.Seo");
   const models = {
     search_console: useSeoConnection("search_console"),
     ga4: useSeoConnection("ga4"),
-  } satisfies Record<SeoConnectionProvider, SeoConnection>;
+  } satisfies Record<SeoGoogleProvider, SeoConnection>;
   const [menu, setMenu] = useState(false);
-  const [asking, setAsking] = useState<SeoConnectionProvider | null>(null);
+  const [asking, setAsking] = useState<SeoGoogleProvider | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const connected = SEO_GOOGLE_SOURCES.filter(
+  const connected = SEO_GOOGLE_PROVIDERS.filter(
     (provider) => models[provider].status.data?.status === "connected",
   );
   const accounts = connected.map((provider) =>
@@ -97,11 +88,11 @@ function SeoGoogleAccountsCard({
   const account = accounts.every((item) => item !== null)
     ? (accounts[0] ?? null)
     : null;
-  const busy = SEO_GOOGLE_SOURCES.some(
+  const busy = SEO_GOOGLE_PROVIDERS.some(
     (provider) => models[provider].busy !== null,
   );
-  const errors = SEO_GOOGLE_SOURCES.map((provider) => models[provider].error);
-  const name = (provider: SeoConnectionProvider) => t(`statistics.${provider}`);
+  const errors = SEO_GOOGLE_PROVIDERS.map((provider) => models[provider].error);
+  const name = (provider: SeoGoogleProvider) => t(`statistics.${provider}`);
   return (
     <div
       className="content-rise bg-background @container w-full min-w-0 max-w-full overflow-hidden rounded-lg border"
@@ -193,14 +184,13 @@ function SeoGoogleAccountsCard({
             </DropdownMenu>
           ) : null}
         </div>
-        {SEO_GOOGLE_SOURCES.map((provider) => (
+        {SEO_GOOGLE_PROVIDERS.map((provider) => (
           <SourceRow
             key={provider}
             provider={provider}
             name={name(provider)}
             model={models[provider]}
             shown={account}
-            withoutData={withoutData.includes(provider)}
           />
         ))}
       </div>
@@ -209,7 +199,7 @@ function SeoGoogleAccountsCard({
           {errors.map((error, index) =>
             error ? (
               <p
-                key={SEO_GOOGLE_SOURCES[index]}
+                key={SEO_GOOGLE_PROVIDERS[index]}
                 role="alert"
                 className="text-destructive text-sm"
               >
@@ -268,28 +258,23 @@ function SourceRow({
   name,
   model,
   shown,
-  withoutData,
 }: {
-  provider: SeoConnectionProvider;
+  provider: SeoGoogleProvider;
   name: string;
   model: SeoConnection;
   /** The account the card's top row names. */
   shown: SeoGoogleAccount | null;
-  withoutData: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const status = model.status.data?.status;
   const connected = status === "connected";
   // Only a status that was read says "not connected". A failed read or an approval in
   // progress has no state here: the button and the error below say what it is.
-  const noData = connected && withoutData;
-  const state = noData
-    ? "connections.connectedNoData"
-    : connected
-      ? "connections.connectedShort"
-      : status === "not_connected"
-        ? "connections.notConnected"
-        : null;
+  const state = connected
+    ? "connections.connectedShort"
+    : status === "not_connected"
+      ? "connections.notConnected"
+      : null;
   const account = seoConnectionAccount(model.status.data);
   // Another Google account than the one on top: the row names it.
   const own = account && account.email !== shown?.email ? account.email : null;
@@ -302,18 +287,12 @@ function SourceRow({
         aria-hidden
         className={cn(
           "flex size-5 shrink-0 items-center justify-center rounded-full",
-          connected &&
-            !noData &&
-            "bg-semantic-success text-semantic-success-foreground",
+          connected && "bg-semantic-success text-semantic-success-foreground",
           state === "connections.notConnected" &&
             "border-muted-foreground border border-dashed",
         )}
       >
-        {noData ? (
-          <TriangleAlert className="text-status-warning size-4" />
-        ) : connected ? (
-          <Check className="size-3" strokeWidth={3} />
-        ) : null}
+        {connected ? <Check className="size-3" strokeWidth={3} /> : null}
       </span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
         {/* A basis keeps room for the description, so the button wraps under it on a phone
@@ -321,19 +300,8 @@ function SourceRow({
         <div className="min-w-0 flex-1 basis-40">
           <p className="text-sm">
             {name}
-            {state && !noData ? (
-              <span className="sr-only">: {t(state)}</span>
-            ) : null}
+            {state ? <span className="sr-only">: {t(state)}</span> : null}
           </p>
-          {/* The region stays mounted, so a check that ends without a property is announced. */}
-          <div role="status">
-            {noData && state ? (
-              <p className="text-xs">
-                <span className="sr-only">{name}: </span>
-                {t(state)}
-              </p>
-            ) : null}
-          </div>
           <p className="text-muted-foreground break-words text-xs">
             {own ?? t(`statistics.measures.${provider}`)}
           </p>

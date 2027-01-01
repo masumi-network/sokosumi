@@ -1,15 +1,12 @@
 "use client";
 
-import { FolderKanban } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useRef } from "react";
+import { useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
-import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { useProjectScopeRequiredCleanup } from "@/hooks/effects/use-project-scope-required-cleanup";
 import { useRequireProjectScope } from "@/hooks/effects/use-require-project-scope";
-import { cn } from "@/lib/utils";
 
 import {
   type ProjectPickerPage,
@@ -47,13 +44,11 @@ export function RequireProjectScope(
  * pending) to Create project for an empty workspace. Create seeds a required
  * request before opening Create. Choosing or creating writes the scope back
  * into the URL the way every other scoped page does. Explicit user-initiated
- * actions can use autoOpen or RequireProjectScope to open it on mount before
- * that query has settled.
+ * actions can use RequireProjectScope to open it on mount before that query
+ * has settled.
  */
 export function ProjectScopeRequired({
-  autoOpen = false,
   body,
-  children,
   createActionLabel,
   headerSlot,
   onCreated,
@@ -61,18 +56,9 @@ export function ProjectScopeRequired({
   page,
   pageTitle,
   testId,
-  title,
   variant = "prompt",
 }: {
-  /**
-   * Opt into opening the header's project selector on mount for an explicit
-   * action that needs a project, even before project availability is known.
-   * Page navigation never opens it, regardless of project availability.
-   */
-  autoOpen?: boolean;
   body: string;
-  /** Backdrop under an `autoOpen` selector; a project tile when it has none. */
-  children?: React.ReactNode;
   /** Offers project creation as an explicit second entry point. */
   createActionLabel?: string;
   /** A tabbed page's own header takes the picker's controls in this node. */
@@ -84,13 +70,10 @@ export function ProjectScopeRequired({
   /** The picker then renders the page's header, with this title. */
   pageTitle?: string;
   testId?: string;
-  title?: string;
   variant?: "prompt" | "action";
 }) {
-  const headingId = useId();
   const t = useTranslations("App.ProjectScope");
   const { isPending, hasProjects } = useHasAnyScopeProject();
-  const shouldAutoOpen = autoOpen === true;
   const shouldCreateProject = !isPending && !hasProjects;
   const cancelRequest = useRef<ReturnType<typeof openProjectScope> | null>(
     null,
@@ -110,7 +93,7 @@ export function ProjectScopeRequired({
     }
   }
 
-  if (variant === "prompt" && !shouldAutoOpen) {
+  if (variant === "prompt") {
     return (
       <ProjectScopePicker
         body={body}
@@ -124,66 +107,23 @@ export function ProjectScopeRequired({
     );
   }
 
-  const Wrapper = variant === "action" ? "div" : "section";
-
   return (
-    <Wrapper
-      aria-labelledby={variant === "prompt" && title ? headingId : undefined}
-      className={
-        variant === "action"
-          ? // The host lays the buttons out with its own siblings (Studio hero).
-            "contents"
-          : // A panel, so the tile and the backdrop's cards sit on a surface, not the page.
-            cn(
-              HOLDER_CLASS,
-              "flex w-full min-w-0 flex-col items-center py-10 text-center sm:py-16",
-            )
-      }
-      data-testid={testId}
-    >
-      {shouldAutoOpen ? (
-        <RequireProjectScope reason={body} onSelect={onSelect} />
-      ) : null}
-      {variant === "prompt" ? (
-        <>
-          {children ?? (
-            <span
-              aria-hidden
-              className="bg-background border-border text-muted-foreground flex size-10 items-center justify-center rounded-lg border"
-            >
-              <FolderKanban className="size-5" />
-            </span>
-          )}
-          {title ? (
-            <h2
-              id={headingId}
-              className="mt-8 text-2xl font-light tracking-tight text-balance"
-            >
-              {title}
-            </h2>
-          ) : null}
-          <p className="text-muted-foreground mt-3 max-w-md text-sm leading-relaxed text-pretty">
-            {body}
-          </p>
-        </>
-      ) : null}
+    // The host lays the buttons out with its own siblings (Studio hero).
+    <div className="contents" data-testid={testId}>
       {/* Empty workspaces offer Create in the switcher, so go straight to create. */}
-      {!shouldAutoOpen ? (
-        <Button
-          className={variant === "prompt" ? "mt-6" : undefined}
-          data-testid="project-scope-select-button"
-          onClick={(event) =>
-            handleProjectAction(event.currentTarget, shouldCreateProject)
-          }
-          type="button"
-          variant="primary"
-        >
-          {shouldCreateProject
-            ? (createActionLabel ?? t("create"))
-            : t("selectProject")}
-        </Button>
-      ) : null}
-      {createActionLabel && !shouldAutoOpen && !isPending && hasProjects ? (
+      <Button
+        data-testid="project-scope-select-button"
+        onClick={(event) =>
+          handleProjectAction(event.currentTarget, shouldCreateProject)
+        }
+        type="button"
+        variant="primary"
+      >
+        {shouldCreateProject
+          ? (createActionLabel ?? t("create"))
+          : t("selectProject")}
+      </Button>
+      {createActionLabel && !isPending && hasProjects ? (
         <Button
           onClick={(event) => handleProjectAction(event.currentTarget, true)}
           type="button"
@@ -192,7 +132,7 @@ export function ProjectScopeRequired({
           {createActionLabel}
         </Button>
       ) : null}
-    </Wrapper>
+    </div>
   );
 }
 

@@ -7,6 +7,7 @@ import {
 } from "@sokosumi/database";
 import { convertCentsToCredits } from "@sokosumi/utils";
 
+import { escapeHtml } from "@sokosumi/utils/html";
 import { sendEmail } from "@/clients/email.client";
 import { masumiClients } from "@/clients/masumi";
 import { getWebAppBaseUrl } from "@/config/env";
@@ -96,15 +97,6 @@ async function persistSweepKeyset(
   } catch {
     // Cursor persistence is best-effort; never fail a sweep tick.
   }
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 export interface ThirdPartySpendNoticeInput {

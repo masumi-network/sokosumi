@@ -73,7 +73,9 @@ export function OrganizationSeatsCard({
   );
   const formatter = useFormatter();
   const committedSeats = scheduledReduction?.seats ?? currentSeats;
-  const syncKey = `${organizationId}:${committedSeats}`;
+  // Both counts: a renewal can lower the purchased one to the committed one,
+  // and an open dialog would then confirm another change than it shows.
+  const syncKey = `${organizationId}:${currentSeats}:${committedSeats}`;
   const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
   const [targetSeats, setTargetSeats] = useState<number | null>(committedSeats);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -262,6 +264,7 @@ function SeatChangeDialogContent({
     setIsUpdating(true);
     try {
       const result = await updateOrganizationSubscriptionSeats({
+        expectedCurrentSeats: currentSeats,
         organizationId,
         seats,
       });

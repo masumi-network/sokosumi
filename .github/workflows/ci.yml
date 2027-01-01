@@ -59,6 +59,7 @@ jobs:
       # filter output still runs the leg.
       packages: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages-database == 'true' || steps.filter.outputs.packages }}
       packages-database: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages-database }}
+      biome: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.biome }}
       cli: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.cli }}
       local-env: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.local-env }}
       agent-db: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.agent-db }}
@@ -206,13 +207,21 @@ jobs:
   # passing fails the job until its line goes. Preprod tests run only on this
   # layout (`onSplitLayout` in `apps/core/src/test/split-layout.ts`);
   # `SPLIT_LAYOUT_RUN` refuses to start off the split layout, so they cannot
-  # skip here. One job: a second one ran the same command on the same layout.
-  core-postgres:
-    name: Test Core PostgreSQL
+  # skip here.
+  #
+  # Two Vitest shards, each with its own database. The other suites run in
+  # shard 1 only, and `core-postgres` below reports the required check.
+  core-postgres-shard:
+    name: Core PostgreSQL shard ${{ matrix.shard }}
     needs: changes
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.core != 'false' }}
     runs-on: ubuntu-latest
     permissions: *turbo-permissions
+    strategy:
+      # A failure in one shard does not hide the other's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
       DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi"
@@ -242,6 +251,7 @@ jobs:
           --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off' > /tmp/postgres.log 2>&1 &
 
       - name: Start Redis
+        if: matrix.shard == 1
         run: >-
           nohup docker run --name redis --publish 6379:6379
           redis:8-alpine > /tmp/redis.log 2>&1 &
@@ -317,14 +327,14 @@ jobs:
         run: |
           SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
-            --passWithNoTests=false --maxWorkers=100%
+            --passWithNoTests=false --maxWorkers=100% --shard=${{ matrix.shard }}/2
 
       # Only the listed files. They are expected to fail, so Vitest's exit
       # code is not the verdict: the check after it requires every listed
       # file to have run and failed. Also runs when the step above failed,
       # so one run reports both.
       - name: Check the pending files still fail on the split layout
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         run: |
           report="$RUNNER_TEMP/split-layout-pending.json"
           log="$RUNNER_TEMP/split-layout-pending.log"
@@ -342,7 +352,7 @@ jobs:
 
       # Core's Lua scripts against a real Redis. They skip in `Test Core`.
       - name: Test Core against Redis
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         env:
           REDIS_TEST_URL: "redis://localhost:6379"
         run: |
@@ -352,7 +362,7 @@ jobs:
       # The suites of `@sokosumi/database` that need the built baselines.
       # `vitest run` ignores a name that matches nothing, so check each first.
       - name: Test the database package against PostgreSQL
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         run: |
           files=(
             src/client.postgres.test.ts
@@ -367,7 +377,7 @@ jobs:
 
       # PREPARE resolves converted SQL against the split schemas without executing it.
       - name: Prepare raw SQL on the split layout
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         run: pnpm --filter core exec tsx scripts/prepare-raw-sql.ts
 
       - name: Print live PostgreSQL lock sample and limits
@@ -385,9 +395,30 @@ jobs:
               -c 'SHOW max_locks_per_transaction' -c 'SHOW max_pred_locks_per_transaction' || true
           fi
 
+  # The required check. A path-filtered skip of the shards passes; a failed or
+  # cancelled shard fails it. `always()`: a skipped check would satisfy the
+  # ruleset after a cancel.
+  core-postgres:
+    name: Test Core PostgreSQL
+    needs: [changes, core-postgres-shard]
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check shard results
+        env:
+          CORE: ${{ needs.changes.outputs.core }}
+          CHANGES: ${{ needs.changes.result }}
+          SHARDS: ${{ needs.core-postgres-shard.result }}
+        run: |
+          case "$CORE:$CHANGES:$SHARDS" in
+            *:*:success | false:success:skipped) exit 0 ;;
+          esac
+          echo "::error::Core PostgreSQL failed (core: $CORE, changes: $CHANGES, shards: $SHARDS)"
+          exit 1
+
   # One job for the same reason as `web`: the unit suite, behind the same
   # `Setup`. Its PostgreSQL suites run beside it
-  # in `Test Core PostgreSQL`, so neither waits on the other.
+  # in the Core PostgreSQL shards, so neither waits on the other.
   core:
     name: Test Core
     needs: changes
@@ -418,7 +449,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: *turbo-permissions
     steps:
-      # Booted in the background, as in `core-postgres` above. The unit tests run
+      # Booted in the background, as in `core-postgres-shard` above. The unit tests run
       # first, so it is long up by the time the job sync test needs it. Not
       # started when the database steps below are skipped.
       - name: Start PostgreSQL
@@ -700,7 +731,7 @@ jobs:
     timeout-minutes: 10
     permissions: *turbo-permissions
     steps:
-      # Booted in the background, as in `core-postgres` above.
+      # Booted in the background, as in `core-postgres-shard` above.
       - *start-postgres
       - *checkout
       - *setup
@@ -737,7 +768,7 @@ jobs:
   biome:
     name: Biome
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.js != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.biome != 'false' }}
     runs-on: ubuntu-latest
     steps:
       # Depth 2 fetches the PR merge commit's base parent (`HEAD^1`) so the

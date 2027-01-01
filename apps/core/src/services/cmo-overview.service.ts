@@ -199,13 +199,6 @@ export interface CmoUpNextItem {
   status: string;
 }
 
-/**
- * Where Hiring Cuso stands, read from the data (ADR 0062): the Brand Brain
- * until a member confirms it, the Marketing strategy until a version is
- * approved, the checkout until his Project has a CMO subscription (ADR 0068),
- * then the accounts until the Project has an active Social connection.
- * CMO's own cookie records that Launch was pressed (ADR 0062).
- */
 /** Hiring Cuso's steps, in order. */
 export const CMO_ONBOARDING_STEPS = [
   "brandBrain",
@@ -216,6 +209,13 @@ export const CMO_ONBOARDING_STEPS = [
 ] as const;
 export type CmoOnboardingStep = (typeof CMO_ONBOARDING_STEPS)[number];
 
+/**
+ * Where Hiring Cuso stands, read from the data (ADR 0062): the Brand Brain
+ * until a member confirms it, the Marketing strategy until a version is
+ * approved, the checkout until his Project has a CMO subscription (ADR 0068),
+ * then the accounts until the Project has an active Social connection.
+ * CMO's own cookie records that Launch was pressed (ADR 0062).
+ */
 export function cmoOnboardingStep(input: {
   brandBrainConfirmed: boolean;
   strategyApproved: boolean;
@@ -372,7 +372,6 @@ export interface CmoOverview {
   comments: Awaited<ReturnType<typeof recentHandledSocialComments>>;
   /** Total handled comments (replied or left for the owner) across all time. */
   commentsTotal?: number;
-  /** This person is in Sokosumi's Ads beta, so CMO offers ad connections. */
   /** Cuso's CMO plan (ADR 0068) and what his Project can spend. */
   billing: CmoBilling & {
     availableCredits: number;
@@ -503,7 +502,6 @@ export function cmoUpNext(
     }));
 }
 
-/** Everything the CMO app shows, in one read, for one member of the business. */
 /**
  * The plan as CMO shows it: a piece a patch skipped (status skipped drops
  * one) is no longer in the month, on any screen.
@@ -564,6 +562,7 @@ function createReadLimiter(concurrency: number): ReadLimit {
   };
 }
 
+/** Everything the CMO app shows, in one read, for one member of the business. */
 export async function getCmoOverview(
   target: CusoTarget,
   now: Date = new Date(),

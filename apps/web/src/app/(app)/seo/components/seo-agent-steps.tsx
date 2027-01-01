@@ -2,7 +2,6 @@
 
 import {
   ArrowRight,
-  ChartColumn,
   ChevronRight,
   type LucideIcon,
   Plug,
@@ -50,11 +49,8 @@ export function SeoStepRow({
   step,
   model,
   first,
-  banner,
   flush = false,
 }: {
-  /** The step stands alone as a banner with this title, not as a row of the step list. */
-  banner?: string;
   step: SeoButtonStep;
   model: SeoWorkspaceModel;
   /** The agent's top proposal carries the one primary button. */
@@ -143,52 +139,29 @@ export function SeoStepRow({
               </Button>
             ) : null,
           ];
-  const Icon = banner ? ChartColumn : STEP_ICONS[step.kind];
-  const Shell = banner ? "div" : "li";
+  const Icon = STEP_ICONS[step.kind];
   return (
-    <Shell
+    <li
       className={cn(
         !flush && HOLDER_ITEM_CLASS,
         "content-rise flex items-start gap-3 p-4",
-        // The one coloured surface of the tab: statistics are missing, and one button sets them up.
-        banner && "bg-chart-3-quinary",
       )}
-      data-testid={banner ? "seo-statistics-banner" : undefined}
     >
       <span
         aria-hidden
-        className={cn(
-          "flex size-8 shrink-0 items-center justify-center rounded-full",
-          banner
-            ? // On a phone the title and the button need the width of the mark to share one row.
-              "bg-semantic-warning text-semantic-warning-foreground max-sm:hidden"
-            : "bg-quinary text-muted-foreground",
-        )}
+        className="bg-quinary text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full"
       >
         <Icon className="size-4" />
       </span>
       {/* A control that wraps starts on the text edge, not under the icon. */}
       {/* A control with a note or an error has its own line: beside the text it would squeeze the text. */}
       <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-        <div
-          className={cn(
-            "min-w-0 flex-1 basis-48 space-y-0.5",
-            // The banner text cell fills the row, so its button sits at the end; the lines inside keep the measure.
-            banner ? "max-sm:basis-24 *:max-w-prose" : "max-w-prose",
-          )}
-        >
-          {banner ? (
-            <h2 className="text-sm font-semibold">
-              {sync ? t("agent.connectedSearch") : banner}
-            </h2>
-          ) : null}
+        <div className="max-w-prose min-w-0 flex-1 basis-48 space-y-0.5">
           {/* The text and the error share one cell, so the row keeps the height of the taller one. */}
           <div className="grid">
             <p
               className={cn(
                 "col-start-1 row-start-1 text-sm break-words",
-                // On a phone the banner is its title and its button: the sentence stands on the Traffic tab.
-                banner && "text-muted-foreground max-sm:hidden",
                 connectError && "invisible",
               )}
             >
@@ -210,7 +183,7 @@ export function SeoStepRow({
           </div>
         ) : null}
       </div>
-    </Shell>
+    </li>
   );
 }
 

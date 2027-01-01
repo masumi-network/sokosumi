@@ -82,13 +82,6 @@ export const SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES = [
 ] as const satisfies readonly SokoBotCapability[];
 
 /**
- * The tainted tools that stay refused even on work the owner asked for: they
- * reach people or systems beyond the owner's own workspace. The rest — briefing
- * a Coworker, hiring, saving to Files — is what a chained job the owner set
- * out ("research, build the site, have it reviewed") is made of. Social posts
- * are neither: see SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES.
- */
-/**
  * Social tools a tainted turn may still use on work the owner asked for:
  * creating a new post (which waits for a person's approval) and editing
  * unapproved drafts (`DRAFT` or `NEEDS_APPROVAL`; Core refuses tainted edits
@@ -135,6 +128,13 @@ export const SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES = [
   "generate_image",
 ] as const satisfies readonly (typeof SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES)[number][];
 
+/**
+ * The tainted tools that stay refused even on work the owner asked for: they
+ * reach people or systems beyond the owner's own workspace. The rest — briefing
+ * a Coworker, hiring, saving to Files — is what a chained job the owner set
+ * out ("research, build the site, have it reviewed") is made of. Social posts
+ * are neither: see SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES.
+ */
 export const SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES = [
   "run_integration_tool",
   "post_chat",

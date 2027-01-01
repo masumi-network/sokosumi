@@ -794,20 +794,25 @@ export const searchSokoBotIntegrationCatalogAction = withSession<
 });
 
 export const connectSokoBotIntegrationAction = withSession<
-  IntegrationParams & { returnUrl: unknown },
+  IntegrationParams & { returnUrl: unknown; githubAccess?: unknown },
   ActionResultDto<{ redirectUrl: string }, ActionError>
->(async ({ provider, returnUrl, botId }) => {
+>(async ({ provider, returnUrl, githubAccess, botId }) => {
   const parsed = providerSchema.safeParse(provider);
-  const parsedUrl = z.string().url().safeParse(returnUrl);
+  const body = z
+    .object({
+      returnUrl: z.url(),
+      githubAccess: z.enum(["read_only", "read_write"]).optional(),
+    })
+    .safeParse({ returnUrl, githubAccess });
   const parsedBot = botIdSchema.safeParse(botId);
-  if (!parsed.success || !parsedUrl.success || !parsedBot.success)
+  if (!parsed.success || !body.success || !parsedBot.success)
     return toActionResult(err(invalidInput()));
   try {
     return toActionResult(
       ok(
         await sokoBotService.connectIntegration(
           parsed.data,
-          parsedUrl.data,
+          body.data,
           parsedBot.data,
         ),
       ),

@@ -244,6 +244,7 @@ export async function uploadFile(
   };
 }
 
+/** Moves one of the owner's Drive files into a folder of the same Drive. */
 export async function moveFile(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,
@@ -365,7 +366,6 @@ export async function saveChatAttachment(
   return copyBlobToDrive(runtime, authorized, input);
 }
 
-/** The id a status read in this turn was given, per read tool. */
 /**
  * The Tasks or Jobs this turn actually read: a status call whose result is
  * the record it asked for. A COMPLETED call with a null result means the

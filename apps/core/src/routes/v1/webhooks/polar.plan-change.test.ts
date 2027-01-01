@@ -1,4 +1,5 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { ok } from "neverthrow";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,8 +21,10 @@ const m = vi.hoisted(() => ({
   verifyPolarWebhook: vi.fn(),
   captureMessage: vi.fn(),
   prisma: {
+    $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
+    polarOrder: { findMany: vi.fn() },
     polarSubscription: {
       create: vi.fn(),
       findUnique: vi.fn(),
@@ -76,11 +79,32 @@ const SUBSCRIPTION = {
   metadata: {},
 };
 
+/** What an upgrade from Growth to Scale writes on the subscription. */
+const UPGRADE = {
+  upgradeFromCredits: 25_000,
+  upgradeFromPriceIds: "price_growth",
+  upgradeToProductId: SCALE.id,
+};
+
+/** The lines Polar bills a change of price with. */
+function changeLines(from: string, to: string, at: string) {
+  return [
+    { product_price_id: from, amount: -25_000 },
+    { product_price_id: to, amount: 50_000 },
+  ].map((line) => ({
+    ...line,
+    proration: true,
+    start_timestamp: at,
+    end_timestamp: null,
+  }));
+}
+
 /** The upgrade to Scale, paid halfway through the month. */
 function upgradePaid(
   timestamp = "2026-12-28T22:00:00.000Z",
   subscription: Record<string, unknown> = {},
   createdAt = timestamp,
+  items: object[] = changeLines("price_growth", "price_scale", createdAt),
 ) {
   return ok({
     type: "order.paid",
@@ -95,12 +119,10 @@ function upgradePaid(
       subscription: {
         ...SUBSCRIPTION,
         product_id: SCALE.id,
-        metadata: { projectId: PROJECT_ID, upgradeFromCredits: 25_000 },
+        metadata: { projectId: PROJECT_ID, ...UPGRADE },
         ...subscription,
       },
-      items: [
-        { proration: true, start_timestamp: timestamp, end_timestamp: null },
-      ],
+      items,
     },
   });
 }
@@ -127,6 +149,21 @@ function grants() {
     ([args]) => args.data.sourceCreditBucket.create,
   );
 }
+
+/** What a yearly order was recorded with, for the yearly grant job. */
+function recordedOrders() {
+  return m.prisma.$executeRaw.mock.calls.map(([strings, ...values]) => {
+    const query = PrismaRaw.sql(strings, ...values);
+    expect(query.sql).toContain('INSERT INTO "public"."polar_order"');
+    return query.values;
+  });
+}
+
+const YEAR = {
+  recurring_interval: "year",
+  current_period_start: "2026-11-13T10:00:00.000Z",
+  current_period_end: "2027-11-13T10:00:00.000Z",
+};
 
 /** Every write to the stored subscription row. */
 function rowWrites() {
@@ -170,6 +207,7 @@ beforeEach(() => {
   m.prisma.sokoBot.findFirst.mockResolvedValue({ id: "bot_1" });
   // The grant write-locks the live Cuso's row.
   m.prisma.sokoBot.updateMany.mockResolvedValue({ count: 1 });
+  m.prisma.polarOrder.findMany.mockResolvedValue([]);
   m.prisma.polarSubscription.updateMany.mockResolvedValue({ count: 1 });
   m.prisma.polarSubscription.findUnique.mockResolvedValue(ROW);
   m.prisma.task.findMany.mockResolvedValue([]);
@@ -224,14 +262,10 @@ describe("POST /v1/webhooks/polar: a paid upgrade", () => {
     expect(m.prisma.transaction.create).toHaveBeenCalledOnce();
   });
 
-  it("grants a yearly plan's extra for the running month only, and leaves the paid order alone", async () => {
+  it("grants a yearly plan's extra for the running month at once, and leaves the paid order alone", async () => {
     m.verifyPolarWebhook.mockResolvedValue(
       // February 13th to March 13th: 28 days, 14 of them left.
-      upgradePaid("2027-02-27T10:00:00.000Z", {
-        recurring_interval: "year",
-        current_period_start: "2026-11-13T10:00:00.000Z",
-        current_period_end: "2027-11-13T10:00:00.000Z",
-      }),
+      upgradePaid("2027-02-27T10:00:00.000Z", YEAR),
     );
 
     await post();
@@ -243,10 +277,158 @@ describe("POST /v1/webhooks/polar: a paid upgrade", () => {
         referenceId: "order_3:0",
       },
     ]);
-    // The yearly grant job counts months from the last paid order.
     expect(rowWrites()).not.toContainEqual(
       expect.objectContaining({ lastPaidOrderId: expect.anything() }),
     );
+  });
+
+  it.each([
+    ["mid-month", "2027-02-27T10:00:00.000Z", 1],
+    // Nothing of the running month is left to grant.
+    ["at a month's very end", "2027-03-13T09:59:59.999Z", 0],
+  ])(
+    "records what a yearly upgrade paid %s adds to each later month",
+    async (_name, paidAt, granted) => {
+      m.verifyPolarWebhook.mockResolvedValue(upgradePaid(paidAt, YEAR));
+
+      expect((await post()).status).toBe(200);
+
+      expect(recordedOrders()).toEqual([
+        [
+          "order_3",
+          "sub_1",
+          new Date("2026-11-13T10:00:00.000Z"),
+          new Date(paidAt),
+          25_000,
+          "Scale",
+        ],
+      ]);
+      expect(grants()).toHaveLength(granted);
+    },
+  );
+
+  it("counts an upgrade in the year it was paid in when Polar renewed before it wrote the event", async () => {
+    m.verifyPolarWebhook.mockResolvedValue(
+      // October 13th to November 13th: 31 days, 15.5 of them left.
+      upgradePaid("2027-10-28T22:00:00.000Z", {
+        ...YEAR,
+        current_period_start: "2027-11-13T10:00:00.000Z",
+        current_period_end: "2028-11-13T10:00:00.000Z",
+      }),
+    );
+
+    await post();
+
+    expect(recordedOrders()[0]?.[2]).toEqual(
+      new Date("2026-11-13T10:00:00.000Z"),
+    );
+    expect(grants()).toMatchObject([
+      {
+        amount: 12_500n * CENTS_PER_CREDIT,
+        expiresAt: new Date("2027-11-13T10:00:00.000Z"),
+      },
+    ]);
+  });
+
+  it("records nothing for a monthly upgrade: the renewal's order grants the new plan", async () => {
+    m.verifyPolarWebhook.mockResolvedValue(upgradePaid());
+
+    await post();
+
+    expect(recordedOrders()).toEqual([]);
+  });
+
+  const PAID_AT = "2027-02-27T10:00:00.000Z";
+
+  it.each([
+    [
+      // Starter to Scale by an owner, Growth at the renewal, then Scale by hand.
+      "an earlier upgrade to the same plan wrote the metadata",
+      { ...UPGRADE, upgradeFromPriceIds: "price_starter" },
+      changeLines("price_growth", "price_scale", PAID_AT),
+    ],
+    [
+      "the metadata names another product",
+      { ...UPGRADE, upgradeToProductId: GROWTH.id },
+      changeLines("price_growth", "price_scale", PAID_AT),
+    ],
+    [
+      "an older release wrote the metadata",
+      { upgradeFromCredits: 25_000 },
+      changeLines("price_growth", "price_scale", PAID_AT),
+    ],
+    ["the order has no lines", UPGRADE, []],
+    [
+      "the order charges the old plan and credits nothing",
+      UPGRADE,
+      changeLines("price_starter", "price_growth", PAID_AT).slice(1),
+    ],
+    [
+      "only an earlier change on the order left the old plan",
+      UPGRADE,
+      [
+        ...changeLines(
+          "price_growth",
+          "price_starter",
+          "2027-02-20T10:00:00.000Z",
+        ),
+        ...changeLines("price_starter", "price_scale", PAID_AT),
+      ],
+    ],
+  ])(
+    "grants nothing and tells an admin when %s",
+    async (_name, metadata, items) => {
+      m.verifyPolarWebhook.mockResolvedValue(
+        upgradePaid(PAID_AT, { ...YEAR, metadata }, PAID_AT, items),
+      );
+
+      expect((await post()).status).toBe(200);
+
+      expect(recordedOrders()).toEqual([]);
+      expect(grants()).toEqual([]);
+      expect(m.captureMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("grant its extra credits by hand"),
+        expect.anything(),
+      );
+    },
+  );
+
+  it("grants an upgrade under a full discount, where Polar credits zero", async () => {
+    m.verifyPolarWebhook.mockResolvedValue(
+      upgradePaid(
+        PAID_AT,
+        YEAR,
+        PAID_AT,
+        changeLines("price_growth", "price_scale", PAID_AT).map((line) => ({
+          ...line,
+          amount: 0,
+        })),
+      ),
+    );
+
+    await post();
+
+    expect(recordedOrders()[0]?.[4]).toBe(25_000);
+    expect(grants()).toHaveLength(1);
+  });
+
+  it("grants an upgrade whose order also settles an earlier change", async () => {
+    m.verifyPolarWebhook.mockResolvedValue(
+      upgradePaid(PAID_AT, YEAR, PAID_AT, [
+        ...changeLines("price_growth", "price_scale", PAID_AT),
+        ...changeLines(
+          "price_starter",
+          "price_growth",
+          "2027-02-20T10:00:00.000Z",
+        ),
+      ]),
+    );
+
+    await post();
+
+    expect(recordedOrders()[0]?.[4]).toBe(25_000);
+    expect(grants()).toHaveLength(1);
+    expect(m.captureMessage).not.toHaveBeenCalled();
   });
 
   it("does not move the last paid order of a monthly plan either", async () => {

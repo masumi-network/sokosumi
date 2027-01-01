@@ -776,11 +776,6 @@ export const adminSokoBotActionRequestSchema = z
   })
   .openapi("AdminSokoBotActionRequest");
 
-/**
- * Moving many bots at once. `fromVersionId` omitted means every live bot,
- * which is the "bring the fleet up to date" case; naming it is the safer
- * "move the ones still on v14" case.
- */
 /** How many live bots run each version, across the whole fleet. */
 export const adminSokoBotVersionUsageSchema = z
   .object({
@@ -900,6 +895,11 @@ export const adminWritingSkillsSchema = z
   })
   .openapi("AdminWritingSkills");
 
+/**
+ * Moving many bots at once. `fromVersionId` omitted means every live bot,
+ * which is the "bring the fleet up to date" case; naming it is the safer
+ * "move the ones still on v14" case.
+ */
 export const adminSokoBotVersionMigrationRequestSchema = z
   .object({
     fromVersionId: sokoBotVersionSlugSchema.optional(),
@@ -1306,28 +1306,6 @@ export const sokoBotDailyStatsSchema = z
   })
   .openapi("SokoBotDailyStats");
 
-export const sokoBotIntegrationSchema = z
-  .object({
-    provider: z.string(),
-    name: z.string(),
-    logoUrl: z.string().nullable(),
-    kinds: z.array(z.enum(["email", "calendar"])),
-    status: z.enum(["DISCONNECTED", "PENDING", "ACTIVE", "FAILED", "REVOKED"]),
-    connectedAt: z.coerce.date().nullable(),
-    lastIngestAt: z.coerce.date().nullable(),
-    lastError: z.string().nullable(),
-    lastErrorAt: z.coerce.date().nullable().optional(),
-  })
-  .openapi("SokoBotIntegration");
-
-export const sokoBotIntegrationsSchema = z
-  .object({
-    /** False when Composio is not configured on this environment. */
-    configured: z.boolean(),
-    integrations: z.array(sokoBotIntegrationSchema),
-  })
-  .openapi("SokoBotIntegrations");
-
 export const sokoBotIntegrationCatalogEntrySchema = z
   .object({
     provider: z.string(),
@@ -1337,14 +1315,6 @@ export const sokoBotIntegrationCatalogEntrySchema = z
     kinds: z.array(z.enum(["email", "calendar"])),
   })
   .openapi("SokoBotIntegrationCatalogEntry");
-
-export const connectSokoBotIntegrationRequestSchema = z
-  .object({ returnUrl: z.string().url() })
-  .openapi("ConnectSokoBotIntegrationRequest");
-
-export const connectSokoBotIntegrationResponseSchema = z
-  .object({ redirectUrl: z.string().url() })
-  .openapi("ConnectSokoBotIntegrationResponse");
 
 export const finalizeSokoBotIntegrationResponseSchema = z
   .object({

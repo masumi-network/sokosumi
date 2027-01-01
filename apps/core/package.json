@@ -118,7 +118,7 @@
     "tesseract.js": "7.0.0",
     "tesseract.js-core": "7.0.0",
     "uuid": "14.0.3",
-    "viem": "2.58.13",
+    "viem": "2.58.19",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -128,6 +128,7 @@
     "@types/pg": "8.23.1",
     "@typescript/typescript6": "6.0.2",
     "eve": "1.5.0",
+    "fast-check": "5.0.1",
     "jose": "6.2.18",
     "tsup": "9.0.0",
     "tsx": "4.23.15",

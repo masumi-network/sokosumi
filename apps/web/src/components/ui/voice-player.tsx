@@ -121,8 +121,8 @@ export interface VoicePlayerProps {
   fileName: string;
   className?: string;
   transcript?: string | null;
-  /** Set when the viewer may change the message; saves the new transcript. */
-  /** False when the save was not sent; the dialog stays open with the text. */
+  /** Set when the viewer may change the message; saves the new transcript.
+   * False when the save was not sent; the dialog stays open with the text. */
   onSaveTranscript?: (transcript: string) => boolean;
 }
 

@@ -5,12 +5,12 @@ import {
   seoAnalyticsHidden,
   seoAnalyticsState,
 } from "./seo-agent-statistics-model";
-import { useSeoConnectionStatus } from "./use-seo-connection";
+import { useSeoConnectionStatus, useSeoKeySources } from "./use-seo-connection";
 import { useSeoStatisticsProperties } from "./use-seo-statistics-properties";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
- * Why the Agent tab has no Google Analytics data, and its fix. The tab reads it too: a hidden line with no
+ * Why the Agent tab has no analytics data, and its fix. The tab reads it too: a hidden line with no
  * upkeep message leaves the tab to say that nothing is waiting.
  */
 export function useSeoAnalyticsLine(
@@ -27,8 +27,13 @@ export function useSeoAnalyticsLine(
     searchStatus !== undefined &&
     searchStatus !== "unavailable" &&
     searchStatus !== "connected";
+  // An expired account is a fault of its own: another source does not hide it.
+  const reconnect = status === "needs_reconnect";
+  const googleMissing = status === "not_connected" || status === "pending";
+  // Any one source is analytics: Google Analytics is not missing beside another one.
+  const { connected: keySource } = useSeoKeySources(enabled && googleMissing);
   const analyticsDisconnected =
-    status !== undefined && status !== "unavailable" && status !== "connected";
+    reconnect || (googleMissing && keySource === false);
   const { properties, propertyId } = useSeoStatisticsProperties(
     model.data,
     "ga4",
@@ -37,7 +42,7 @@ export function useSeoAnalyticsLine(
   const listed =
     properties.data?.status === "available" ? properties.data.properties : null;
   const analytics = seoAnalyticsState({
-    status,
+    status: googleMissing && keySource ? "unavailable" : status,
     sync: model.statisticsSync.analytics,
     properties: listed?.length ?? null,
     picked: Boolean(propertyId),
@@ -51,13 +56,16 @@ export function useSeoAnalyticsLine(
           ? "search_console"
           : null;
   const hidden =
-    // Wait for both initial reads so the direct OAuth trigger isn't replaced mid-approval.
+    // Wait for the initial reads so the direct OAuth trigger isn't replaced mid-approval.
     ga.isPending ||
     search.isPending ||
+    (googleMissing && keySource === undefined) ||
     (missingProviders === null && seoAnalyticsHidden(analytics, connected));
   return {
     analytics: missingProviders ? ("missing" as const) : analytics,
     missingProviders,
+    /** Google Analytics was connected and has to be connected again. */
+    reconnect,
     count: listed?.length ?? 0,
     // The one property of an account is read even when its name is not the site's: the line names it.
     property: listed?.find((item) => item.id === propertyId)?.name ?? "",

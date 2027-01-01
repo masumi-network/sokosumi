@@ -59,6 +59,13 @@ export const updateOrganizationSubscriptionSeatsSchema = z
       description: "Desired purchased seat count",
       example: 3,
     }),
+    // shortcut: optional while web releases that do not send it are in use,
+    // require it once every web client does.
+    expectedCurrentSeats: z.number().int().min(1).optional().openapi({
+      description:
+        "The purchased seat count shown when `seats` was chosen. The change is refused when the subscription no longer has it. Without it, only a lower count is accepted. Always send it: it will be required",
+      example: 2,
+    }),
   })
   .openapi("UpdateOrganizationSubscriptionSeats");
 

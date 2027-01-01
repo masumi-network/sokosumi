@@ -62,9 +62,9 @@ export function tableImportBatches(
 /** Header words that name codes, not quantities: digits there are an identifier. */
 const IDENTIFIER_HEADER =
   /(^|[^a-z])(id|ids|phone|tel|mobile|fax|zip|postal|postcode|plz|code|sku|ean|upc|isbn|iban|account|ssn|pin|ref|reference)($|[^a-z])/;
-/** Plain decimal only: no sign `+`, exponent, hex, grouping or leading zero. */
 /** Smallest normal double, 2^-1022; JavaScript has no constant for it. */
 const MIN_NORMAL = 2.2250738585072014e-308;
+/** Plain decimal only: no sign `+`, exponent, hex, grouping or leading zero. */
 const PLAIN_NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?$/;
 
 /**

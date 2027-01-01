@@ -1260,7 +1260,7 @@ describe.skipIf(!enabled)(
           "PUT",
           `/v1/organizations/${ORG_ID}/subscription/seats`,
           sessionHeaders,
-          { seats: 3 },
+          { expectedCurrentSeats: 3, seats: 3 },
         );
         await run(
           "org_credit_spend_get",

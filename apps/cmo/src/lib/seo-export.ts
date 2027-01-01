@@ -4,6 +4,8 @@
  * - Standalone semantic HTML5 document (for Webflow, WordPress, Framer, etc.)
  */
 
+import { escapeHtml } from "@sokosumi/utils/html";
+
 export interface SeoExportInput {
   title: string;
   keyword?: string | null;
@@ -18,15 +20,6 @@ export function seoExportStem(title: string): string {
     .replace(/^-|-$/g, "")
     .slice(0, 60);
   return stem || "seo-page";
-}
-
-export function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 function escapeYamlString(value: string): string {

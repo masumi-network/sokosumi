@@ -101,6 +101,11 @@ export async function findPendingClaim(
   return claim;
 }
 
+/**
+ * Removes the finished claims on the user's personal charges, which would
+ * otherwise block the delete. A claim on an Organization charge stays with it,
+ * so a later dispute can still refund the Organization.
+ */
 export async function deleteTerminalClaims(
   tx: Tx,
   network: Network,
@@ -113,12 +118,35 @@ export async function deleteTerminalClaims(
         EXISTS (
           SELECT 1 FROM ${netTable(network, "Transaction")} AS charge
           WHERE charge."id" = claim."transactionId" AND charge."userId" = ${userId}
+            AND charge."organizationId" IS NULL
         )
         OR EXISTS (
           SELECT 1 FROM ${netTable(network, "Transaction")} AS refund
           WHERE refund."id" = claim."refundTransactionId" AND refund."userId" = ${userId}
+            AND refund."organizationId" IS NULL
         )
       )
+  `;
+}
+
+/**
+ * Takes the user off the Organization's ledger, which outlives them: without
+ * this the delete cascades to those rows and gives the credits back. Also
+ * clears what they typed on the claims that stay.
+ */
+export async function detachOrganizationLedger(
+  tx: Tx,
+  network: Network,
+  userId: string,
+): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE ${netTable(network, "Transaction")} SET "userId" = NULL
+    WHERE "userId" = ${userId} AND "organizationId" IS NOT NULL
+  `;
+  await tx.$executeRaw`
+    UPDATE ${netTable(network, "task_payment_claim")}
+    SET "disputeRequestedById" = NULL, "disputeReason" = NULL
+    WHERE "disputeRequestedById" = ${userId}
   `;
 }
 

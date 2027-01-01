@@ -40,6 +40,7 @@ const matches = (patterns, file) =>
 // a brace list with one item as literal text.
 const SAMPLES = {
   js: "apps/web/src/app/page.tsx",
+  biome: "docs/agents/goals.md",
   cli: "apps/cli/src/index.ts",
   web: "apps/web/src/app/page.tsx",
   core: "apps/core/src/app.ts",

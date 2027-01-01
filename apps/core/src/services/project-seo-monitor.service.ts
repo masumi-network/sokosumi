@@ -417,6 +417,7 @@ export async function releaseSeoMonitorRun(
       analyticsAccess: manualApproval
         ? manualApproval.analyticsAccess
         : saved?.analyticsAccess,
+      ownerWebAnalytics: packet.requiresApprovalRecord === true,
     },
   );
   if (!analysis.taskId)

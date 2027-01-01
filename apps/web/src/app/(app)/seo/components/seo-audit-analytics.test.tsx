@@ -36,6 +36,11 @@ type Google = {
   properties: { id: string; name: string }[] | null;
 };
 let google: Google;
+/** The status of the Plausible connection; null: its read fails. */
+let plausible: string | null;
+let plausibleKey: string;
+/** The sites this audit saved for its key sources; null: their read fails. */
+let choices: object[] | null;
 let requests: { url: string; method: string }[];
 let client: QueryClient;
 
@@ -91,6 +96,16 @@ function open(data = seoTestWorkspace(), monitor = false) {
           connectionVersion: google.connectionVersion ?? "v1",
         });
       }
+      if (url.endsWith("/web-analytics") && choices)
+        return Response.json({ reports: choices });
+      if (url.endsWith("/connections/plausible") && plausible)
+        return Response.json({
+          provider: "plausible",
+          name: "Plausible",
+          source: "native",
+          status: plausible,
+          connectionVersion: plausibleKey,
+        });
       if (url.includes("/statistics/properties?provider=ga4"))
         return google.properties
           ? Response.json({
@@ -142,6 +157,9 @@ beforeEach(() => {
   mutate.mockReset();
   mutate.mockResolvedValue({ ok: true, value: null });
   google = { status: "connected", properties: [STAGING, EXAMPLE, BAKERY] };
+  plausible = null;
+  plausibleKey = "a";
+  choices = [];
   requests = [];
 });
 afterEach(() => {
@@ -261,6 +279,45 @@ describe("Google Analytics in the full audit form", () => {
     await user.click(submit());
     await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
     expect(sent()).not.toHaveProperty("analyticsPropertyId");
+  });
+
+  it.each([
+    ["not_connected", [], copy.notConnected],
+    ["connected", [], copy.chooseSite],
+    ["connected", [{ report: { provider: "plausible" } }], null],
+    // An unread choice is no claim that there is none.
+    ["connected", null, null],
+  ])(
+    "says what the audit misses without Google Analytics (Plausible: %s, sites: %j)",
+    async (status, saved, text) => {
+      google.status = "not_connected";
+      plausible = status;
+      choices = saved;
+      const { dialog, submit } = open();
+      await waitFor(() => expect(submit()).toBeEnabled());
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      for (const said of [copy.notConnected, copy.chooseSite])
+        expect(dialog.queryAllByText(said)).toHaveLength(said === text ? 1 : 0);
+    },
+  );
+
+  it("asks for a site again when the source gets another key", async () => {
+    google.status = "not_connected";
+    plausible = "connected";
+    choices = [{ report: { provider: "plausible" } }];
+    const { dialog, submit } = open();
+    await waitFor(() => expect(submit()).toBeEnabled());
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(dialog.queryByText(copy.chooseSite)).toBeNull();
+    // Core keeps no choice of the old key.
+    plausibleKey = "b";
+    choices = [];
+    await act(() =>
+      client.invalidateQueries({
+        predicate: ({ queryKey }) => queryKey.includes("plausible"),
+      }),
+    );
+    expect(await dialog.findByText(copy.chooseSite)).toBeVisible();
   });
 
   it("asks again when another Google account is connected", async () => {

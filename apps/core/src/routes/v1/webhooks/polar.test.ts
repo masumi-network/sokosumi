@@ -15,9 +15,10 @@ const m = vi.hoisted(() => ({
   verifyPolarWebhook: vi.fn(),
   captureMessage: vi.fn(),
   prisma: {
+    $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
-    polarOrder: { findUnique: vi.fn() },
+    polarOrder: { findMany: vi.fn(), findUnique: vi.fn() },
     polarSubscription: {
       create: vi.fn(),
       findFirst: vi.fn(),
@@ -140,6 +141,7 @@ function post() {
 beforeEach(() => {
   vi.resetAllMocks();
   m.prisma.$transaction.mockImplementation((run) => run(m.prisma));
+  m.prisma.polarOrder.findMany.mockResolvedValue([]);
   // The grant's locked subscription row, live, and its live Cuso.
   m.prisma.$queryRaw.mockResolvedValue([
     {
@@ -286,6 +288,17 @@ describe("POST /v1/webhooks/polar", () => {
         expiresAt: new Date("2026-12-13T10:00:00.000Z"),
         referenceId: "order_1:0",
       });
+      // What the yearly grant job grants months 1 to 11 from.
+      const [strings, ...values] =
+        m.prisma.$executeRaw.mock.calls[0] ?? expect.fail("Nothing recorded");
+      expect(PrismaRaw.sql(strings, ...values).values).toEqual([
+        "order_1",
+        SUBSCRIPTION.id,
+        new Date(SUBSCRIPTION.current_period_start),
+        new Date(SUBSCRIPTION.current_period_start),
+        25_000,
+        "Growth",
+      ]);
     });
 
     it("starts a renewed yearly plan's twelve months again with the renewal order", async () => {

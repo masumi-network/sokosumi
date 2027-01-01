@@ -148,7 +148,7 @@ describe("GitHub OIDC remote cache wiring", () => {
     );
     for (const jobId of [
       "core",
-      "core-postgres",
+      "core-postgres-shard",
       "packages",
       "cli",
       "build",
@@ -406,11 +406,11 @@ describe("GitHub OIDC remote cache wiring", () => {
     // `!cancelled()` from starting legs after `changes` skips on a draft.
     for (const [jobId, output] of [
       ["build", "js"],
-      ["biome", "js"],
+      ["biome", "biome"],
       ["typecheck", "js"],
       ["web", "web"],
       ["core", "core"],
-      ["core-postgres", "core"],
+      ["core-postgres-shard", "core"],
       ["packages", "packages"],
       ["cli", "cli"],
       ["local-env", "local-env"],
@@ -461,12 +461,39 @@ describe("GitHub OIDC remote cache wiring", () => {
     }
   });
 
+  it("the Core PostgreSQL shards cover every file and gate the check", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const shards = jobBlock(ci, "core-postgres-shard");
+    assert.match(shards, /\n        shard: \[1, 2\]\n/);
+    assert.match(shards, /--shard=\$\{\{ matrix\.shard \}\}\/2\n/);
+    // The pending check needs every listed file, so its run is not sharded.
+    assert.equal(shards.match(/--shard=/g).length, 1);
+
+    const result = jobBlock(ci, "core-postgres");
+    assert.match(result, /\n    needs: \[changes, core-postgres-shard\]\n/);
+    assert.match(
+      result,
+      /\n    if: \$\{\{ always\(\) && !github\.event\.pull_request\.draft \}\}\n/,
+    );
+    const script = result.split("        run: |\n")[1];
+    const status = (CORE, CHANGES, SHARDS) =>
+      spawnSync("bash", ["-eo", "pipefail", "-c", script], {
+        env: { PATH: process.env.PATH, CORE, CHANGES, SHARDS },
+      }).status;
+    assert.equal(status("true", "success", "success"), 0);
+    assert.equal(status("false", "success", "skipped"), 0);
+    for (const shard of ["failure", "cancelled", "skipped"]) {
+      assert.equal(status("true", "success", shard), 1);
+    }
+    assert.equal(status("", "failure", "skipped"), 1);
+  });
+
   it("Test Web and Test Core run unsharded", async () => {
     // The organization's plan runs 20 jobs at once across every repository.
     // Shards made overlapping pushes queue for longer than they saved.
     const test = await readRepoFile(".github", "workflows", "ci.yml");
-    assert.doesNotMatch(test, /--shard=/);
     for (const jobId of ["web", "core"]) {
+      assert.doesNotMatch(jobBlock(test, jobId), /--shard=/);
       assert.match(jobBlock(test, jobId), /\n    needs: changes\n/);
     }
   });
@@ -474,9 +501,9 @@ describe("GitHub OIDC remote cache wiring", () => {
   it("the PostgreSQL suites run in parallel only on per-worker databases", async () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     for (const [jobId, stepName] of [
-      ["core-postgres", "Test against PostgreSQL"],
+      ["core-postgres-shard", "Test against PostgreSQL"],
       [
-        "core-postgres",
+        "core-postgres-shard",
         "Check the pending files still fail on the split layout",
       ],
     ]) {
