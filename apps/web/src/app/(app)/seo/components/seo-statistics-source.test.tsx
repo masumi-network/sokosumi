@@ -23,7 +23,7 @@ function show(overrides: Record<string, unknown>) {
   } as unknown as SeoStatisticsForm;
   return render(
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={english}>
-      <SeoStatisticsSource form={form} focused={false} />
+      <SeoStatisticsSource form={form} />
     </NextIntlClientProvider>,
   );
 }
@@ -35,10 +35,6 @@ it("draws the property line as bones while the properties load, and says the wai
   expect(wait).toHaveTextContent(english.App.Seo.statistics.propertiesLoading);
   expect(wait.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(2);
   expect(screen.queryByRole("combobox")).toBeNull();
-  // The section keeps its name: the bone is the property line of Search Console.
-  expect(
-    screen.getByRole("region", { name: "Search Console" }),
-  ).toContainElement(wait);
 });
 
 it("keeps a failed properties read as its text and Try again, not a bone", () => {

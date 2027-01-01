@@ -17016,7 +17016,8 @@
           "openHelp": "Wähle die Property für {site} oder fahre ohne Analytics fort.",
           "without": "Ohne Analytics fortfahren",
           "sites": "Das Audit kann Google Analytics nur für eine Website verwenden. Wähle Seiten einer einzigen Website, um es einzubeziehen.",
-          "notConnected": "Google Analytics ist nicht verbunden.",
+          "notConnected": "Keine Analytics-Quelle verbunden.",
+          "chooseSite": "Wähle eine Website für deine verbundene Analytics-Quelle. Ohne sie liest das Audit keine Besuchsdaten.",
           "unavailable": "Google Analytics ist nicht verfügbar.",
           "reconnect": "Google Analytics muss erneut verbunden werden.",
           "list": "Die Google-Analytics-Properties konnten nicht geladen werden. Prüfe deine Google-Verbindung.",
@@ -17116,7 +17117,7 @@
       },
       "statistics": {
         "title": "Analytics-Verbindungen",
-        "description": "Verbinde die Quellen, die dieses Audit lesen kann. Google-Statistiken für die ausgewählten Seiten werden automatisch geladen.",
+        "description": "Verbinde eine oder mehrere Quellen. Jede wird einzeln verbunden, und ihre Zahlen bleiben getrennt.",
         "provider": "Quelle",
         "ga4": "Google Analytics",
         "search_console": "Search Console",
@@ -17130,7 +17131,6 @@
         "propertiesLoading": "Deine Google-Properties werden geladen…",
         "propertiesFailed": "Properties konnten nicht geladen werden. Versuche es erneut.",
         "noProperties": "Google ist verbunden, aber für dieses Konto ist keine Property verfügbar. Prüfe den Zugriff bei Google oder verbinde ein anderes Konto.",
-        "ownerOnly": "Sokosumi liest die Statistiken über deine verbundenen Konten.",
         "shared": "Gespeicherte Statistiken werden in diesem Audit mit deiner Organisation geteilt. Deine Konten bleiben unter deiner Kontrolle.",
         "synced": "Statistiken synchronisiert",
         "readsSearch": "Liest die letzten {days} Tage der Google-Suchdaten.",
@@ -17452,7 +17452,8 @@
           "pending": "Die Verbindung ist noch nicht abgeschlossen. Wenn du den Schlüssel eingegeben hast, wiederhole die Prüfung.",
           "signInRequired": "Melde dich erneut an und verbinde dann die Quelle noch einmal.",
           "waiting": "Gib den Schlüssel im geöffneten Fenster ein. Wenn du das Fenster geschlossen hast, starte die Verbindung neu."
-        }
+        },
+        "sourceOptions": "Optionen für {provider}"
       },
       "unavailableTitle": "SEO in diesem Workspace nicht verfügbar",
       "unavailableBody": "Dieses Audit oder diese Auswahl ist in diesem Workspace nicht verfügbar. Prüfe, welcher Workspace geöffnet ist, oder öffne die Audit-Liste.",
@@ -17728,7 +17729,7 @@
         "nextTitle": "Der Agent schlägt vor",
         "chart": "Angezeigtes Diagramm",
         "chartKeywords": "Keyword-Suchen",
-        "statistics": "{analytics, select, missing {Google-Statistiken: Analytics ist nicht verbunden} no_property {Google-Statistiken: Dieses Google-Konto hat keine Analytics-Property} choose {Google-Statistiken: Für {site} ist keine Analytics-Property gewählt. Wähle eine deiner {count, plural, one {# Property} other {# Properties}}.} empty {Google-Statistiken: Die Analytics-Property {property} hat noch keine Besuche für diese Seiten} other {Google-Statistiken}}",
+        "statistics": "{analytics, select, missing {Keine Analytics-Quelle verbunden} no_property {Google-Statistiken: Dieses Google-Konto hat keine Analytics-Property} choose {Google-Statistiken: Für {site} ist keine Analytics-Property gewählt. Wähle eine deiner {count, plural, one {# Property} other {# Properties}}.} empty {Google-Statistiken: Die Analytics-Property {property} hat noch keine Besuche für diese Seiten} other {Google-Statistiken}}",
         "figures": {
           "label": "Kennzahlen",
           "rankings": "{depth, select, same {{found} von {read} {count, plural, one {Keyword} other {Keywords}} gefunden · {max} Ergebnisse je Keyword gelesen} range {{found} von {read} {count, plural, one {Keyword} other {Keywords}} gefunden · {min} bis {max} Ergebnisse je Keyword gelesen} other {{found} von {read} {count, plural, one {Keyword} other {Keywords}} gefunden}}",
@@ -17793,12 +17794,12 @@
         "connectedSearch": "Search Console ist verbunden",
         "statisticsMissing": "Statistiken sind nicht eingerichtet",
         "analyticsNotice": {
-          "title": "Google Analytics ist nicht verbunden",
+          "title": "Keine Analytics-Quelle verbunden",
           "impact": "Nutze Besuche und Conversions, um die Ergebnisse des vollständigen Audits zu priorisieren.",
           "titleSearch": "Google Search Console ist nicht verbunden",
           "impactSearch": "Verbinde die Search Console, um Impressionen, Klicks und Rankings zu verfolgen.",
-          "titleBoth": "Google Search Console und Analytics sind nicht verbunden",
-          "impactBoth": "Verbinde Search Console und Google Analytics, um Korrekturen mit echten Such- und Besuchsdaten zu priorisieren."
+          "titleBoth": "Search Console und Analytics sind nicht verbunden",
+          "impactBoth": "Verbinde die Search Console und eine Analytics-Quelle, um Korrekturen mit echten Such- und Besuchsdaten zu priorisieren."
         },
         "demand": {
           "title": "Geprüfte Begriffe mit den meisten geschätzten Suchen",
@@ -18398,7 +18399,7 @@
           "checks": "Worauf du achten kannst",
           "audit": "Erfahre, ob Suchmaschinen deine Inhalte lesen können, wie Besucher deine Seiten finden und was einen Besuch erschwert.",
           "rankings": "Priorisiert Korrekturen und vergleicht mit verfügbaren Suchdaten Keywords und Wettbewerber.",
-          "traffic": "Der Agent vergleicht öffentlich sichtbare Inhalte mit Suchergebnissen. Die Search Console ergänzt Klicks und Suchanfragen, Google Analytics Besuche und was Besucher getan haben. Ein Suchbegriff allein belegt kein Kaufinteresse.",
+          "traffic": "Der Agent vergleicht öffentlich sichtbare Inhalte mit Suchergebnissen. Die Search Console ergänzt Klicks und Suchanfragen, eine Analytics-Quelle Besuche. Google Analytics zeigt zusätzlich, was Besucher getan haben. Ein Suchbegriff allein belegt kein Kaufinteresse.",
           "running": "Eine Prüfung läuft. Die Ansicht aktualisiert sich, sobald Ergebnisse vorliegen.",
           "result": "{count, plural, one {# Prüfung im letzten Ergebnis.} other {# Prüfungen im letzten Ergebnis.}}",
           "next": "Erste Schritte",
@@ -18420,7 +18421,8 @@
           "checksIncomplete": "Einige Prüfungen lieferten kein Ergebnis. Dieses Audit kann Probleme übersehen.",
           "title": "Datenlücken in diesem Audit",
           "noSearchConsole": "Keine Daten aus der Search Console: Klicks, Suchanfragen und der Indexstatus bei Google werden nicht gemessen.",
-          "noAnalytics": "Keine Daten aus Google Analytics: Besuche, Anmeldungen und Käufe werden nicht gemessen.",
+          "noAnalytics": "Keine Analytics-Daten: Besuche, Anmeldungen und Käufe werden nicht gemessen.",
+          "noEvents": "Anmeldungen und Käufe werden nicht gemessen. Google Analytics ergänzt sie.",
           "statisticsUnavailable": "Bei der letzten Synchronisierung konnten wir die Statistiken nicht laden.",
           "queryFailed": "Bei der letzten Synchronisierung ist eine Anfrage an Google fehlgeschlagen. Für einige Tage fehlen Daten.",
           "noAggregate": "Die Search Console hat bei der letzten Synchronisierung keine Summen geliefert.",
@@ -18449,7 +18451,7 @@
         },
         "fix": {
           "connect_search_console": "Search Console verbinden",
-          "connect_ga4": "Google Analytics verbinden",
+          "connect_ga4": "Analytics verbinden",
           "sync": "Analytics-Verbindungen",
           "run_check": "Prüfung starten"
         }
@@ -18986,17 +18988,15 @@
       "reportLanguage": "Audit-Befunde sind auf Englisch. Suchbegriffe und Seitenauszüge stehen im Original.",
       "scopeEditHelp": "Neue Prüfungen und neue Zeitpläne nutzen diese Änderung. Bestehende Zeitpläne und frühere Berichte behalten ihre Seiten.",
       "webAnalytics": {
-        "title": "Weitere Analytics-Quellen",
-        "help": "Wähle eine oder mehrere. Neue vollständige Audits lesen die gewählte Website für ihre eigenen Seiten. Der Bericht kann diese Zahlen allen zeigen, die ihn öffnen können.",
         "measures": {
           "plausible": "Besucher, Besuche und Seitenaufrufe",
           "vercel_analytics": "Besucher und Seitenaufrufe eines Vercel-Projekts",
           "cloudflare_analytics": "Besuche und Seitenaufrufe, aus einer Stichprobe geschätzt"
         },
         "key": {
-          "plausible": "Du brauchst einen Stats-API-Schlüssel aus deinen Plausible-Kontoeinstellungen. Du gibst ihn in einem Composio-Fenster ein; Sokosumi speichert ihn nicht.",
-          "vercel_analytics": "Du brauchst ein Vercel-Zugriffstoken für das Team, dem das Projekt gehört. Du gibst es in einem Composio-Fenster ein; Sokosumi speichert es nicht.",
-          "cloudflare_analytics": "Du brauchst ein Cloudflare-API-Token mit den Berechtigungen Account Analytics Read und Account Settings Read. Du gibst es in einem Composio-Fenster ein; Sokosumi speichert es nicht."
+          "plausible": "Benötigt einen Stats-API-Schlüssel aus deinen Plausible-Kontoeinstellungen.",
+          "vercel_analytics": "Benötigt ein Zugriffstoken für das Team, dem das Projekt gehört.",
+          "cloudflare_analytics": "Benötigt ein API-Token mit Account Analytics Read und Account Settings Read."
         },
         "refused": {
           "plausible": "Plausible hat diesen Schlüssel abgelehnt. Prüfe, ob es ein Stats-API-Schlüssel ist und dein Tarif die Stats API enthält.",
@@ -19018,8 +19018,10 @@
         "pages": "Seitenaufrufe pro Seite",
         "sources": "Traffic pro Quelle",
         "direct": "Direkt oder unbekannt",
-        "disconnectBody": "Sokosumi entfernt den gespeicherten Schlüssel. Neue Audits lesen diese Quelle nicht mehr. Fertige Audits behalten ihre Zahlen.",
-        "connect": "Weitere Analytics-Quellen verbinden"
+        "disconnectBody": "Die Verbindung und ihr Schlüssel werden entfernt. Neue Audits lesen diese Quelle nicht mehr. Fertige Audits behalten ihre Zahlen.",
+        "connect": "Alle Analytics-Quellen ansehen",
+        "keyEntry": "Schlüssel und Tokens gibst du in einem Composio-Fenster ein. Sokosumi speichert sie nicht.",
+        "audits": "Neue vollständige Audits lesen die Website, die du für Plausible, Vercel oder Cloudflare wählst. Der Bericht kann diese Zahlen allen zeigen, die ihn öffnen können."
       }
     },
     "AdDataConsent": {

@@ -28,8 +28,8 @@ const COMPACT_STACK_CLASS =
   "ml-auto flex max-w-full min-w-0 flex-col items-end gap-2 text-right";
 /**
  * A compact connect joins its row: its one button at the row's end, also when it wraps under the row's
- * text, and the note and the error on a line of their own, where a long note reads as left-aligned
- * helper text.
+ * text, and the note and the error on a line of their own after everything else in the row, where a
+ * long note reads as left-aligned helper text.
  */
 const COMPACT_ACTIONS_CLASS = "ml-auto flex max-w-full min-w-0";
 const NOTE_CLASS = "text-muted-foreground empty:sr-only";
@@ -260,7 +260,10 @@ function SeoConnectionControl({
       <p
         key="note"
         role="status"
-        className={cn(NOTE_CLASS, compact ? "basis-full text-xs" : "text-sm")}
+        className={cn(
+          NOTE_CLASS,
+          compact ? "order-last basis-full text-xs" : "text-sm",
+        )}
       >
         {note ? message(note) : null}
       </p>
@@ -269,7 +272,7 @@ function SeoConnectionControl({
           role="alert"
           className={cn(
             "text-destructive",
-            compact ? "basis-full text-xs" : "text-sm",
+            compact ? "order-last basis-full text-xs" : "text-sm",
           )}
         >
           {ownError}

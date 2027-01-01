@@ -29,6 +29,66 @@ class WebAnalyticsRequestError extends Error {
   }
 }
 
+async function requestWebAnalytics<T>(
+  viewer: { userId?: string; organizationId?: string | null },
+  url: string,
+  init?: RequestInit,
+): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: {
+      ...seoViewerHeaders(viewer.userId, viewer.organizationId),
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+    },
+  });
+  if (!response.ok) throw new WebAnalyticsRequestError(response.status === 422);
+  return response.json();
+}
+
+/** This audit's saved site choices, whatever their source. A connected key alone gives an audit nothing to read. */
+function seoWebAnalyticsChoicesKey(
+  data: ProjectSeoWorkspace,
+  viewer: { userId?: string; organizationId?: string | null },
+) {
+  const owner = seoWorkspaceOwner(data);
+  return [
+    "seo-web-analytics-choices",
+    viewer.organizationId,
+    viewer.userId,
+    owner.kind,
+    owner.id,
+  ];
+}
+
+/** Whether a new audit reads a key source: true or false, undefined while that is not known. */
+export function useSeoWebAnalyticsChosen(
+  data: ProjectSeoWorkspace,
+  /** Core drops the choice of a source that is gone or has another key. */
+  connectionVersion: string,
+  enabled: boolean,
+) {
+  const { data: session } = useSession();
+  const viewer = {
+    userId: session?.user.id,
+    organizationId: session?.session.activeOrganizationId,
+  };
+  const choices = useQuery({
+    queryKey: [...seoWebAnalyticsChoicesKey(data, viewer), connectionVersion],
+    queryFn: async ({ signal }) => {
+      const { reports } = await requestWebAnalytics<{ reports: SavedReport[] }>(
+        viewer,
+        `${seoOwnerApiPath(seoWorkspaceOwner(data))}/web-analytics`,
+        { signal },
+      );
+      return reports.length > 0;
+    },
+    enabled: enabled && Boolean(viewer.userId),
+  });
+  return choices.data;
+}
+
 /** The sites one connected key can read, and the report of the site this viewer chose. */
 export function useSeoWebAnalytics(
   data: ProjectSeoWorkspace,
@@ -50,23 +110,12 @@ export function useSeoWebAnalytics(
     provider,
     connection.version,
   ];
-  async function request<T>(url: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(url, {
-      ...init,
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: {
-        ...seoViewerHeaders(
-          session?.user.id,
-          session?.session.activeOrganizationId,
-        ),
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      },
-    });
-    if (!response.ok)
-      throw new WebAnalyticsRequestError(response.status === 422);
-    return response.json();
-  }
+  const viewer = {
+    userId: session?.user.id,
+    organizationId: session?.session.activeOrganizationId,
+  };
+  const request = <T>(url: string, init?: RequestInit) =>
+    requestWebAnalytics<T>(viewer, url, init);
   const sites = useQuery({
     queryKey: [...queryKey, "sites"],
     queryFn: ({ signal }) =>
@@ -100,6 +149,9 @@ export function useSeoWebAnalytics(
       client.setQueryData<SavedReport>(queryKey, {
         report,
         readAt: new Date().toISOString(),
+      });
+      void client.invalidateQueries({
+        queryKey: seoWebAnalyticsChoicesKey(data, viewer),
       });
     },
   });

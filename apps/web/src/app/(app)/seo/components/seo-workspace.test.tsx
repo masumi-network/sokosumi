@@ -3973,10 +3973,58 @@ describe("SEO workspace integration", () => {
     expect(screen.queryByDisplayValue("battery app")).toBeNull();
   });
 
+  it.each([
+    ["not_connected", "connected", false],
+    ["not_connected", "not_connected", true],
+    ["needs_reconnect", "connected", true],
+  ])(
+    "with Google Analytics %s and Plausible %s, asks for analytics: %s",
+    async (ga4, plausible, asks) => {
+      const workspace = seoTestCheckedAudit();
+      workspace.metrics = [seoTestMetric()];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          const provider = url.split("/").at(-1) ?? "";
+          if (!url.includes("/api/seo/connections/"))
+            return Response.json(url.endsWith("/statistics") ? {} : workspace);
+          return Response.json({
+            provider,
+            name: provider,
+            status:
+              { ga4, plausible, search_console: "connected" }[provider] ??
+              "not_connected",
+            source: "native",
+          });
+        }),
+      );
+      const user = userEvent.setup();
+      const { client } = renderWorkspace(workspace, "?tab=agent");
+      if (asks) await screen.findByTestId("seo-agent-statistics");
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      expect(screen.queryAllByTestId("seo-agent-statistics")).toHaveLength(
+        asks ? 1 : 0,
+      );
+      // The help dialog reports the same gap only when no source gives the visits.
+      await user.click(
+        await screen.findByRole("button", { name: "Manage SEO" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", {
+          name: "What the SEO agent can do",
+        }),
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.queryAllByText(/^No analytics data/)).toHaveLength(
+        plausible === "connected" ? 0 : 1,
+      );
+    },
+  );
+
   it("names why the Google statistics line has no Analytics data, with the fix where one exists", async () => {
     // A missing connection is a notice before the gray holder: a heading, the cost of the missing data, and the
     // cause by the connection's own state. Its text is said once, and it still comes before the verdict.
-    const NOTICE_TITLE = "Google Analytics is not connected";
+    const NOTICE_TITLE = "No analytics connected";
     const NOTICE_IMPACT = messages.App.Seo.agent.analyticsNotice.impact;
 
     const workspace = seoTestCheckedAudit();
@@ -4047,11 +4095,20 @@ describe("SEO workspace integration", () => {
         "connected",
         unrelated,
         "notice",
-        NOTICE_TITLE,
+        "Google Analytics needs to be reconnected.",
         NOTICE_IMPACT,
         /connect/i,
       ],
-      // A connection whose approval did not finish keeps its button to start again.
+      [
+        "needs_reconnect",
+        "not_connected",
+        unrelated,
+        "notice",
+        "Google Analytics needs to be reconnected.",
+        messages.App.Seo.agent.analyticsNotice.impactBoth,
+        /connect/i,
+      ],
+      // An approval that did not finish is no analytics yet: its row in the dialog starts again.
       [
         "pending",
         "connected",
@@ -4059,7 +4116,7 @@ describe("SEO workspace integration", () => {
         "notice",
         NOTICE_TITLE,
         NOTICE_IMPACT,
-        "Start a new Google Analytics connection",
+        /connect/i,
       ],
       // A connection that could not be read is a failed read: the upkeep line says it, with its Try again.
       [
@@ -4175,7 +4232,7 @@ describe("SEO workspace integration", () => {
       ).toBeVisible();
       expect(line()).toHaveTextContent(text!);
       // Said once: the heading says it, and no second text repeats it.
-      expect(screen.getAllByText(/not connected/i)).toHaveLength(1);
+      expect(screen.getAllByText(title!)).toHaveLength(1);
       expect(
         line().compareDocumentPosition(
           screen.getByTestId("seo-agent-verdict"),
@@ -6662,19 +6719,20 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace);
     await openStatisticsSetup(userEvent);
     expect(await screen.findByText("example.com (GA4)")).toBeVisible();
-    // The accounts are one card; its one menu holds the rare account actions per source.
+    // Each source has its own row; its menu holds the rare account actions.
     await userEvent.click(
-      await screen.findByRole("button", { name: "Google account options" }),
+      await screen.findByRole("button", { name: "Google Analytics options" }),
     );
     // Only the connected source has actions.
     expect(
-      screen.queryByRole("menuitem", { name: "Disconnect Search Console" }),
+      screen.queryByRole("button", {
+        name: "Search Console options",
+        hidden: true,
+      }),
     ).toBeNull();
     // The question opens above the statistics dialog; Escape closes the question only.
     await userEvent.click(
-      await screen.findByRole("menuitem", {
-        name: "Disconnect Google Analytics",
-      }),
+      await screen.findByRole("menuitem", { name: "Disconnect" }),
     );
     expect(await screen.findByRole("alertdialog")).toBeVisible();
     await userEvent.keyboard("{Escape}");
