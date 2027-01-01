@@ -153,6 +153,8 @@ describe("runExaAgent", () => {
     [408, "ExaUnavailableError"],
     [500, "ExaUnavailableError"],
     [504, "ExaUnavailableError"],
+    [503, "ExaNotStartedError"],
+    [422, "ExaUnavailableError"],
   ])("after a %i to the start request, throws %s", async (status, name) => {
     const fetchImpl = vi
       .fn<typeof fetch>()

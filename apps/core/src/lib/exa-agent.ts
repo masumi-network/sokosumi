@@ -35,8 +35,11 @@ export class ExaRunFailedError extends ExaUnavailableError {
   }
 }
 
-/** Answers that refuse a run. Others, such as a 504, can follow its start. */
-const REFUSED_STATUSES = new Set([400, 401, 402, 403, 422, 429]);
+/**
+ * Start answers that mean no run exists. 503 is documented as not processed and
+ * not billed (exa.ai/docs/admin/error-codes); 500 and 504 can follow a start.
+ */
+const REFUSED_STATUSES = new Set([400, 401, 402, 403, 429, 503]);
 
 export interface ExaAgentRunInput {
   query: string;

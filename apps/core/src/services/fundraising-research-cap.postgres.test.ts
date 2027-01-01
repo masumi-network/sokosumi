@@ -215,6 +215,23 @@ describe.runIf(enabled)("the research cap on PostgreSQL", () => {
     expect(await spentUsd()).toBe(25);
   });
 
+  it("releases the price when the start request gets a 503", async () => {
+    await spend(24.5);
+    const fetchImpl = vi.fn(async () => new Response("{}", { status: 503 }));
+    const deps = {
+      run: (input: Parameters<typeof runExaAgent>[0]) =>
+        runExaAgent(input, { fetchImpl }),
+    };
+
+    await expect(findInvestors(actor, search, deps)).rejects.toThrow();
+    expect(await spentUsd()).toBe(24.5);
+    await expect(findInvestors(actor, search, deps)).rejects.toMatchObject({
+      status: 503,
+    });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it("records a search that waited across month end in the new month", async () => {
     const newMonth = new Date("2031-02-01T00:00:01.000Z");
     await spend(24.5, newMonth);
