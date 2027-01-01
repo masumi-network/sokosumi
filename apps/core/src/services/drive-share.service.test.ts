@@ -68,11 +68,14 @@ describe("unlockDriveShare", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("checks no password when the try cannot be counted", async () => {
-    db.driveShare.findUnique.mockResolvedValue({
+    const share = {
       id: "s1",
       passwordHash: await hashSharePassword("right"),
       unlockLockedAt: null,
-    });
+    };
+    db.driveShare.findUnique
+      .mockResolvedValueOnce(share)
+      .mockResolvedValueOnce({ ...share, unlockLockedAt: new Date(5_000) });
     db.$queryRaw.mockResolvedValue([]);
     await expect(unlockDriveShare("tok", "right", 5_000)).resolves.toEqual({
       kind: "locked",
@@ -97,18 +100,11 @@ describe("unlockDriveShare", () => {
       passwordHash: await hashSharePassword("right"),
       unlockLockedAt: null,
     });
-    db.$queryRaw.mockResolvedValue([
-      { failedUnlocks: 4, unlockLockedAt: null },
-    ]);
+    db.$queryRaw.mockResolvedValue([{ id: "s1" }]);
     const outcome = await unlockDriveShare("tok", "right");
     expect(outcome.kind).toBe("unlocked");
     expect(db.driveShare.updateMany).toHaveBeenCalledWith({
-      where: {
-        id: "s1",
-        passwordHash: expect.any(String),
-        failedUnlocks: 4,
-        unlockLockedAt: null,
-      },
+      where: { id: "s1", passwordHash: expect.any(String) },
       data: { failedUnlocks: 0, unlockLockedAt: null },
     });
   });

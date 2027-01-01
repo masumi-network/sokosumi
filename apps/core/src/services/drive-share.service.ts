@@ -451,9 +451,7 @@ export async function unlockDriveShare(
     };
   // Count the try before the slow check, in one statement, so the limit holds
   // under concurrency. The last try allowed also sets the lock.
-  const [claimed] = await prisma.$queryRaw<
-    Pick<DriveShare, "failedUnlocks" | "unlockLockedAt">[]
-  >`
+  const [claimed] = await prisma.$queryRaw<{ id: string }[]>`
     UPDATE ${sharedTable("drive_share")}
     SET "failedUnlocks" = CASE
           WHEN "unlockLockedAt" IS NOT NULL THEN 1
@@ -469,15 +467,14 @@ export async function unlockDriveShare(
       AND "passwordHash" = ${share.passwordHash}
       AND ("unlockLockedAt" IS NULL
         OR "unlockLockedAt" <= ${new Date(now - UNLOCK_LOCKOUT_MS)}::timestamp)
-    RETURNING "failedUnlocks", "unlockLockedAt"
+    RETURNING "id"
   `;
-  if (!claimed)
-    return { kind: "locked", retryAfterSeconds: UNLOCK_LOCKOUT_MS / 1000 };
+  // Locked or changed since the read: answer from what is there now.
+  if (!claimed) return unlockDriveShare(token, password, now);
   if (!(await verifySharePassword(share.passwordHash, password)))
     return { kind: "wrong" };
-  // Reset only what this try left behind: a later try's count or lock stays.
   await prisma.driveShare.updateMany({
-    where: { id: share.id, passwordHash: share.passwordHash, ...claimed },
+    where: { id: share.id, passwordHash: share.passwordHash },
     data: { failedUnlocks: 0, unlockLockedAt: null },
   });
   return { kind: "unlocked", proof: createUnlockProof(share, now) };
