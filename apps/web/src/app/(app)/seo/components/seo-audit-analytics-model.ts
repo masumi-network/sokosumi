@@ -135,7 +135,10 @@ export type SeoAuditAnalytics =
   /** The answer can take long, or never come: the reader need not wait for it. */
   | { status: "loading"; without: boolean }
   /** The audit runs without Google Analytics, and nothing here can change that. */
-  | { status: "excluded"; reason: "sites" | "notConnected" | "unavailable" }
+  | {
+      status: "excluded";
+      reason: "sites" | "notConnected" | "chooseSite" | "unavailable";
+    }
   /** It should be there but cannot be read: the reader says when to go on without it. */
   | {
       status: "failed";

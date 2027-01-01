@@ -66,7 +66,7 @@ export function SeoAuditAnalyticsField({
           <ChartNoAxesColumn aria-hidden className="mt-0.5 size-4 shrink-0" />
           {t(`analysis.analytics.${state.reason}`)}
         </div>
-        {state.reason === "notConnected" ? (
+        {state.reason === "notConnected" || state.reason === "chooseSite" ? (
           <button
             type="button"
             className="text-foreground underline underline-offset-2"

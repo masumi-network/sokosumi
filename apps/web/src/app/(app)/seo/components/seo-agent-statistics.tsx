@@ -19,7 +19,15 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
  */
 export function SeoAgentStatistics({
   model,
-  line: { analytics, missingProviders, count, property, action, hidden },
+  line: {
+    analytics,
+    missingProviders,
+    reconnect,
+    count,
+    property,
+    action,
+    hidden,
+  },
 }: {
   model: SeoWorkspaceModel;
   line: SeoAnalyticsLine;
@@ -36,27 +44,26 @@ export function SeoAgentStatistics({
   );
   // A status that is not read yet gets the connect button, which shows its wait and its own Try again.
   const control = hidden ? null : action === "connect" ? (
-    missingProviders === "both" ? (
+    missingProviders === "search_console" ? (
+      <SeoConnectionButton
+        provider="search_console"
+        onError={setConnectError}
+        connectLabel={t("connections.connectShort")}
+        compact
+      />
+    ) : (
+      // Several sources give analytics: the reader chooses one in the dialog.
       <Button
         size="sm"
         variant="secondary"
         onClick={() => {
           arm();
-          model.setDialog("statistics");
+          model.openStatistics(reconnect ? "ga4" : undefined);
         }}
       >
         <Settings2 />
         {t("connections.connectShort")}
       </Button>
-    ) : (
-      <SeoConnectionButton
-        provider={
-          missingProviders === "search_console" ? "search_console" : "ga4"
-        }
-        onError={setConnectError}
-        connectLabel={t("connections.connectShort")}
-        compact
-      />
     )
   ) : action ? (
     <Button
@@ -128,11 +135,14 @@ export function SeoAgentStatistics({
           {notice ? (
             <h2 className="text-sm font-semibold break-words">
               {t(
-                missingProviders === "both"
-                  ? "agent.analyticsNotice.titleBoth"
-                  : missingProviders === "search_console"
-                    ? "agent.analyticsNotice.titleSearch"
-                    : "agent.analyticsNotice.title",
+                // An expired account is named, also when Search Console is missing: the text then names both.
+                reconnect
+                  ? "analysis.analytics.reconnect"
+                  : missingProviders === "both"
+                    ? "agent.analyticsNotice.titleBoth"
+                    : missingProviders === "search_console"
+                      ? "agent.analyticsNotice.titleSearch"
+                      : "agent.analyticsNotice.title",
               )}
             </h2>
           ) : null}

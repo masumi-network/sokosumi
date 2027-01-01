@@ -69,6 +69,30 @@ export function useSeoConnectionStatus(
   return { status, queryKey };
 }
 
+/**
+ * Whether a key connects at least one analytics source. Undefined until every status was read; a read that
+ * failed counts as not connected, so it never hides a missing source.
+ */
+export function useSeoKeySources(enabled: boolean) {
+  const statuses = [
+    useSeoConnectionStatus("plausible", enabled).status,
+    useSeoConnectionStatus("vercel_analytics", enabled).status,
+    useSeoConnectionStatus("cloudflare_analytics", enabled).status,
+  ];
+  const connected = statuses.some(
+    (status) => status.data?.status === "connected",
+  );
+  return {
+    connected:
+      connected ||
+      (statuses.some((status) => status.isPending) ? undefined : false),
+    /** Changes when a source gets another key, connects or disconnects. */
+    version: statuses
+      .map((status) => status.data?.connectionVersion ?? status.data?.status)
+      .join(),
+  };
+}
+
 export type SeoConnection = ReturnType<typeof useSeoConnection>;
 
 export function useSeoConnection(

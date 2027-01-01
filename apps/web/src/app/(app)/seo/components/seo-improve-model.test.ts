@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import {
   seoAuditGaps,
   seoCustomerAuditGaps,
+  seoHelpContext,
   seoViewNarrowed,
 } from "./seo-improve-model";
 import {
@@ -24,6 +25,20 @@ import {
 } from "./seo-test-fixture";
 
 describe("customer-facing limitations", () => {
+  it.each([
+    [false, ["noAnalytics"]],
+    [true, ["noEvents"]],
+    // Not read yet: neither claim is known to be true.
+    [undefined, []],
+  ])("names the analytics gap by the other sources (%s)", (other, expected) => {
+    const { gaps } = seoHelpContext(seoTestWorkspace(), false, false, other);
+    expect(
+      gaps
+        .map((gap) => gap.message)
+        .filter((message) => ["noAnalytics", "noEvents"].includes(message)),
+    ).toEqual(expected);
+  });
+
   it("keeps indexing results distinct from missing search traffic, without a manual sync action", () => {
     const workspace = seoTestWorkspace();
     workspace.indexTriage = {

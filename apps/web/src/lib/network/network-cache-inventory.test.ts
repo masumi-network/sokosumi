@@ -912,6 +912,9 @@ src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection/resume|query
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnectionStatus/queryFn|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnectionStatus|query|useQuery|1
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection|query-wrapper|useSeoConnectionStatus|1
+src/app/(app)/seo/components/use-seo-connection.ts#useSeoKeySources|query-wrapper|useSeoConnectionStatus|1
+src/app/(app)/seo/components/use-seo-connection.ts#useSeoKeySources|query-wrapper|useSeoConnectionStatus|2
+src/app/(app)/seo/components/use-seo-connection.ts#useSeoKeySources|query-wrapper|useSeoConnectionStatus|3
 src/app/(app)/seo/components/use-seo-console-exports.ts#useSeoConsoleExports/onSuccess|query-client|setQueryData|1
 src/app/(app)/seo/components/use-seo-console-exports.ts#useSeoConsoleExports|query|useQuery|1
 src/app/(app)/seo/components/use-seo-github-dismissal.ts#isDismissed|storage|getItem|1
@@ -934,9 +937,11 @@ src/app/(app)/seo/components/use-seo-statistics-properties.ts#useSeoStatisticsPr
 src/app/(app)/seo/components/use-seo-statistics-properties.ts#useSeoStatisticsProperties|query|useQuery|1
 src/app/(app)/seo/components/use-seo-statistics-properties.ts#useSeoStatisticsProperties|query|useQuery|2
 src/app/(app)/seo/components/use-seo-statistics.ts#useSeoStatistics|query-wrapper|useSeoConnectionStatus|1
+src/app/(app)/seo/components/use-seo-web-analytics.ts#requestWebAnalytics|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-web-analytics.ts#useSeoWebAnalytics/onSuccess|query-client|cancelQueries|1
+src/app/(app)/seo/components/use-seo-web-analytics.ts#useSeoWebAnalytics/onSuccess|query-client|invalidateQueries|1
 src/app/(app)/seo/components/use-seo-web-analytics.ts#useSeoWebAnalytics/onSuccess|query-client|setQueryData|1
-src/app/(app)/seo/components/use-seo-web-analytics.ts#useSeoWebAnalytics/request|fetch|fetch|1
+src/app/(app)/seo/components/use-seo-web-analytics.ts#useSeoWebAnalyticsChosen|query|useQuery|1
 src/app/(app)/seo/components/use-seo-web-analytics.ts#useSeoWebAnalytics|query|useQuery|1
 src/app/(app)/seo/components/use-seo-web-analytics.ts#useSeoWebAnalytics|query|useQuery|2
 src/app/(app)/seo/components/use-seo-workspace.ts#useSeoWorkspace/readWorkspace|fetch|fetch|1

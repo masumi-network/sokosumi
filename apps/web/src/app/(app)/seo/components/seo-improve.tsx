@@ -17,6 +17,7 @@ import {
 } from "./seo-improve-model";
 import { seoCheckRunning, seoRunAction } from "./seo-setup-model";
 import { SEO_ROW_LIST_CLASS, SeoFoldSummary } from "./seo-shared";
+import { useSeoKeySources } from "./use-seo-connection";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const FIX_ICONS = {
@@ -33,10 +34,14 @@ const FIX_ICONS = {
 export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo.improve");
   const tSeo = useTranslations("App.Seo");
+  // Only a reader who can sync statistics has connections to read.
+  const { canSyncMetrics } = model.data.availableActions;
+  const { connected: keySource } = useSeoKeySources(canSyncMetrics);
   const { coverage, gaps, running } = seoHelpContext(
     model.data,
     seoViewNarrowed(model.filters),
     seoCheckRunning(model.data),
+    canSyncMetrics ? keySource : false,
   );
   // A run fix takes the header's words, so one run has one name.
   const run = seoRunAction(model.data);
@@ -45,8 +50,7 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
   function takeFix(fix: SeoAuditGapFix) {
     if (fix === "connect_search_console")
       model.openStatistics("search_console");
-    else if (fix === "connect_ga4") model.openStatistics("ga4");
-    else if (fix === "sync") model.openStatistics();
+    else if (fix === "connect_ga4" || fix === "sync") model.openStatistics();
     else model.setDialog("analysis");
   }
   return (

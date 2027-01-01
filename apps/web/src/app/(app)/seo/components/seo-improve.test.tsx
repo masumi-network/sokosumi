@@ -100,11 +100,11 @@ describe("What the SEO agent can do", () => {
         "The agent never changes your site. You decide which edits to publish.",
       ),
     ).toBeVisible();
-    expect(dialog.getByText(/^No Google Analytics data/)).toBeVisible();
+    expect(dialog.getByText(/^No analytics data/)).toBeVisible();
     expect(dialog.queryByText(/^No Search Console data/)).toBeNull();
     expect(
       dialog.getByRole("button", {
-        name: "Connect Google Analytics",
+        name: "Connect analytics",
       }),
     ).toBeVisible();
     // What the owner can change now leads the dialog.

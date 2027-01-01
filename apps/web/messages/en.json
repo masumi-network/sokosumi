@@ -17016,7 +17016,8 @@
           "openHelp": "Choose the property for {site}, or continue without Analytics.",
           "without": "Continue without Analytics",
           "sites": "The audit can use Google Analytics for one site only. Select pages from a single site to include it.",
-          "notConnected": "Google Analytics isn’t connected.",
+          "notConnected": "No analytics connected.",
+          "chooseSite": "Choose a site for your connected analytics source. Without one, the audit reads no visit data.",
           "unavailable": "Google Analytics is unavailable.",
           "reconnect": "Google Analytics needs to be reconnected.",
           "list": "Google Analytics properties could not load. Check your Google connection.",
@@ -17116,7 +17117,7 @@
       },
       "statistics": {
         "title": "Analytics connections",
-        "description": "Connect the sources this audit can read. Google statistics for the selected pages load automatically.",
+        "description": "Connect one or more sources. Each one connects on its own, and their numbers stay separate.",
         "provider": "Source",
         "ga4": "Google Analytics",
         "search_console": "Search Console",
@@ -17130,7 +17131,6 @@
         "propertiesLoading": "Loading your Google properties…",
         "propertiesFailed": "Failed to load properties. Try again.",
         "noProperties": "Google is connected, but this account has no available properties. Check its access in Google or connect a different account.",
-        "ownerOnly": "Sokosumi uses your connected accounts to read statistics.",
         "shared": "Saved statistics are shared within this audit in your organization. Your accounts stay under your control.",
         "synced": "Statistics synced",
         "readsSearch": "Reads the last {days} days of Google search data.",
@@ -17452,7 +17452,8 @@
           "pending": "The connection is not finished yet. If you entered the key, retry the verification.",
           "signInRequired": "Sign in again, then connect the source again.",
           "waiting": "Enter the key in the window that opened. If you closed that window, start a new connection."
-        }
+        },
+        "sourceOptions": "{provider} options"
       },
       "unavailableTitle": "SEO unavailable in this workspace",
       "unavailableBody": "This audit or selection is unavailable in this workspace. Check which workspace is open or return to the audit list.",
@@ -17728,7 +17729,7 @@
         "nextTitle": "The agent proposes",
         "chart": "Picture to show",
         "chartKeywords": "Keyword searches",
-        "statistics": "{analytics, select, missing {Google statistics: Analytics not connected} no_property {Google statistics: this Google account has no Analytics property} choose {Google statistics: no Analytics property is picked for {site}. Choose one of your {count, plural, one {# property} other {# properties}}.} empty {Google statistics: the Analytics property {property} has no visits for these pages yet} other {Google statistics}}",
+        "statistics": "{analytics, select, missing {No analytics connected} no_property {Google statistics: this Google account has no Analytics property} choose {Google statistics: no Analytics property is picked for {site}. Choose one of your {count, plural, one {# property} other {# properties}}.} empty {Google statistics: the Analytics property {property} has no visits for these pages yet} other {Google statistics}}",
         "figures": {
           "label": "Key figures",
           "rankings": "{depth, select, same {{found} of {read} {count, plural, one {keyword} other {keywords}} found · {max} results read per keyword} range {{found} of {read} {count, plural, one {keyword} other {keywords}} found · {min} to {max} results read per keyword} other {{found} of {read} {count, plural, one {keyword} other {keywords}} found}}",
@@ -17793,12 +17794,12 @@
         "connectedSearch": "Search Console is connected",
         "statisticsMissing": "Statistics are not set up",
         "analyticsNotice": {
-          "title": "Google Analytics is not connected",
+          "title": "No analytics connected",
           "impact": "Prioritize full audit findings with traffic and conversion data.",
           "titleSearch": "Google Search Console is not connected",
           "impactSearch": "Connect Search Console to track impressions, clicks, and rankings.",
-          "titleBoth": "Google Search Console and Analytics are not connected",
-          "impactBoth": "Connect Search Console and Google Analytics to prioritize fixes with your search and visit data."
+          "titleBoth": "Search Console and analytics are not connected",
+          "impactBoth": "Connect Search Console and an analytics source to prioritize fixes with your search and visit data."
         },
         "demand": {
           "title": "Top checked terms by estimated searches",
@@ -18398,7 +18399,7 @@
           "checks": "What to look for",
           "audit": "See whether search engines can read your content, which searches lead to your pages and what could get in the way of a visit.",
           "rankings": "Prioritizes fixes and uses available search data to compare keywords and competitors.",
-          "traffic": "The agent compares public page content with search results. Search Console adds clicks and searches. Google Analytics adds visits and what visitors did. A search term alone doesn’t prove someone wants your product.",
+          "traffic": "The agent compares public page content with search results. Search Console adds clicks and searches. An analytics source adds visits. Google Analytics also adds what visitors did. A search term alone doesn’t prove someone wants your product.",
           "running": "A check is in progress. This view updates when results arrive.",
           "result": "{count, plural, one {# check ran in the latest result.} other {# checks ran in the latest result.}}",
           "next": "Where to start",
@@ -18420,7 +18421,8 @@
           "checksIncomplete": "Some checks did not return a result. This audit may miss issues.",
           "title": "Gaps in this audit",
           "noSearchConsole": "No Search Console data: clicks, searches and Google's index state are not measured.",
-          "noAnalytics": "No Google Analytics data: visits, signups and purchases are not measured.",
+          "noAnalytics": "No analytics data: visits, signups and purchases are not measured.",
+          "noEvents": "Signups and purchases are not measured. Google Analytics adds them.",
           "statisticsUnavailable": "We couldn’t load the statistics during the last sync.",
           "queryFailed": "A request to Google failed during the last sync. Data is missing for some days.",
           "noAggregate": "Search Console returned no totals in the last sync.",
@@ -18449,7 +18451,7 @@
         },
         "fix": {
           "connect_search_console": "Connect Search Console",
-          "connect_ga4": "Connect Google Analytics",
+          "connect_ga4": "Connect analytics",
           "sync": "Analytics connections",
           "run_check": "Run a check"
         }
@@ -18986,17 +18988,15 @@
       "reportLanguage": "Audit findings are in English. Search terms and page excerpts retain their original wording.",
       "scopeEditHelp": "New checks and new schedules use this change. Existing schedules and past reports keep their pages.",
       "webAnalytics": {
-        "title": "Other analytics",
-        "help": "Choose one or more. New full audits read the site you choose for their own pages, and the report can show those numbers to everyone who can open it.",
         "measures": {
           "plausible": "Visitors, visits and page views",
           "vercel_analytics": "Visitors and page views of a Vercel project",
           "cloudflare_analytics": "Visits and page views, estimated from a sample"
         },
         "key": {
-          "plausible": "You need a Stats API key from your Plausible account settings. You enter it in a Composio window; Sokosumi does not store it.",
-          "vercel_analytics": "You need a Vercel access token for the team that owns the project. You enter it in a Composio window; Sokosumi does not store it.",
-          "cloudflare_analytics": "You need a Cloudflare API token with the permissions Account Analytics Read and Account Settings Read. You enter it in a Composio window; Sokosumi does not store it."
+          "plausible": "Needs a Stats API key from your Plausible account settings.",
+          "vercel_analytics": "Needs an access token for the team that owns the project.",
+          "cloudflare_analytics": "Needs an API token with Account Analytics Read and Account Settings Read."
         },
         "refused": {
           "plausible": "Plausible refused this key. Check that it is a Stats API key and that your plan includes the Stats API.",
@@ -19018,8 +19018,10 @@
         "pages": "Page views by page",
         "sources": "Traffic by source",
         "direct": "Direct or unknown",
-        "disconnectBody": "Sokosumi removes the saved key. New audits no longer read this source. Audits that are finished keep their numbers.",
-        "connect": "Connect other analytics"
+        "disconnectBody": "This removes the connection and its key. New audits no longer read this source. Audits that are finished keep their numbers.",
+        "connect": "See all analytics sources",
+        "keyEntry": "You enter keys and tokens in a Composio window. Sokosumi does not store them.",
+        "audits": "New full audits read the site you choose for Plausible, Vercel or Cloudflare. The report can show those numbers to everyone who can open it."
       }
     },
     "AdDataConsent": {
