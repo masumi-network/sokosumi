@@ -139,7 +139,7 @@ describe.runIf(enabled)("Soko Bot limits on PostgreSQL", () => {
     }));
     vi.stubGlobal("fetch", async (url: string) => {
       if (url.includes("/git/trees/")) return Response.json({ tree });
-      if (url.includes("raw.githubusercontent.com"))
+      if (url.startsWith("https://raw.githubusercontent.com/"))
         return new Response("A skill");
       return Response.json({ default_branch: "main" });
     });
