@@ -35,6 +35,7 @@ export const SEO_CONNECTION_NAMES: Record<SeoConnectionProvider, string> = {
 const GOOGLE_MESSAGES = [
   "checking",
   "needsReconnect",
+  "needsReconnectShort",
   "signInRequired",
 ] as const;
 

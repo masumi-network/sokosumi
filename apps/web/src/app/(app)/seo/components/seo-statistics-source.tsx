@@ -5,20 +5,32 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import type { SeoSourceCaption } from "./seo-source-row";
 import { SEO_DEFAULT_STATISTICS_DAYS } from "./seo-statistics-model";
 import type { useSeoStatistics } from "./use-seo-statistics";
 
 export type SeoStatisticsForm = ReturnType<typeof useSeoStatistics>;
 
-/** The account's properties were read, and none of them can be used for these pages. */
-export function seoSourceWithoutProperty(form: SeoStatisticsForm) {
-  return (
-    form.connected &&
-    form.properties.data?.status === "available" &&
-    !form.properties.isPending &&
-    !form.propertiesUnavailable &&
-    form.eligibleProperties.length === 0
-  );
+/** The property a connected source reads, or what the reader has to do first. Null while that loads. */
+export function seoStatisticsCaption(
+  form: SeoStatisticsForm,
+  chooseProperty: boolean,
+  t: ReturnType<typeof useTranslations<"App.Seo">>,
+): SeoSourceCaption | null {
+  const { properties, eligibleProperties } = form;
+  if (!form.connected || properties.isPending) return null;
+  if (form.propertiesUnavailable)
+    return { text: t("statistics.propertiesFailed"), tone: "warning" };
+  if (properties.data?.status !== "available") return null;
+  if (!eligibleProperties.length || form.sitesWithoutProperty.length)
+    return { text: t("connections.connectedNoData"), tone: "warning" };
+  const property =
+    chooseProperty && !form.selectedPropertyId
+      ? undefined
+      : eligibleProperties.find(({ id }) => id === form.propertyId);
+  return property
+    ? { text: property.name, tone: "ok" }
+    : { text: t("statistics.chooseProperty"), tone: "warning" };
 }
 
 /**
@@ -75,15 +87,9 @@ export function SeoStatisticsSource({
             sites: format.list(form.sitesWithoutProperty),
           })}
         </p>
-      ) : eligibleProperties.length === 1 && propertyId ? (
-        // One property: nothing to choose, so it is a line and not a field.
-        <p className="text-sm break-words">
-          <span className="text-muted-foreground">
-            {t("statistics.property")}:{" "}
-          </span>
-          {eligibleProperties[0].name}
-        </p>
-      ) : eligibleProperties.length > 0 ? (
+      ) : eligibleProperties.length === 1 &&
+        propertyId ? // One property: nothing to choose, and the row names it.
+      null : eligibleProperties.length > 0 ? (
         <SeoField id={id} label={t("statistics.property")}>
           <SeoSelect
             id={id}

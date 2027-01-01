@@ -145,6 +145,15 @@ function view(
   return { reads, user: userEvent.setup() };
 }
 
+type User = ReturnType<typeof userEvent.setup>;
+/** A saved source keeps its settings and its account actions folded. */
+async function unfold(user: User, name: string) {
+  const toggle = await screen.findByRole("button", { name });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await user.click(toggle);
+  return toggle;
+}
+
 const SOURCES = [
   "Search Console",
   "Google Analytics",
@@ -187,19 +196,24 @@ it("keeps the way to remove a source that has to be connected again", async () =
   expect(
     await row.findByRole("button", { name: "Reconnect Plausible" }),
   ).toBeVisible();
-  await user.click(row.getByRole("button", { name: "Plausible options" }));
-  expect(
-    await screen.findByRole("menuitem", { name: "Disconnect" }),
-  ).toBeVisible();
-  expect(screen.queryByRole("menuitem", { name: "Switch account" })).toBeNull();
+  await unfold(user, "Plausible");
+  expect(await row.findByRole("button", { name: "Disconnect" })).toBeVisible();
+  expect(row.queryByRole("button", { name: "Replace key" })).toBeNull();
 });
 
-it("reads the chosen site and never shows a missing metric as zero", async () => {
+it("reads the chosen site and leaves out a metric that is not measured", async () => {
   const { user, reads } = view(["cloudflare_analytics"]);
+  const row = within(
+    screen.getByRole("region", { name: "Cloudflare Web Analytics" }),
+  );
+  // The closed row says what is missing.
+  expect(await row.findByText("Choose a site")).toBeVisible();
+  await unfold(user, "Cloudflare Web Analytics");
   await user.click(await screen.findByRole("combobox", { name: "Site" }));
   await user.click(await screen.findByRole("option", { name: "two.test" }));
   expect(await screen.findByText("3,400")).toBeVisible();
-  expect(screen.getByText("Not measured")).toBeVisible();
+  expect(row.getByText("Page views")).toBeVisible();
+  expect(row.queryByText("Visitors")).toBeNull();
   expect(screen.getByText(/Estimated from a sample/)).toBeVisible();
   expect(reads).toHaveLength(1);
   expect(reads[0].url).toMatch(/\/web-analytics\/cloudflare_analytics$/);
@@ -208,6 +222,7 @@ it("reads the chosen site and never shows a missing metric as zero", async () =>
 
 it("shows events and the share of people who reach each funnel step", async () => {
   const { user } = view(["umami"]);
+  await unfold(user, "Umami");
   await user.click(await screen.findByRole("combobox", { name: "Site" }));
   await user.click(await screen.findByRole("option", { name: "two.test" }));
   await user.click(
@@ -248,12 +263,12 @@ it("takes the key in the row, keeps it when the provider refuses it, and closes 
   const key = row.getByLabelText("API key or token");
   expect(key).toHaveAttribute("type", "password");
   await user.type(key, "secret");
-  await user.click(row.getByRole("button", { name: "Save key" }));
+  await user.click(row.getByRole("button", { name: "Connect" }));
   expect(await row.findByRole("alert")).toHaveTextContent(
     "Umami did not accept this address and key",
   );
   expect(key).toHaveValue("secret");
-  await user.click(row.getByRole("button", { name: "Save key" }));
+  await user.click(row.getByRole("button", { name: "Connect" }));
   expect(await row.findByRole("combobox", { name: "Site" })).toBeVisible();
   expect(row.queryByLabelText("API key or token")).toBeNull();
   expect(region).toHaveFocus();
@@ -268,16 +283,13 @@ it("takes the key in the row, keeps it when the provider refuses it, and closes 
 
 it("replaces the key of a connected source without removing it first", async () => {
   const { user } = view(["plausible"]);
-  await user.click(
-    await screen.findByRole("button", { name: "Plausible options" }),
-  );
-  await user.click(
-    await screen.findByRole("menuitem", { name: "Replace key" }),
-  );
+  await unfold(user, "Plausible");
+  await user.click(await screen.findByRole("button", { name: "Replace key" }));
   await waitFor(() =>
     expect(screen.getByLabelText("API key or token")).toHaveFocus(),
   );
   expect(screen.queryByLabelText("Umami address")).toBeNull();
+  expect(screen.getByRole("button", { name: "Save key" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.getByRole("region", { name: "Plausible" })).toHaveFocus();
   expect(disconnectSeoStatisticsAction).not.toHaveBeenCalled();
@@ -285,6 +297,7 @@ it("replaces the key of a connected source without removing it first", async () 
 
 it("says what to check when the provider refuses the key", async () => {
   const { user } = view(["cloudflare_analytics"], 422);
+  await unfold(user, "Cloudflare Web Analytics");
   await user.click(await screen.findByRole("combobox", { name: "Site" }));
   await user.click(await screen.findByRole("option", { name: "two.test" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -297,16 +310,13 @@ it.each([
   ["ga4", "Google Analytics"],
 ])("asks before it removes %s", async (provider, name) => {
   const { user } = view([provider]);
-  const options = await screen.findByRole("button", {
-    name: `${name} options`,
-  });
-  await user.click(options);
-  await user.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
+  await unfold(user, name);
+  const disconnect = await screen.findByRole("button", { name: "Disconnect" });
+  await user.click(disconnect);
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
   expect(disconnectSeoStatisticsAction).not.toHaveBeenCalled();
-  await waitFor(() => expect(options).toHaveFocus());
-  await user.click(options);
-  await user.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
+  await waitFor(() => expect(disconnect).toHaveFocus());
+  await user.click(disconnect);
   await user.click(
     await screen.findByRole("button", { name: `Disconnect ${name}` }),
   );
@@ -315,7 +325,7 @@ it.each([
       expect.objectContaining({ provider }),
     ),
   );
-  // The row stays when its menu goes, so the focus has a place.
+  // The row stays when its button goes, so the focus has a place.
   await waitFor(() =>
     expect(screen.getByRole("region", { name })).toHaveFocus(),
   );

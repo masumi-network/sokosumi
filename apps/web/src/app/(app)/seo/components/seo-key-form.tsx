@@ -16,12 +16,15 @@ import type { SeoConnection } from "./use-seo-connection";
 export function SeoKeyForm({
   provider,
   model,
+  replace,
   onClose,
 }: {
   provider: SeoKeyProvider;
   model: SeoConnection;
-  /** The source is connected, or the reader cancelled. */
-  onClose: () => void;
+  /** The source has a key already. */
+  replace: boolean;
+  /** The source is connected (`saved`), or the reader cancelled. */
+  onClose: (saved: boolean) => void;
 }) {
   const t = useTranslations("App.Seo");
   const id = useId();
@@ -40,20 +43,16 @@ export function SeoKeyForm({
       key: String(form.get("key")),
       ...(withAddress && { address: String(form.get("address")) }),
     });
-    if (saved) onClose();
+    if (saved) onClose(true);
     else first.current?.focus();
   }
 
-  const described = [
-    seoFieldHelpId(keyId),
-    ...(model.error ? [errorId] : []),
-  ].join(" ");
   return (
     <form
       aria-label={t("webAnalytics.form.label", {
         provider: SEO_CONNECTION_NAMES[provider],
       })}
-      className="space-y-3"
+      className="space-y-4"
       onSubmit={(event) => {
         void submit(event);
       }}
@@ -85,7 +84,12 @@ export function SeoKeyForm({
       <SeoField
         id={keyId}
         label={t("webAnalytics.form.key")}
-        help={t(`webAnalytics.key.${provider}`)}
+        // The error says what to check: it takes the place of the help.
+        help={
+          model.error
+            ? undefined
+            : `${t(`webAnalytics.key.${provider}`)} ${t("webAnalytics.form.stored")}`
+        }
       >
         <Input
           ref={withAddress ? undefined : first}
@@ -98,26 +102,26 @@ export function SeoKeyForm({
           required
           maxLength={4096}
           readOnly={saving}
-          aria-describedby={described}
+          aria-describedby={model.error ? errorId : seoFieldHelpId(keyId)}
         />
+        {model.error ? (
+          <p id={errorId} role="alert" className="text-destructive text-sm">
+            {model.error}
+          </p>
+        ) : null}
       </SeoField>
-      {model.error ? (
-        <p id={errorId} role="alert" className="text-destructive text-sm">
-          {model.error}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" loading={saving}>
-          {t("webAnalytics.form.save")}
-        </Button>
+      <div className="flex flex-wrap justify-end gap-2">
         <Button
           type="button"
           variant="ghost"
           size="sm"
           disabled={saving}
-          onClick={onClose}
+          onClick={() => onClose(false)}
         >
           {t("cancel")}
+        </Button>
+        <Button type="submit" variant="primary" size="sm" loading={saving}>
+          {t(replace ? "webAnalytics.form.save" : "connections.connectShort")}
         </Button>
       </div>
     </form>

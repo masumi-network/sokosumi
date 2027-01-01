@@ -1,9 +1,6 @@
 "use client";
 
-import type {
-  ProjectSeoWorkspace,
-  SeoWebAnalyticsReport,
-} from "@sokosumi/core-client";
+import type { SeoWebAnalyticsReport } from "@sokosumi/core-client";
 import { RotateCw } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useId } from "react";
@@ -13,28 +10,44 @@ import type { SeoKeyProvider } from "@/lib/seo/connection-provider";
 import { SeoPeriod } from "./seo-date";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import { SeoFoldSummary } from "./seo-shared";
-import { useSeoWebAnalytics } from "./use-seo-web-analytics";
+import type { SeoSourceCaption } from "./seo-source-row";
+import type { useSeoWebAnalytics } from "./use-seo-web-analytics";
+
+type SeoWebAnalytics = ReturnType<typeof useSeoWebAnalytics>;
 
 const VISIBLE_ROWS = 5;
 const METRICS = ["visitors", "visits", "pageviews"] as const;
 
+/** The site a connected source reads, or what the reader has to do first. Null while that loads. */
+export function seoWebAnalyticsCaption(
+  { sites, saved, read, siteId, failure }: SeoWebAnalytics,
+  t: ReturnType<typeof useTranslations<"App.Seo">>,
+): SeoSourceCaption | null {
+  if (sites.isPending || saved.isPending) return null;
+  if (read.isPending) return { text: t("webAnalytics.reading") };
+  if (failure) return { text: t("webAnalytics.unreadable"), tone: "warning" };
+  const choices = sites.data?.sites ?? [];
+  const site = choices.find(({ id }) => id === siteId);
+  return site
+    ? { text: site.name, tone: "ok" }
+    : {
+        text: t(
+          choices.length ? "webAnalytics.chooseSite" : "webAnalytics.noSites",
+        ),
+        tone: "warning",
+      };
+}
+
 /** The site choice of one connected source and the last numbers read from it. */
 export function SeoWebAnalyticsSite({
-  data,
   provider,
-  version,
+  analytics: { sites, saved, read, siteId, failure },
 }: {
-  data: ProjectSeoWorkspace;
   provider: SeoKeyProvider;
-  version: string | undefined;
+  analytics: SeoWebAnalytics;
 }) {
   const t = useTranslations("App.Seo");
   const id = useId();
-  const { sites, saved, read, siteId, failure } = useSeoWebAnalytics(
-    data,
-    provider,
-    { connected: true, version },
-  );
   if (sites.isPending || saved.isPending)
     return (
       <div role="status" className="space-y-2">
@@ -99,6 +112,11 @@ export function SeoWebAnalyticsSite({
       {saved.data && !read.isPending ? (
         <Report report={saved.data.report} />
       ) : null}
+      {choices.length ? (
+        <p className="text-muted-foreground text-xs">
+          {t("webAnalytics.audits")}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -107,6 +125,11 @@ function Report({ report }: { report: SeoWebAnalyticsReport }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const { totals } = report;
+  // A provider that does not count a metric has no figure for it: the metric stays away.
+  const measured = METRICS.flatMap((metric) => {
+    const value = totals?.[metric] ?? null;
+    return value === null ? [] : [{ metric, value }];
+  });
   const number = (value: number | null) =>
     value === null ? t("webAnalytics.notMeasured") : format.number(value);
   const lists = [
@@ -136,18 +159,22 @@ function Report({ report }: { report: SeoWebAnalyticsReport }) {
   const funnels = (report.funnels ?? []).slice(0, VISIBLE_ROWS);
   return (
     <div className="space-y-2">
-      <dl className="flex flex-wrap gap-x-6 gap-y-2">
-        {METRICS.map((metric) => (
-          <div key={metric}>
-            <dt className="text-muted-foreground text-xs">
-              {t(`webAnalytics.${metric}`)}
-            </dt>
-            <dd className="text-sm font-medium tabular-nums">
-              {number(totals?.[metric] ?? null)}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {measured.length ? (
+        <dl className="flex flex-wrap gap-x-6 gap-y-2">
+          {measured.map(({ metric, value }) => (
+            <div key={metric}>
+              <dt className="text-muted-foreground text-xs">
+                {t(`webAnalytics.${metric}`)}
+              </dt>
+              <dd className="text-base font-medium tabular-nums">
+                {format.number(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="text-sm">{t("webAnalytics.notMeasured")}</p>
+      )}
       <p className="text-muted-foreground text-xs">
         <SeoPeriod from={report.from} to={report.to} />
         {report.sampled ? <> · {t("webAnalytics.sampled")}</> : null}

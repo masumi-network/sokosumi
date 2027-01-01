@@ -17119,7 +17119,7 @@
       },
       "statistics": {
         "title": "Analytics connections",
-        "description": "Connect one or more sources. Each one connects on its own, and their numbers stay separate.",
+        "description": "Connect the sources you use. Their numbers stay separate.",
         "provider": "Source",
         "ga4": "Google Analytics",
         "search_console": "Search Console",
@@ -17464,9 +17464,16 @@
         "keySource": {
           "checking": "Checking the connection…",
           "needsReconnect": "{provider} needs a new key. Connect it again to read its numbers.",
+          "needsReconnectShort": "Needs a new key",
           "signInRequired": "Sign in again, then connect the source again."
         },
-        "sourceOptions": "{provider} options"
+        "resumeShort": "Retry",
+        "restartShort": "Start again",
+        "waitingShort": "Finish in the Google window",
+        "pendingShort": "Google approval is not finished yet",
+        "pendingRestartShort": "Google approval did not finish",
+        "needsReconnectShort": "Google access has expired",
+        "reconnectShort": "Reconnect"
       },
       "unavailableTitle": "SEO unavailable in this workspace",
       "unavailableBody": "This audit or selection is unavailable in this workspace. Check which workspace is open or return to the audit list.",
@@ -19003,15 +19010,15 @@
       "webAnalytics": {
         "measures": {
           "plausible": "Visitors, visits and page views",
-          "umami": "Visitors, visits, page views and events, also self-hosted",
-          "vercel_analytics": "Visitors and page views of a Vercel project",
-          "cloudflare_analytics": "Visits and page views, estimated from a sample"
+          "umami": "Visitors, visits, page views and events",
+          "vercel_analytics": "Visitors and page views",
+          "cloudflare_analytics": "Visits and page views, estimated"
         },
         "key": {
-          "plausible": "Needs a Stats API key from your Plausible account settings.",
-          "umami": "Needs an API key from your Umami settings. A self-hosted Umami needs version 3.4 or later.",
-          "vercel_analytics": "Needs an access token for the team that owns the project.",
-          "cloudflare_analytics": "Needs an API token with Account Analytics Read and Account Settings Read."
+          "plausible": "A Stats API key from your Plausible account settings.",
+          "umami": "An API key from your Umami settings.",
+          "vercel_analytics": "An access token for the team that owns the project.",
+          "cloudflare_analytics": "An API token with Account Analytics Read and Account Settings Read."
         },
         "refused": {
           "plausible": "Plausible refused this key. Check that it is a Stats API key and that your plan includes the Stats API.",
@@ -19022,7 +19029,7 @@
         "site": "Site",
         "chooseSite": "Choose a site",
         "sitesLoading": "Loading your sites…",
-        "noSites": "This key can read no site. Replace the key from the menu of this source.",
+        "noSites": "This key can read no site. Replace the key.",
         "reading": "Reading the last 90 days…",
         "failed": "Could not read this source. Try again.",
         "visitors": "Visitors",
@@ -19039,16 +19046,17 @@
         "direct": "Direct or unknown",
         "disconnectBody": "This removes the connection and its key. New audits no longer read this source. Audits that are finished keep their numbers.",
         "connect": "See all analytics sources",
-        "keyEntry": "Sokosumi checks each key with its provider, stores it encrypted and never shows it again.",
         "form": {
           "label": "Key for {provider}",
           "key": "API key or token",
           "address": "Umami address",
-          "addressHelp": "The https address where you open Umami. For Umami Cloud enter cloud.umami.is.",
+          "addressHelp": "Umami Cloud: cloud.umami.is. Self-hosted: your https address, version 3.4 or later.",
           "save": "Save key",
-          "replace": "Replace key"
+          "replace": "Replace key",
+          "stored": "Stored encrypted, never shown again."
         },
-        "audits": "New full audits read the site you choose for Plausible, Umami, Vercel or Cloudflare. The report can show those numbers to everyone who can open it."
+        "audits": "New full audits read this site. Everyone who can open the report can see these numbers.",
+        "unreadable": "Could not read this source"
       }
     },
     "AdDataConsent": {

@@ -102,6 +102,49 @@ export function useSeoKeySources(enabled: boolean) {
 
 export type SeoConnection = ReturnType<typeof useSeoConnection>;
 
+/** What a connection asks of the reader next, and the note that says why. */
+export function seoConnectionStep(
+  { status: { data }, busy, waiting, replacing }: SeoConnection,
+  /** The view owns the account, so its restart stays in view for the whole switch. */
+  ownsAccount: boolean,
+) {
+  // A switch of the connected account that waits offers a restart, not the account.
+  const switching =
+    data?.status === "connected" &&
+    (waiting || replacing || (ownsAccount && busy === "connect"));
+  // A pending approval offers one action: its retry while it can resume, else a new connection.
+  // A new connection that starts keeps its pressed button, so focus stays on it.
+  const resumable = Boolean(
+    data?.canResume &&
+      data.pendingConnectionId &&
+      !waiting &&
+      busy !== "connect",
+  );
+  const pending = data?.status === "pending";
+  const expired = data?.status === "needs_reconnect";
+  return {
+    switching,
+    action: resumable
+      ? ("resume" as const)
+      : // Approval runs in a Google window, waits for a retry, or replaces the account: start over.
+        pending || waiting || switching
+        ? ("restart" as const)
+        : expired
+          ? ("reconnect" as const)
+          : ("connect" as const),
+    // One note at a time: the window that waits says more than the saved state.
+    note: waiting
+      ? ("waiting" as const)
+      : pending
+        ? resumable
+          ? ("pending" as const)
+          : ("pendingRestart" as const)
+        : expired
+          ? ("needsReconnect" as const)
+          : null,
+  };
+}
+
 export function useSeoConnection(
   provider: SeoConnectionProvider,
   onConnected?: () => void,

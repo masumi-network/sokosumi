@@ -5048,6 +5048,9 @@ describe("SEO workspace integration", () => {
       expect(
         within(search).queryByRole("combobox", { name: "Property" }),
       ).toBeNull();
+      await user.click(
+        within(search).getByRole("button", { name: "Search Console" }),
+      );
       // The saved period is not offered again: every sync reads the same rolling days.
       expect(
         within(search).getByTestId("seo-statistics-reads-search_console"),
@@ -6719,20 +6722,20 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace);
     await openStatisticsSetup(userEvent);
     expect(await screen.findByText("example.com (GA4)")).toBeVisible();
-    // Each source has its own row; its menu holds the rare account actions.
+    // Each source has its own row; its fold holds the rare account actions.
     await userEvent.click(
-      await screen.findByRole("button", { name: "Google Analytics options" }),
+      await screen.findByRole("button", { name: "Google Analytics" }),
     );
     // Only the connected source has actions.
     expect(
       screen.queryByRole("button", {
-        name: "Search Console options",
+        name: "Search Console",
         hidden: true,
       }),
     ).toBeNull();
     // The question opens above the statistics dialog; Escape closes the question only.
     await userEvent.click(
-      await screen.findByRole("menuitem", { name: "Disconnect" }),
+      await screen.findByRole("button", { name: "Disconnect" }),
     );
     expect(await screen.findByRole("alertdialog")).toBeVisible();
     await userEvent.keyboard("{Escape}");

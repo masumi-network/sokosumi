@@ -242,6 +242,9 @@ it("offers only properties covering all selected pages", async () => {
   const search = within(
     await screen.findByRole("region", { name: "Search Console" }),
   );
+  await user.click(
+    await search.findByRole("button", { name: "Search Console" }),
+  );
   await user.click(await search.findByRole("combobox", { name: "Property" }));
   expect(screen.getByRole("option", { name: "Whole domain" })).toBeVisible();
   expect(screen.getByRole("option", { name: "Website" })).toBeVisible();
