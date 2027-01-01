@@ -4,7 +4,11 @@ import type {
   ProjectSeoWorkspace,
   RequestProjectSeoAnalysisRequest,
 } from "@sokosumi/core-client";
-import { seoCrawlNextPrice, seoFullAuditPrice } from "@sokosumi/utils";
+import {
+  SEO_CRAWL_NEXT_MIN_CREDITS,
+  SEO_FULL_AUDIT_CREDITS,
+  SEO_MARKET_MIN_CREDITS,
+} from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -34,14 +38,29 @@ import {
 /** Core verifies the exact approved market bundle. Legacy single-market requests still get their default price here. */
 function withFullAuditPrice(
   analysis: RequestProjectSeoAnalysisRequest,
+  markets?: Extract<SeoCommand, { kind: "request_analysis" }>["markets"],
 ): RequestProjectSeoAnalysisRequest {
+  // Keep old browsers on their original quote. Core rejects stale caps and invalid markets.
   if (analysis.fullAuditPrice?.version === 2) return analysis;
-  return analysis.kind === "audit_full"
-    ? {
-        ...analysis,
-        fullAuditPrice: seoFullAuditPrice(analysis.fullAuditPrice?.maxCredits),
-      }
-    : analysis;
+  if (analysis.kind !== "audit_full") return analysis;
+  const { maxCredits } = analysis.fullAuditPrice ?? {};
+  const estimate = {
+    kind: "estimate",
+    version: 1,
+    minimumCredits: SEO_FULL_AUDIT_CREDITS,
+    ...(maxCredits === undefined ? {} : { maxCredits }),
+  } as const;
+  return {
+    ...analysis,
+    fullAuditPrice: markets
+      ? {
+          ...estimate,
+          version: 2,
+          marketMinimumCredits: SEO_MARKET_MIN_CREDITS,
+          markets,
+        }
+      : estimate,
+  };
 }
 
 /** A batch audit refusal can name the focus page that needs its own Search Console property. */
@@ -181,7 +200,7 @@ export const mutateSeo = withSession<
       case "request_analysis": {
         const workspace = await seoServiceNoRedirect.requestAnalysis(
           owner,
-          withFullAuditPrice(command.body),
+          withFullAuditPrice(command.body, command.markets),
         );
         if (command.body.kind === "page_check") analyses = workspace.analyses;
         if (command.body.kind === "audit_full")
@@ -197,7 +216,11 @@ export const mutateSeo = withSession<
       case "continue_crawl":
         await seoServiceNoRedirect.continueCrawl(owner, {
           continues: command.continues,
-          price: seoCrawlNextPrice(),
+          price: {
+            kind: "estimate",
+            version: 1,
+            minimumCredits: SEO_CRAWL_NEXT_MIN_CREDITS,
+          },
           idempotencyKey: command.idempotencyKey,
         });
         break;

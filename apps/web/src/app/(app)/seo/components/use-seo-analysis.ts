@@ -3,7 +3,6 @@ import type { CreateProjectSeoMonitorRequest } from "@sokosumi/core-client";
 import {
   SEO_FULL_AUDIT_CREDITS,
   SEO_MARKET_MIN_CREDITS,
-  seoFullAuditPrice,
 } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -240,16 +239,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       });
       const request = {
         ...body,
-        ...(kind === "audit_full" &&
-          !monitor &&
-          markets.length > 0 && {
-            fullAuditPrice: {
-              ...seoFullAuditPrice(),
-              version: 2 as const,
-              marketMinimumCredits: SEO_MARKET_MIN_CREDITS,
-              markets,
-            } as const,
-          }),
+
         ...(light && { lightAudit: true as const }),
         ...(sends && { primaryPageIds: [...focus] }),
         ...(reviewGoal?.changed && {
@@ -275,6 +265,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
           monitor ? "monitor-analysis" : "analysis",
           scope,
           request,
+          ...(markets.length ? [markets] : []),
           ...(includeGoogle
             ? [
                 "includePropertyTotals",
@@ -370,7 +361,11 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         );
       } else {
         await model.execute(
-          { kind: "request_analysis", body: analysis },
+          {
+            kind: "request_analysis",
+            body: analysis,
+            ...(kind === "audit_full" && markets.length > 0 && { markets }),
+          },
           t(kind === "audit_full" ? "analysis.confirmed" : "analysis.queued"),
           handleRefusal,
         );

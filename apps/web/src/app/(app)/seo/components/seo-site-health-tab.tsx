@@ -41,12 +41,14 @@ export function SeoSiteHealthTab({
   model,
   openPage = () => {},
   jumpTarget = null,
+  compareRunId,
   onJumpHandled,
 }: {
   model: SeoWorkspaceModel;
   openPage?: (pageId: string) => void;
   /** The sub tab a row of Actions opens ("View in Advanced"); the tab scrolls into view. */
   jumpTarget?: SeoAdvancedView | null;
+  compareRunId?: string;
   onJumpHandled?: () => void;
 }) {
   const t = useTranslations("App.Seo");
@@ -138,6 +140,7 @@ export function SeoSiteHealthTab({
         ])}
         model={model}
         runs={comparisons}
+        jumpId={compareRunId}
       />
     ),
     checks: run && (

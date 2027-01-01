@@ -228,3 +228,29 @@ it("ranks approved markets using direct-fit buying demand once per term and neve
     ["AT", 0],
   ]);
 });
+
+it("keeps Germany and Spain available when Austrian traffic leads for German", () => {
+  const suggestion = {
+    action: null,
+    primaryLocale: "en-US",
+    locales: ["en-US", "de", "es"],
+  };
+  const result = seoMarketSuggestions(site(), suggestion, undefined, now);
+  expect(result.origin.market.countryCode).toBe("US");
+  expect(result.alternatives.map((m) => m.countryCode).sort()).toEqual([
+    "AT",
+    "DE",
+    "ES",
+    "US",
+  ]);
+  expect(
+    seoMarketSuggestions(
+      site(),
+      { ...suggestion, shippingCountries: ["US", "DE"] },
+      undefined,
+      now,
+    )
+      .alternatives.map((m) => m.countryCode)
+      .sort(),
+  ).toEqual(["DE", "US"]);
+});

@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/popover";
 import { SeoRecheck } from "./seo-recheck";
 import { SeoRunBatchSummary } from "./seo-run-batch";
+import { seoActionChangeLabel } from "./seo-run-change-label";
 import { SeoRunDiff } from "./seo-run-diff";
 import { seoRunDiffOf, seoStopCheckId } from "./seo-run-diff-model";
 import type { SeoRunBatch } from "./seo-runs-model";
@@ -316,6 +317,9 @@ export function SeoRunDayDialog({
     seoStopCheckId(nodes) ??
     seoStopDigest(nodes).newestCheck?.observation?.id;
   const diff = seoRunDiffOf(workspace, observationId);
+  const t = useTranslations("App.Seo");
+  const actions =
+    observationId && seoActionChangeLabel(workspace, observationId, t);
   return (
     <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
@@ -334,6 +338,7 @@ export function SeoRunDayDialog({
           </div>
         ) : null}
         {/* The description names the earlier check: the comparison needs no heading of its own. */}
+        {actions && <p className="text-sm font-medium">{actions}</p>}
         <SeoRecheck workspace={workspace} observationId={observationId} />
         {diff ? <SeoRunDiff diff={diff} counts /> : null}
         {/* The events of the stop under a rule, apart from the comparison. */}

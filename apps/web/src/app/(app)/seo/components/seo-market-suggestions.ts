@@ -141,14 +141,14 @@ export function seoMarketSuggestions(
   ];
   const base = locales.map((code) => localeMarket(code).market.languageCode);
   const options: MarketOption[] = [];
-  function offer(countryCode: string, languageCode: string) {
+  function offer(countryCode: string, languageCode: string, target = options) {
     if (
-      options.some(
+      target.some(
         (x) => x.countryCode === countryCode && x.languageCode === languageCode,
       )
     )
       return;
-    options.push({
+    target.push({
       countryCode,
       languageCode,
       clicks: countries.find((x) => x.key === countryCode)?.clicks ?? 0,
@@ -262,9 +262,21 @@ export function seoMarketSuggestions(
       source: winner ? "outcomes" : leader ? "traffic" : "shipping",
     };
   }
+  // Traffic can refine the default without removing another region that uses the same language.
+  const alternatives = [...options];
+  for (const code of locales) {
+    const { market } = localeMarket(code);
+    offer(market.countryCode, market.languageCode, alternatives);
+  }
   return {
     origin,
     options,
+    // These are alternatives a person can add, not endorsements by the market analyst.
+    alternatives: alternatives.filter(
+      (m) =>
+        allowed(m.countryCode) &&
+        languages[m.countryCode]?.includes(m.languageCode),
+    ),
     top,
     advice,
     action,

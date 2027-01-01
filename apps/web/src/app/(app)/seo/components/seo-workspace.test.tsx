@@ -6232,7 +6232,7 @@ describe("SEO workspace integration", () => {
     expect(summary.getByText(workspace.pages[0].url)).toBeVisible();
     expect(
       within(dialog).getByTestId("seo-schedule-commitment"),
-    ).toHaveTextContent("4 runs · From 750 credits per run");
+    ).toHaveTextContent("4 runs · Approximately 750 credits per run");
     // The schedule opens weekly on Mondays at 09:00.
     expect(within(dialog).getByRole("radio", { name: "Weekly" })).toBeChecked();
     // Weekly or monthly is the whole choice: no daily, weekday, day-count or cron repeat (owner, after pass 59).
@@ -9715,6 +9715,63 @@ it("never offers a later comparison when viewing a previous check", async () => 
   expect(advanced.queryByText("Compare audits")).toBeNull();
 });
 
+it("opens the selected timeline comparison even after browsing a different report", async () => {
+  const user = userEvent.setup();
+  const workspace = seoTestCheckedAudit();
+  const latest = workspace.observations[0]!;
+  const run = (observationId: string, day: number, count: number) => {
+    const observedAt = new Date(Date.UTC(2026, 0, day));
+    return {
+      observationId,
+      kind: "audit_full",
+      observedAt,
+      issues: count,
+      seconds: 1,
+      runDiff: {
+        comparable: true,
+        from: new Date(Date.UTC(2026, 0, day - 1)),
+        to: observedAt,
+        pages: { compared: 1, selected: 14 },
+        new: [],
+        newCount: 0,
+        fixed: [],
+        fixedCount: 0,
+        stillOpen: [],
+        stillOpenCount: count,
+        notCheckedAgain: 0,
+        notCheckedBefore: 0,
+        numbers: {
+          issues: { from: count, to: count },
+          moves: [],
+          moveCount: 0,
+        },
+      },
+    };
+  };
+  latest.observedAt = new Date(Date.UTC(2026, 0, 4));
+  workspace.runs = [run(latest.id, 4, 0), run("older", 3, 4)];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
+  );
+  renderWorkspace(workspace);
+  const bar = within(await screen.findByTestId("seo-runs-selected-bar"));
+  const compare = () =>
+    bar.getByRole("button", { name: /Compared on 1 of 14 pages/ });
+  expect(compare()).not.toHaveTextContent("0 still failing");
+  await user.click(compare());
+  const advanced = within(await screen.findByTestId("seo-advanced"));
+  await user.click(advanced.getByRole("combobox", { name: "Check" }));
+  await user.click(await screen.findByRole("option", { name: /Jan 3/ }));
+  expect(advanced.getByTestId("seo-agent-run-diff-card")).toHaveTextContent(
+    "4 before, 4 now",
+  );
+  await user.click(compare());
+  expect(advanced.getByTestId("seo-agent-run-diff-card")).toHaveTextContent(
+    "0 before, 0 now",
+  );
+});
+
 it.each(["audit_full", "audit_lite"] as const)(
   "keeps %s without a written plan in chat and opens its full comparison in Advanced",
   async (kind) => {
@@ -9744,6 +9801,7 @@ it.each(["audit_full", "audit_lite"] as const)(
           to: report.observedAt,
           pages: { compared: 11, selected: 14 },
           new: [],
+          actions: { newCount: 5, solvedCount: 9 },
           newCount: 0,
           fixed: [],
           fixedCount: 0,
@@ -9768,7 +9826,22 @@ it.each(["audit_full", "audit_lite"] as const)(
     );
     expect(chat.getByLabelText("Your question")).toBeVisible();
     expect(screen.queryByTestId("seo-agent-run-diff-card")).toBeNull();
-    await user.click(chat.getByRole("button", { name: "Compare audits" }));
+    const bar = within(screen.getByTestId("seo-runs-selected-bar"));
+    const changes = bar.getByRole("button", {
+      name: /5 new actions.*Compare audits/,
+    });
+    expect(changes).not.toHaveTextContent(/Compared on|solved/);
+    if (kind === "audit_full") {
+      changes.focus();
+      await user.keyboard("{Enter}");
+    } else {
+      await user.click(chat.getByText(/16 still failing/));
+    }
+    const advanced = within(await screen.findByTestId("seo-advanced"));
+    expect(advanced.getByText("5 new actions")).toBeVisible();
+    expect(
+      advanced.getAllByText(/Compared on 11 of 14 selected pages/)[0],
+    ).toBeVisible();
     expect(
       await screen.findByTestId("seo-agent-run-diff-card"),
     ).toHaveTextContent("23 before, 19 now");

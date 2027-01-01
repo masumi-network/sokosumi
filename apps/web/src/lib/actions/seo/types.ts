@@ -46,7 +46,14 @@ export type SeoCommand =
       expectedRevision: number;
       rule: TaskScheduleRuleReplacement;
     }
-  | { kind: "request_analysis"; body: RequestProjectSeoAnalysisRequest }
+  | {
+      kind: "request_analysis";
+      body: RequestProjectSeoAnalysisRequest;
+      markets?: Extract<
+        NonNullable<RequestProjectSeoAnalysisRequest["fullAuditPrice"]>,
+        { version: 2 }
+      >["markets"];
+    }
   /** The price terms never pass through the browser: the action approves them. */
   | { kind: "continue_crawl"; continues: string; idempotencyKey: string }
   | { kind: "save_keyword"; body: SaveProjectSeoKeywordRequest }

@@ -28,6 +28,7 @@ export function SeoRunSelectedBar({
   previewDay,
   detailsOpen,
   rangeTrigger,
+  comparison,
   selectedSummaryParts,
   dayOf,
   stopNodes,
@@ -48,6 +49,7 @@ export function SeoRunSelectedBar({
   previewDay: string | null;
   detailsOpen: boolean;
   rangeTrigger: RefObject<HTMLButtonElement | null>;
+  comparison?: { label: string; open: () => void };
   selectedSummaryParts: string[];
   dayOf: (date: Date, formatter?: ReturnType<typeof useFormatter>) => string;
   stopNodes: (day: string) => HoverNodes;
@@ -57,6 +59,11 @@ export function SeoRunSelectedBar({
 }) {
   if (!inView && !ranged && !model.invalidDates) return null;
   const details = hasDetails && detailsStop ? detailsStop : null;
+  const kind =
+    inView &&
+    (picked
+      ? t("runs.earlier", { day: dayOf(inView.at) })
+      : t("runs.stopKind", { kind: inView.kind }));
   return (
     <div
       data-testid="seo-runs-selected-bar"
@@ -95,12 +102,27 @@ export function SeoRunSelectedBar({
         ) : inView ? (
           // Each part stands alone with air and a hairline between: a row of dots read as one cramped sentence.
           <span className="content-in inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="text-foreground font-medium">
-              {/* The stop of the check is in view: its day needs no second mention. */}
-              {picked
-                ? t("runs.earlier", { day: dayOf(inView.at) })
-                : t("runs.stopKind", { kind: inView.kind })}
-            </span>
+            {comparison ? (
+              <button
+                type="button"
+                onClick={comparison.open}
+                className="text-foreground focus-visible:ring-ring inline-flex max-w-full items-center gap-1 rounded-sm py-1 text-start font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 max-sm:min-h-11"
+              >
+                <span className="text-pretty tabular-nums">
+                  <span className="text-muted-foreground block font-normal @lg:inline">
+                    {kind}
+                    <span className="hidden @lg:inline"> · </span>
+                  </span>{" "}
+                  {comparison.label}
+                  {comparison.label !== t("runMenu.compare") && (
+                    <span className="sr-only"> · {t("runMenu.compare")}</span>
+                  )}
+                </span>
+                <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+              </button>
+            ) : (
+              <span className="text-foreground font-medium">{kind}</span>
+            )}
             {selectedSummaryParts.map((text) => (
               <span key={text} className="inline-flex items-center gap-x-3">
                 <span

@@ -30,6 +30,7 @@ export function useRankingExtras(
   active: SeoMarket,
   storage: string,
   pageId: string | undefined,
+  includeAlternatives = false,
 ) {
   const key = JSON.stringify(["seo-market-dismissals", storage, pageId]);
   const scope = JSON.stringify([key, active.countryCode, active.languageCode]);
@@ -43,25 +44,38 @@ export function useRankingExtras(
       ? choices
       : { scope, selected: [], hidden: dismissed(key) };
   if (current !== choices) setChoices(current);
-  // Show one shortlist in setup and review. Keep a checked option visible if traffic updates.
-  const allowed = pageId
-    ? markets.advice.filter((m) => m.countryCode !== active.countryCode)
+
+  // Rank the analyst's picks first. A country can be purchased only once,
+  // even when the site offers two languages there.
+  const offered = [
+    ...markets.advice,
+    ...(includeAlternatives
+      ? markets.alternatives.map((m) => ({ ...m, reason: "locale" as const }))
+      : []),
+  ];
+  const eligible = pageId
+    ? offered.filter(
+        (m, i) =>
+          m.countryCode !== active.countryCode &&
+          offered.findIndex((x) => x.countryCode === m.countryCode) === i,
+      )
     : [];
-  const options = allowed.slice(0, SEO_EXTRA_MARKET_LIMIT);
-  for (const market of allowed.slice(SEO_EXTRA_MARKET_LIMIT)) {
-    if (!current.selected.includes(market.countryCode)) continue;
-    const replace = options.findLastIndex(
-      (m) => !current.selected.includes(m.countryCode),
-    );
-    if (replace >= 0) options[replace] = market;
-  }
+  const options = includeAlternatives
+    ? eligible
+    : eligible.slice(0, SEO_EXTRA_MARKET_LIMIT);
   const selected = options.filter((m) =>
-    current.selected.includes(m.countryCode),
+    current.selected.includes(m.countryCode + "-" + m.languageCode),
   );
+  if (selected.length !== current.selected.length) {
+    setChoices({
+      ...current,
+      selected: selected.map((m) => m.countryCode + "-" + m.languageCode),
+    });
+  }
   function toggle(country: string, on: boolean) {
     if (on && selected.length >= SEO_EXTRA_MARKET_LIMIT) return;
     const next = selected
-      .map((m) => m.countryCode)
+      .map((m) => m.countryCode + "-" + m.languageCode)
       .filter((c) => c !== country);
     if (on) next.push(country);
     setChoices({ ...current, selected: next });
@@ -73,7 +87,7 @@ export function useRankingExtras(
     setChoices({
       ...current,
       selected: hide
-        ? current.selected.filter((c) => c !== country)
+        ? current.selected.filter((c) => !c.startsWith(country + "-"))
         : current.selected,
       hidden,
     });
@@ -126,7 +140,10 @@ export function RankingExtras({
   return (
     <fieldset ref={list} className="@container min-w-0 text-xs">
       <legend className="mb-1 text-sm font-medium">{t("extraRankings")}</legend>
-      <ul>
+      <p className="text-muted-foreground mb-1 leading-relaxed">
+        {t("marketTerms", { count: SEO_EXTRA_MARKET_LIMIT })}
+      </p>
+      <ul className="divide-border divide-y">
         {options.map((m) => {
           const name = seoMarketName(locale, m.countryCode, m.languageCode);
           if (hidden.includes(m.countryCode))
@@ -147,7 +164,7 @@ export function RankingExtras({
               key={m.countryCode}
               className="flex flex-wrap items-center justify-between gap-x-2"
             >
-              <Label className="grid min-h-11 min-w-0 flex-1 basis-52 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 py-2 @min-[20rem]:grid-cols-[auto_minmax(0,1fr)_auto] @min-[20rem]:items-center">
+              <Label className="hover:bg-accent grid min-h-11 min-w-0 flex-1 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-sm py-2 has-disabled:cursor-default has-disabled:opacity-60">
                 <Checkbox
                   name="rankingMarket"
                   value={m.countryCode + "-" + m.languageCode}
@@ -155,32 +172,35 @@ export function RankingExtras({
                   disabled={
                     !checked && selected.length >= SEO_EXTRA_MARKET_LIMIT
                   }
-                  onCheckedChange={(v) => toggle(m.countryCode, v === true)}
+                  onCheckedChange={(v) =>
+                    toggle(m.countryCode + "-" + m.languageCode, v === true)
+                  }
                 />
                 <span className="min-w-0 text-sm wrap-anywhere">
                   {name}
                   <span className="text-muted-foreground block text-xs font-normal">
                     {m.completions
                       ? t("countryGoals", { count: m.completions })
-                      : m.reason === "shipping"
-                        ? t("shipsHere")
-                        : m.reason === "regional"
-                          ? t("localVersion")
-                          : t("countryClicks", { count: m.clicks })}
+                      : m.reason === "locale"
+                        ? m.clicks
+                          ? t("countryClicks", { count: m.clicks })
+                          : t("marketLanguage")
+                        : m.reason === "shipping"
+                          ? t("shipsHere")
+                          : m.reason === "regional"
+                            ? t("localVersion")
+                            : t("countryClicks", { count: m.clicks })}
                   </span>
                 </span>
-                <span className="col-start-2 text-xs tabular-nums @min-[20rem]:col-start-3">
+                <span className="text-right text-xs tabular-nums">
                   {t("marketExtra", { credits: SEO_MARKET_MIN_CREDITS })}
                 </span>
               </Label>
-              {hideButton(m.countryCode, name, false)}
+              {m.reason !== "locale" && hideButton(m.countryCode, name, false)}
             </li>
           );
         })}
       </ul>
-      <p className="text-muted-foreground mt-1 leading-relaxed">
-        {t("marketTerms", { count: SEO_EXTRA_MARKET_LIMIT })}
-      </p>
     </fieldset>
   );
 }
