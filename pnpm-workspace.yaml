@@ -22,8 +22,6 @@ overrides:
   "@bluwy/giget-core>modern-tar@^0.7.5": "0.8.7"
   # js-yaml GHSA-2xrw-5p2q-h55j (high), patched in 4.3.3; @hey-api/json-schema-ref-parser pins 4.2.0. 5.x is a separate major.
   "js-yaml@<4.3.3": "4.3.3"
-  # ws GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525, GHSA-w7p6-25gg-jppr, GHSA-rx28-c24h-x234 (high DoS); viem pins 8.23.1.
-  "ws@>=8.0.0 <8.23.4": "8.23.4"
   # GHSA-h5rf-4xrf-76mc is fixed on the 6.x and 7.x lines by the locked 6.29.2 and 7.30.5.
   # GHSA-4232-7jh5-4qqf: Eve pins Undici 8.12.4. This override fixes its external dependency; its bundled Undici stays unpatched.
   "eve>undici": "8.14.1"
