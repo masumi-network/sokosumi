@@ -231,6 +231,11 @@ it("shows another member’s audit grant and connects only the viewer's personal
   expect(
     page.getByRole("textbox", { name: "Repository" }).elements(),
   ).toHaveLength(0);
+  expect(
+    page
+      .getByRole("link", { name: "Manage GitHub accounts in Connections" })
+      .elements(),
+  ).toHaveLength(0);
   await page.getByRole("button", { name: "Connect GitHub" }).click();
   await expect.element(page.getByText(/Couldn’t start/)).toBeVisible();
   expect(connect.mock.calls[0][0]).toMatchObject({

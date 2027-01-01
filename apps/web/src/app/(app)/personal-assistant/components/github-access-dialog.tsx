@@ -55,12 +55,11 @@ export function GithubAccessDialog({
         className="max-h-[90dvh] overflow-y-auto overscroll-contain"
         showCloseButton={false}
       >
-        <DialogHeader>
+        <DialogHeader className="text-left">
           <DialogTitle>{t("githubTitle")}</DialogTitle>
           <DialogDescription>
-            {personal && t("githubPersonal")}{" "}
             {selected
-              ? !personal && t("githubDescription")
+              ? t(personal ? "githubPersonal" : "githubDescription")
               : t("githubUnavailable")}
           </DialogDescription>
         </DialogHeader>

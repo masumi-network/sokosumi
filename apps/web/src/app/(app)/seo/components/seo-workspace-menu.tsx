@@ -15,6 +15,7 @@ import {
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
+import { PersonalGithubDialog } from "@/components/personal-github-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -267,9 +268,7 @@ export function SeoWorkspaceMenu({
               {t("manageStatistics")}
             </DropdownMenuItem>
           ) : null}
-          <SeoGithubMenuItem
-            onSelect={auditId ? () => setGithubOpen(true) : undefined}
-          />
+          <SeoGithubMenuItem onSelect={() => setGithubOpen(true)} />
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
             {t("menu.audit")}
@@ -353,6 +352,9 @@ export function SeoWorkspaceMenu({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+      {githubOpen && !auditId && (
+        <PersonalGithubDialog onClose={() => setGithubOpen(false)} />
+      )}
       {githubOpen && auditId && (
         <SeoGithubDialog
           key={auditId}

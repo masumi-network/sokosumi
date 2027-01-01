@@ -19,6 +19,7 @@ import { useQueryState } from "nuqs";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { PageEmpty } from "@/components/common/page-empty";
 import { PageHeader } from "@/components/page-header";
+import { PersonalGithubDialog } from "@/components/personal-github-dialog";
 import {
   SearchResultsLoadingBar,
   searchResultsClass,
@@ -136,6 +137,7 @@ export function SeoAuditIndex({
     !archived && addOpen && hasAudits,
     onboarding,
   );
+  const [githubOpen, setGithubOpen] = useState(false);
   const [pending, startRestore] = useTransition();
   const createTrigger = useRef<HTMLButtonElement>(null);
   const [restoreId, setRestoreId] = useState<string | null>(null);
@@ -207,7 +209,7 @@ export function SeoAuditIndex({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <SeoGithubMenuItem />
+              <SeoGithubMenuItem onSelect={() => setGithubOpen(true)} />
               <DropdownMenuItem asChild>
                 <Link href={seoIndexHref(projectId, { archived: !archived })}>
                   {archived ? (
@@ -222,6 +224,9 @@ export function SeoAuditIndex({
           </DropdownMenu>
         }
       />
+      {githubOpen && (
+        <PersonalGithubDialog onClose={() => setGithubOpen(false)} />
+      )}
       {githubSuggestion}
       {/* Above the list, where the reader refines the search. The region stays mounted so a new note is read out.
             The count is the server's page: a row the refresh drops does not change what the search left out. */}

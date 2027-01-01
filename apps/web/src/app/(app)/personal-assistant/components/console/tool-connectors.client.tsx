@@ -6,13 +6,13 @@ import type {
 } from "@sokosumi/core-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronDown, Loader2 } from "lucide-react";
-import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { useContext, useMemo, useRef, useState } from "react";
 import { GithubAccessDialog } from "@/app/personal-assistant/components/github-access-dialog";
 import { LoadErrorState } from "@/components/common/load-error-state";
 import { PageListSearchContext } from "@/components/page-list-search";
 import { PageSearchField } from "@/components/page-search-field";
+import { CusoGithubConnection } from "@/components/personal-github-dialog";
 import {
   SearchResultsLoadingBar,
   searchResultsClass,
@@ -216,18 +216,7 @@ export function ToolConnectors({
 
   return (
     <div className="space-y-3">
-      {readOnly && (
-        <p className="text-sm text-muted-foreground">
-          {t("githubCuso")}{" "}
-          <Link
-            href="/connections?provider=github"
-            prefetch={false}
-            className="underline underline-offset-4"
-          >
-            {t("githubManagePersonal")}
-          </Link>
-        </p>
-      )}
+      {readOnly && <CusoGithubConnection />}
       {githubOpen && !readOnly && (
         <GithubAccessDialog
           apps={integrations.githubApps}

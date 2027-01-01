@@ -24,9 +24,16 @@ import { connectSokoBotIntegrationAction } from "@/lib/actions/soko-bot/action";
 import messages from "../../../../../../messages/en.json";
 import { ToolConnectors } from "./tool-connectors.client";
 
-const { searchCatalog } = vi.hoisted(() => ({ searchCatalog: vi.fn() }));
+const { searchCatalog, personal } = vi.hoisted(() => ({
+  searchCatalog: vi.fn(),
+  personal: vi.fn(),
+}));
+vi.mock("@/lib/actions/seo-connections/action", () => ({
+  personalGithubAction: personal,
+}));
 vi.mock("@/lib/actions/soko-bot/action", () => ({
   connectSokoBotIntegrationAction: vi.fn(),
+
   disconnectSokoBotIntegrationAction: vi.fn(),
   searchSokoBotIntegrationCatalogAction: searchCatalog,
 }));
@@ -581,7 +588,21 @@ describe("ToolConnectors", () => {
     expect(screen.queryByTestId("connector-placeholder")).toBeNull();
   });
 
-  it("shows a read-only bot's apps with no Connect, Manage or search", async () => {
+  it("shows a verified personal connection on Cuso without offering to reconnect", async () => {
+    personal.mockResolvedValueOnce({ ok: true, value: { connected: true } });
+    renderConnectors([], null, true);
+    expect(await screen.findByText("Your GitHub is connected")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Connect my GitHub" }),
+    ).toBeNull();
+    expect(connectSokoBotIntegrationAction).not.toHaveBeenCalled();
+  });
+
+  it("starts personal GitHub consent from Cuso without changing the shared bot or searching its apps", async () => {
+    personal.mockResolvedValueOnce({
+      ok: true,
+      value: { connected: false, managed: true },
+    });
     renderConnectors(
       [
         integration({
@@ -596,18 +617,35 @@ describe("ToolConnectors", () => {
       true,
     );
 
-    expect(
-      screen
-        .getByRole("link", { name: "Manage my GitHub connection" })
-        .getAttribute("href"),
-    ).toBe("/connections?provider=github");
+    vi.mocked(connectSokoBotIntegrationAction).mockRejectedValueOnce(
+      new Error("offline"),
+    );
     expect(screen.getByText("Google Calendar")).toBeTruthy();
     expect(screen.getByText("Gmail")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.queryByRole("searchbox")).toBeNull();
     // Unconnected popular apps would only invite a connect Core refuses.
     await waitFor(() => expect(searchCatalog).not.toHaveBeenCalled());
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    const start = await screen.findByRole("button", {
+      name: "Connect my GitHub",
+    });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    const authorize = await screen.findByRole("button", {
+      name: messages.App.SokoBot.Integrations.githubAuthorize,
+    });
+    expect(connectSokoBotIntegrationAction).not.toHaveBeenCalled();
+    fireEvent.click(authorize);
+    await waitFor(() =>
+      expect(connectSokoBotIntegrationAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "github",
+          githubAccess: "managed_read_only",
+          botId: undefined,
+        }),
+      ),
+    );
   });
 
   it("debounces catalog searches by 250ms and resets on new input", async () => {

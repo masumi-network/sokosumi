@@ -33,6 +33,7 @@ import {
   connectSeoStatisticsAction,
   disconnectSeoStatisticsAction,
   finalizeSeoStatisticsAction,
+  personalGithubAction,
   saveSeoConnectionKeyAction,
   seoGithubAction,
 } from "./action";
@@ -154,6 +155,28 @@ describe("GitHub setup for an audit", () => {
     access: "read_write",
     installUrl: "https://github.com/apps/writer/installations/new",
   };
+
+  it("returns only personal GitHub readiness and read consent options to Cuso", async () => {
+    boundary.listIntegrations.mockResolvedValue({
+      configured: true,
+      githubApps: [writer, reader],
+      githubManagedAvailable: true,
+      integrations: [
+        {
+          provider: "github",
+          status: "ACTIVE",
+          githubAccess: "managed_read_only",
+          name: "private",
+        },
+        { provider: "gmail", status: "ACTIVE" },
+      ],
+    });
+    expect(await personalGithubAction({})).toEqual({
+      ok: true,
+      value: { connected: true, installUrl: reader.installUrl, managed: true },
+    });
+    expect(boundary.listIntegrations).toHaveBeenCalledWith();
+  });
 
   it("only exposes the reader installation and keeps unrelated accounts private", async () => {
     boundary.github.mockResolvedValue(empty);

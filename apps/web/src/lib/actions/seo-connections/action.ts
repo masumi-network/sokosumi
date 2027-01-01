@@ -153,19 +153,49 @@ export const disconnectSeoStatisticsAction = withSession<
   }
 });
 
+interface PersonalGithubSetup {
+  installUrl?: string;
+  managed?: boolean;
+  needsAssistant?: boolean;
+}
+
+async function personalGithubSetup() {
+  const { configured, integrations, githubApps, githubManagedAvailable } =
+    await sokoBotService.listIntegrations();
+  const github = integrations?.find(
+    (row) => row.provider === "github" && row.status === "ACTIVE",
+  );
+  const reader = githubApps?.find((app) => app.access === "read_only");
+  return {
+    connected:
+      !!github &&
+      github.githubAccess !== "reconnect" &&
+      github.githubAccess !== "unavailable",
+    installUrl: configured ? reader?.installUrl : undefined,
+    managed: configured && githubManagedAvailable,
+  };
+}
+
+export const personalGithubAction = withSession<
+  AuthenticatedRequest,
+  ActionResultDto<PersonalGithubSetup & { connected: boolean }, ActionError>
+>(async () => {
+  try {
+    return toActionResult(ok(await personalGithubSetup()));
+  } catch (error) {
+    if (error instanceof CoreApiRequestError && error.status === 404) {
+      return toActionResult(ok({ needsAssistant: true, connected: false }));
+    }
+    return toActionResult(err(connectionActionError(error)));
+  }
+});
+
 export const seoGithubAction = withSession<
   Omit<ProviderRequest, "provider"> & {
     auditId: string;
     change?: SeoGithubChange;
   },
-  ActionResultDto<
-    SeoGithubSettings & {
-      installUrl?: string;
-      managed?: boolean;
-      needsAssistant?: boolean;
-    },
-    ActionError
-  >
+  ActionResultDto<SeoGithubSettings & PersonalGithubSetup, ActionError>
 >(async (params) => {
   if (viewerChanged(params)) return toActionResult(err(changedViewer));
   if (!z.uuid().safeParse(params.auditId).success)
@@ -184,19 +214,10 @@ export const seoGithubAction = withSession<
 
     // Only the personal connection needs setup. Keep other accounts out of the audit response.
     try {
-      const { configured, githubApps, githubManagedAvailable } =
-        await sokoBotService.listIntegrations();
-      const reader = githubApps?.find((app) => app.access === "read_only");
-      if (!configured || (!reader && !githubManagedAvailable)) {
+      const { installUrl, managed } = await personalGithubSetup();
+      if (!installUrl && !managed)
         return toActionResult(ok({ ...settings, githubAppConfigured: false }));
-      }
-      return toActionResult(
-        ok({
-          ...settings,
-          installUrl: reader?.installUrl,
-          managed: githubManagedAvailable,
-        }),
-      );
+      return toActionResult(ok({ ...settings, installUrl, managed }));
     } catch (error) {
       if (error instanceof CoreApiRequestError && error.status === 404) {
         return toActionResult(ok({ ...settings, needsAssistant: true }));
