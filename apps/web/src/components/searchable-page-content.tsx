@@ -25,12 +25,10 @@ import { cn } from "@/lib/utils";
 export function SearchablePageContent({
   children,
   sidebar = false,
-  heading,
   renderHeader,
 }: {
   children: ReactNode;
   sidebar?: boolean;
-  heading?: ReactNode;
   renderHeader?: (search: ReactNode) => ReactNode;
 }) {
   const content = useRef<HTMLDivElement>(null);
@@ -65,11 +63,7 @@ export function SearchablePageContent({
           <SidebarSearchToolbar {...props} />
         </Suspense>
       ) : (
-        <SearchToolbar
-          {...props}
-          heading={heading}
-          renderHeader={renderHeader}
-        />
+        <SearchToolbar {...props} renderHeader={renderHeader} />
       )}
       <div ref={content} className="flex min-w-0 flex-1 flex-col">
         <PageListSearchContext.Provider value={context}>
@@ -87,7 +81,6 @@ interface ToolbarProps {
   lists: number;
   hits: number;
   partial: number;
-  heading?: ReactNode;
   renderHeader?: (search: ReactNode) => ReactNode;
 }
 
@@ -115,7 +108,6 @@ function SearchToolbar({
   lists,
   hits,
   partial,
-  heading,
   renderHeader,
 }: ToolbarProps) {
   const t = useTranslations("App.PageSearch");
@@ -195,7 +187,6 @@ function SearchToolbar({
         sticky,
       )}
     >
-      {heading}
       <PageSearchActions>{controls}</PageSearchActions>
     </div>
   );

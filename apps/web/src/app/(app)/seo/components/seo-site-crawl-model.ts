@@ -94,7 +94,6 @@ export type SeoCrawlView =
       otherGaps: { item: string; reason: string }[];
     };
 
-/** The SEO bot's couldNotSee items that speak about one check. */
 /**
  * The checks over what the crawl read. A stopped crawl read only part of the site, so none of them passes: the bot's
  * own Report says its findings "cover the pages in its stored reads". The sitemap check counts the sitemap URLs it
@@ -107,6 +106,7 @@ const STOPPED_CHECKS: SeoCrawlCheck[] = SEO_CRAWL_CHECKS.filter(
 /** The bot's gap item for a crawl that stopped early (crawl-report.ts STOP_ITEM). */
 const STOP_ITEM = "Pages past where the crawl stopped";
 
+/** The SEO bot's couldNotSee items that speak about one check. */
 const GAP_CHECKS: {
   check: SeoCrawlCheck[];
   item: (item: string) => boolean;

@@ -114,14 +114,14 @@ export function updateVisualBounds(
   return { left, right, width: Math.max(0, right - left) };
 }
 
+/** Minimum vertical separation (in viewBox %) between adjacent interior Y-axis ticks. */
+const MIN_TICK_GAP_PCT = 15;
+
 /**
  * Computes visual Y positions for the plot. Keeps `seoTrendModel` coordinates exact,
  * while giving wide inverted position series (e.g. #1-#100 with a single #97 spike)
  * a monotonic square-root scale so Page 1 movement stays readable.
  */
-/** Minimum vertical separation (in viewBox %) between adjacent interior Y-axis ticks. */
-const MIN_TICK_GAP_PCT = 15;
-
 export function buildVisualPlot(model: TrendModel) {
   const topTick = model.ticks.at(-1)?.value ?? 0;
   const bottomTick = model.ticks[0]?.value ?? 1;

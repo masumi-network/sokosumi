@@ -81,14 +81,14 @@ interface RoomShellLayoutProps {
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
 }
 
+/** Marks the docked panel, so a key handler can tell focus inside it. */
+export const ROOM_SIDE_PANEL_ATTRIBUTE = "data-room-side-panel";
+
 /**
  * The box a docked side panel slides in. Below `lg` it has none (`contents`), so
  * a panel's `absolute inset-0` still measures against the room shell. A closing
  * panel leaves the flow at once, and the room takes its width while it slides.
  */
-/** Marks the docked panel, so a key handler can tell focus inside it. */
-export const ROOM_SIDE_PANEL_ATTRIBUTE = "data-room-side-panel";
-
 function RoomSidePanelSlot({
   panelRef,
   children,

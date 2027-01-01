@@ -1,9 +1,8 @@
 "use client";
 
 import { seoFullAuditAutoPages } from "@sokosumi/utils";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { formLines, SEO_MAX_PAGES, type SeoDevice } from "./seo-form-model";
-import { seoMarketName } from "./seo-shared";
 
 /** More keywords than this show as a count. */
 const SHOWN_KEYWORDS = 3;
@@ -13,18 +12,16 @@ export type SeoAnalysisLimits =
   | { kind: "free" };
 
 /**
- * What the check will do, in one line: "Full audit · All 2 pages · United States · English". A value the
+ * What the check will do, in one line: "All 2 pages · Desktop · seo tool". A value the
  * reader did not set is not said: both devices and no typed keyword are the defaults. The fields stay under
  * "Change options".
- * Correction (2026-11-30): the dialog's title names the kind, so the line starts with the pages. A check that reads
- * no search market (the free HTML check) says none: it passes no market and no devices.
+ * The dialog's title names the kind, so the line starts with the pages.
  */
 export function SeoAnalysisSummary({
   pages,
   scopeName,
   pageUrl: selectedUrl,
   allPageCount,
-  market,
   devices,
   keywords,
   className,
@@ -35,8 +32,6 @@ export function SeoAnalysisSummary({
   scopeName: string | null;
   /** Size of the All pages selection before the request limit, null for a chosen page or group. */
   allPageCount: number | null;
-  /** The search market of a check that reads one; null where the check reads none, so the line says none. */
-  market: { countryCode: string; languageCode: string } | null;
   /** The devices of a check that reads them; none where the check reads none. */
   devices: readonly SeoDevice[];
   /** The keyword field's text, or null for a check that reads no keyword. */
@@ -44,7 +39,6 @@ export function SeoAnalysisSummary({
   className?: string;
 }) {
   const t = useTranslations("App.Seo");
-  const locale = useLocale();
   const pageUrl = pages === 1 ? selectedUrl : undefined;
   const words = keywords === null ? [] : formLines(keywords);
   const parts = [
@@ -57,9 +51,6 @@ export function SeoAnalysisSummary({
         : [t("pages.count", { count: pages }), scopeName]
             .filter(Boolean)
             .join("\u00a0·\u00a0"),
-    market
-      ? seoMarketName(locale, market.countryCode, market.languageCode)
-      : null,
     devices.length === 1 ? t(`analysis.${devices[0]}`) : null,
     words.length > SHOWN_KEYWORDS
       ? t("analysis.summary.keywordCount", { count: words.length })

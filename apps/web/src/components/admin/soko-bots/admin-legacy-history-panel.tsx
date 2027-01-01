@@ -41,7 +41,7 @@ export async function AdminLegacyHistoryPanel({
             {t("toggle", { count: messages.length })}
           </summary>
           <div className="app-scrollbar max-h-[40rem] overflow-y-auto border-t">
-            <LegacyHistory messages={messages} diagnostics />
+            <LegacyHistory messages={messages} />
           </div>
         </details>
       )}

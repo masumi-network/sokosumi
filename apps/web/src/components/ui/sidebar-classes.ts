@@ -66,16 +66,16 @@ export const SIDEBAR_CONTROL_INTERACTION_CLASS =
   "ring-sidebar-ring outline-hidden hover:bg-sidebar-hover focus-visible:ring-2 data-[state=open]:bg-sidebar-accent data-[state=open]:hover:bg-sidebar-accent";
 
 /**
- * An icon action beside a row or a section's title (+ new channel, the team
- * link, Mark all as read, reorder Pinned): 28px, with a pseudo-element that
- * keeps its target at 44px on phones.
- */
-/**
  * A row's trailing control, quiet until the row is hovered or holds focus.
  * Where nothing hovers (touch) it stays shown, so it is never out of reach.
  */
 export const SIDEBAR_ROW_HOVER_REVEAL_CLASS =
   "motion-safe:transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/menu-item:opacity-100 [@media(hover:hover)]:group-focus-within/menu-item:opacity-100";
 
+/**
+ * An icon action beside a row or a section's title (+ new channel, the team
+ * link, Mark all as read, reorder Pinned): 28px, with a pseudo-element that
+ * keeps its target at 44px on phones.
+ */
 export const SIDEBAR_ICON_ACTION_CLASS =
   "text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-accent-foreground relative flex size-7 items-center justify-center rounded-md transition-colors before:absolute before:-inset-2 before:content-[''] md:before:-inset-0.5";

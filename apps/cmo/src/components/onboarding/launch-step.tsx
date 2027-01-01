@@ -229,12 +229,6 @@ function launchCelebrationCopy(
   };
 }
 
-/**
- * Hiring's last step, once Cuso is paid for: where he posts, and the one
- * thing he needs to start, one of the plan's networks connected. Pressing
- * Launch shows the celebration; Go to Today records the finish and opens the
- * app.
- */
 /** One of Launch's two answers: a whole-card radio with a check once picked. */
 function ChoiceCard({
   selected,
@@ -272,6 +266,12 @@ function ChoiceCard({
   );
 }
 
+/**
+ * Hiring's last step, once Cuso is paid for: where he posts, and the one
+ * thing he needs to start, one of the plan's networks connected. Pressing
+ * Launch shows the celebration; Go to Today records the finish and opens the
+ * app.
+ */
 export function LaunchStep({
   setChannelMode,
   setPostingMode,

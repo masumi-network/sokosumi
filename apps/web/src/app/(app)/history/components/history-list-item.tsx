@@ -201,6 +201,9 @@ export function HistoryTypeColumn({
   );
 }
 
+/** SEO chat charges retain fractional credits at the ledger's scale. */
+const SEO_CHAT_CREDIT_FRACTION_DIGITS = 10;
+
 /**
  * Amounts keep two decimals, so a Soko Bot turn under one credit isn't shown
  * as 0, and totals match the assistant page. A top up carries a leading `+`, so
@@ -208,9 +211,6 @@ export function HistoryTypeColumn({
  * by a colour: the app has no green/red convention for a credit amount, and
  * inventing one here would be a new accent role on a surface that has none.
  */
-/** SEO chat charges retain fractional credits at the ledger's scale. */
-const SEO_CHAT_CREDIT_FRACTION_DIGITS = 10;
-
 function formatHistoryCredits(
   item: TransactionHistoryItem,
   labels: Pick<HistoryListItemLabels, "credit" | "credits">,

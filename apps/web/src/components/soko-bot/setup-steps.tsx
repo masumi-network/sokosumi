@@ -61,7 +61,6 @@ export function SokoBotSetupSteps({ current }: { current: 1 | 2 | 3 }) {
 export function SokoBotSetupHeader({
   imageUrl = null,
   seed,
-  loading = false,
   faceless = false,
   title,
   hint,
@@ -70,8 +69,6 @@ export function SokoBotSetupHeader({
   imageUrl?: string | null;
   /** Draws the bot's orb when it has no picture; omit for the empty disc. */
   seed?: string;
-  /** Pulses the empty disc while pictures load. */
-  loading?: boolean;
   /** No face at all, for a step that shows the bot itself below. */
   faceless?: boolean;
   title: string;
@@ -89,12 +86,7 @@ export function SokoBotSetupHeader({
           className={cn("size-24 rounded-full", imageUrl && "border")}
         />
       ) : (
-        <span
-          className={cn(
-            "bg-muted size-24 rounded-full",
-            loading && "motion-safe:animate-pulse",
-          )}
-        />
+        <span className="bg-muted size-24 rounded-full" />
       )}
       <div className="flex flex-col gap-2">
         <h1

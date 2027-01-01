@@ -124,12 +124,6 @@ async function watchTurn(
   return null;
 }
 
-/**
- * Behaviour lab: six fixed prompts, each run as a real turn against the
- * live assistant, scored against what we expect it to do. Results stay in
- * this browser so a prompt or model change can be compared with the last
- * runs. Runs create real tasks and approvals in the owner's workspace.
- */
 /** Ticks once a second so an elapsed time is not frozen at its first render. */
 function useElapsed(since: number | null): number {
   const [now, setNow] = useState(() => Date.now());
@@ -230,14 +224,18 @@ function LiveRunPanel({ live }: { live: LiveRun }) {
   );
 }
 
+/**
+ * Behaviour lab: six fixed prompts, each run as a real turn against the
+ * live assistant, scored against what we expect it to do. Results stay in
+ * this browser so a prompt or model change can be compared with the last
+ * runs. Runs create real tasks and approvals in the owner's workspace.
+ */
 export function ScenarioLab({
   versionId,
   versions,
-  onTurnFinished,
 }: {
   versionId: string | null;
   versions: SokoBotVersion[];
-  onTurnFinished?: () => void;
 }) {
   const t = useTranslations("App.Admin.SokoBots.Lab");
   const versionSwitchedRef = useRef(false);
@@ -246,7 +244,6 @@ export function ScenarioLab({
     versions,
     onTurnFinished: () => {
       versionSwitchedRef.current = true;
-      onTurnFinished?.();
     },
   });
   const [promptOpen, setPromptOpen] = useState(false);
@@ -397,7 +394,6 @@ export function ScenarioLab({
         },
       });
       await historyQuery.refetch();
-      onTurnFinished?.();
     } catch (error) {
       if (mountedRef.current) {
         const message =

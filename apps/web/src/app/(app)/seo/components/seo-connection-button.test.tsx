@@ -455,7 +455,7 @@ describe("native SEO connection consent", () => {
     expect(m.initiate).not.toHaveBeenCalled();
   });
 
-  it("shows a blocked popup in the place of the banner text, so nothing in the banner moves", async () => {
+  it("shows a blocked popup in the place of the step's text, so nothing in the row moves", async () => {
     m.popup.mockResolvedValue({ kind: "popup_blocked" });
     const client = new QueryClient({
       defaultOptions: {
@@ -469,7 +469,6 @@ describe("native SEO connection consent", () => {
       <QueryClientProvider client={client}>
         <NextIntlClientProvider locale="en" messages={messages}>
           <SeoStepRow
-            banner="Statistics are not set up"
             step={{ kind: "connect", provider: "search_console" }}
             model={model as unknown as SeoWorkspaceModel}
             first

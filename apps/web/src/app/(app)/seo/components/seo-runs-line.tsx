@@ -61,7 +61,6 @@ export function SeoRunsLine({
   /** The days, oldest first. */
   stops: SeoRunDay[];
   countDays: Set<string>;
-  /** The change in the count since the stop before, as words; null when it is none or not comparable. */
   /** New recommendations and previous actions verified by this run. */
   actionChangeOf: (
     day: string,

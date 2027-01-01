@@ -218,7 +218,6 @@ export function SeoSetupCard({
       <SeoStepList label={t("setup.steps")}>
         <SeoStep
           index={1}
-          heading="h4"
           // No rail below the first step while neither later step shows.
           last={setup.page !== "done" && setup.check === "waiting"}
           mark={MARK[setup.page]}
@@ -269,7 +268,6 @@ export function SeoSetupCard({
         {setup.page === "done" ? (
           <SeoStep
             index={2}
-            heading="h4"
             last={setup.check === "waiting"}
             // One current step: a check that waits for its owner is it, and the optional Google step waits beside it.
             mark={
@@ -365,7 +363,6 @@ export function SeoSetupCard({
         {setup.check !== "waiting" ? (
           <SeoStep
             index={3}
-            heading="h4"
             last
             mark={
               run?.needsAttention

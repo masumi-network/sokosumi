@@ -186,7 +186,7 @@ export function ResultsPage({
                     No numbers yet: your networks report views and clicks after
                     a post has been out for a while. The first ones arrive with
                     the weekly report on{" "}
-                    <LocalDay at={review.at} serverZone={review.zone} time />.
+                    <LocalDay at={review.at} serverZone={review.zone} />.
                   </>
                 ) : (
                   `Your networks haven't reported views or clicks yet. ${AGENT_NAME} says so in each weekly report instead of guessing.`
@@ -210,7 +210,7 @@ export function ResultsPage({
             {review ? (
               <>
                 The first weekly report arrives on{" "}
-                <LocalDay at={review.at} serverZone={review.zone} time />.
+                <LocalDay at={review.at} serverZone={review.zone} />.
               </>
             ) : (
               "The first weekly report arrives in the week after you approve the strategy."
@@ -320,7 +320,7 @@ export function ResultsLead({ overview }: { overview: CmoOverview }) {
       {review ? (
         <>
           {" "}
-          Next check: <LocalDay at={review.at} serverZone={review.zone} time />.
+          Next check: <LocalDay at={review.at} serverZone={review.zone} />.
         </>
       ) : null}
     </>

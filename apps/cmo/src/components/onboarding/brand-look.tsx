@@ -13,7 +13,6 @@ export function hasLook(visual: BrandVisual | null | undefined): boolean {
   );
 }
 
-/** The brand's look from its DESIGN.md: colours, fonts and the file itself. */
 /** The brand's colours as swatches: a colour is seen, not read as a code. */
 export function Swatches({ colors }: { colors: string[] }) {
   return (
@@ -45,6 +44,7 @@ export function FontNames({ fonts }: { fonts: string[] }) {
   );
 }
 
+/** The brand's look from its DESIGN.md: colours, fonts and the file itself. */
 export function BrandLook({ visual }: { visual: BrandVisual }) {
   return (
     <div className="ob-look">
