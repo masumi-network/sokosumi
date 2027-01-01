@@ -50,7 +50,11 @@ import {
   LIVE_CUSO_WHERE,
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
-import { scheduleApprovedCmoPost } from "@/services/cmo-media-maker.service";
+import {
+  cmoReviewStamp,
+  letterApprovedCmoPost,
+  scheduleApprovedCmoPost,
+} from "@/services/cmo-media-maker.service";
 import { CMO_MONTH_JOB_KEY_PREFIX } from "@/services/image-studio-jobs.service";
 import {
   parseMarketingPlan,
@@ -792,6 +796,7 @@ export async function approveAdminCmoReviewPost(
         id: true,
         projectId: true,
         provider: true,
+        text: true,
         marketingStrategyId: true,
         media: true,
         status: true,
@@ -838,7 +843,14 @@ export async function approveAdminCmoReviewPost(
         status: { not: "CANCELED" },
       },
       data: {
-        planning: jsonInput(nextPlanning),
+        planning: jsonInput({
+          ...nextPlanning,
+          ...(await cmoReviewStamp(
+            post,
+            { text: post.text, planning: nextPlanning },
+            tx,
+          )),
+        }),
         ...(restore.status ? { status: restore.status } : {}),
         revision: { increment: 1 },
       },
@@ -861,13 +873,17 @@ export async function approveAdminCmoReviewPost(
   return { id: approved.id, humanReview: approved.humanReview };
 }
 
-/** Puts an approved remake back on the schedule now, not at the next sync. */
-async function rescheduleApproved(post: { id: string; projectId: string }) {
+async function liveCusoOf(projectId: string) {
   const bot = await prisma.sokoBot.findFirst({
-    where: { ...LIVE_CUSO_WHERE, projectId: post.projectId },
+    where: { ...LIVE_CUSO_WHERE, projectId },
     select: { id: true },
   });
-  const cuso = bot ? await findCusoForBot(bot.id) : null;
+  return bot ? findCusoForBot(bot.id) : null;
+}
+
+/** Puts an approved remake back on the schedule now, not at the next sync. */
+async function rescheduleApproved(post: { id: string; projectId: string }) {
+  const cuso = await liveCusoOf(post.projectId);
   if (!cuso) return;
   try {
     await scheduleApprovedCmoPost(cuso, post.id);
@@ -1020,6 +1036,11 @@ export async function rewriteAdminCmoReviewPost(
       }),
     };
 
+    const stamp = await cmoReviewStamp(
+      post,
+      { text: effectiveText, planning: nextPlanning },
+      tx,
+    );
     const restore = restoreOnApproval(post);
     const updatedPost = await tx.socialPost.updateMany({
       where: {
@@ -1032,7 +1053,10 @@ export async function rewriteAdminCmoReviewPost(
         ...(nextFirstComment !== undefined
           ? { firstComment: nextFirstComment }
           : {}),
-        planning: jsonInput(nextPlanning),
+        planning: jsonInput({
+          ...nextPlanning,
+          ...stamp,
+        }),
         ...(restore.status ? { status: restore.status } : {}),
         revision: { increment: 1 },
       },
@@ -1092,12 +1116,41 @@ export async function rewriteAdminCmoReviewPost(
       humanReview,
       projectId: post.projectId,
       reschedule: restore.reschedule,
+      letterAgain: stamp.reviewedLetteringStale === true,
     };
   });
 
-  const { projectId, reschedule, ...result } = rewritten;
-  if (reschedule) await rescheduleApproved({ id: result.id, projectId });
+  const { projectId, reschedule, letterAgain, ...result } = rewritten;
+  const post = { id: result.id, projectId };
+  if (letterAgain && (await letterRewritten(post))) result.revision += 1;
+  if (reschedule) await rescheduleApproved(post);
   return result;
+}
+
+/** Letters the rewritten words on the picture now, before the post can go out. */
+async function letterRewritten(post: {
+  id: string;
+  projectId: string;
+}): Promise<boolean> {
+  try {
+    const cuso = await liveCusoOf(post.projectId);
+    return cuso ? await letterApprovedCmoPost(cuso, post.id) : false;
+  } catch (error) {
+    emitCoreWarning(
+      {
+        operation: "cmo_admin_review_rewrite",
+        postId: post.id,
+        projectId: post.projectId,
+      },
+      {
+        message: "A rewritten post's picture was not lettered again at once",
+        why: "Reading the post or its jobs threw after saving the rewrite",
+        fix: "The next CMO production sync letters it; check the picture if the post goes out sooner.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    return false;
+  }
 }
 
 export type CmoReviewPieceKind = "image" | "video" | "text";

@@ -10,6 +10,7 @@ import type {
   UserAuthenticationContext,
 } from "@/middleware/auth";
 import { requireAdminAuthContext } from "@/middleware/auth";
+import { cmoReviewedVisualKey } from "@/services/cmo-media-maker.service";
 
 import mountApproveAdminCmoReviewPost from "./[postId]/approve/post";
 import mountRegenerateAdminCmoReviewPost from "./[postId]/regenerate/post";
@@ -467,6 +468,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     socialPostFindUniqueMock.mockResolvedValue({
       id: POST_1_ID,
       provider: "linkedin",
+      text: "Approved copy",
       marketingStrategyId: STRATEGY_1_ID,
       media: [],
       status: "SCHEDULED",
@@ -551,6 +553,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     socialPostFindUniqueMock.mockResolvedValue({
       id: POST_1_ID,
       provider: "linkedin",
+      text: "Old copy",
       status: "SCHEDULED",
       revision: 2,
       planning: { id: "entry-1", title: "Original", format: "post" },
@@ -607,6 +610,51 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
       }),
     );
   });
+
+  it.each([
+    ["rewrite", { text: "November's figures." }, "November's figures."],
+    ["rewrite", { firstComment: "See the report." }, "Last month's figures."],
+    ["approve", undefined, "Last month's figures."],
+  ])(
+    "stamps what a %s approved, so production keeps it",
+    async (action, body, text) => {
+      socialPostFindUniqueMock.mockResolvedValueOnce({
+        id: POST_1_ID,
+        provider: "linkedin",
+        text: "Last month's figures.",
+        firstComment: null,
+        status: "SCHEDULED",
+        revision: 2,
+        planning: {
+          id: "entry-1",
+          title: "Volume",
+          format: "image",
+          imageTreatment: "card",
+          headline: "Volume is not your quote",
+          textAuthored: true,
+        },
+        marketingStrategyId: null,
+        media: [],
+        socialConnection: null,
+      });
+      socialPostUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+      const res = await buildApp().request(`/${POST_1_ID}/${action}`, {
+        method: "POST",
+        ...(body
+          ? {
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            }
+          : {}),
+      });
+      expect(res.status).toBe(200);
+      const { planning } = socialPostUpdateManyMock.mock.calls.at(-1)![0].data;
+      expect(planning.reviewedVisualKey).toMatch(/^[a-f0-9]{10}$/);
+      expect(planning.reviewedVisualKey).toBe(
+        cmoReviewedVisualKey({ provider: "linkedin", text, planning }),
+      );
+    },
+  );
 
   it("marks a post edited when the reviewer changed its words, and keeps the mark until it is regenerated", async () => {
     const post = (planning: Record<string, unknown>) => ({

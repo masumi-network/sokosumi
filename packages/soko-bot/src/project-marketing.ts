@@ -834,6 +834,14 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
      * started at or before it no longer attaches its result.
      */
     reviewMediaRegenVersion: z.number().int().min(0).optional(),
+    /**
+     * The visual key a reviewer last approved the post under: while it still
+     * matches, production keeps the picture, even when the review's own copy
+     * edit moved the piece's key.
+     */
+    reviewedVisualKey: z.string().max(20).optional(),
+    /** A reviewer's copy edit changed words Core letters on the picture: draw it again in place. */
+    reviewedLetteringStale: z.boolean().optional(),
     postedBy: cmoCalendarEntrySchema.shape.postedBy,
   });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
@@ -862,6 +870,8 @@ export const customerSocialPostPlanningSchema = socialPostPlanningSchema
     reviewHistory: true,
     humanCall: true,
     reviewMediaRegenVersion: true,
+    reviewedVisualKey: true,
+    reviewedLetteringStale: true,
   })
   .extend({
     humanReview: socialPostHumanReviewSchema

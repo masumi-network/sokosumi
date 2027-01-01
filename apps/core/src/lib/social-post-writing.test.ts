@@ -16,6 +16,7 @@ import {
   templateLabelProblem,
   thirdPartyFirstPersonProblem,
   unlinkedCtaProblem,
+  withoutLinkTags,
   youtubeTitleProblem,
 } from "./social-post-writing";
 
@@ -723,6 +724,14 @@ describe("tagOwnLinks", () => {
     expect(
       tagOwnLinks(tracked, { ...input, postId: "def", placement: "body" }),
     ).toContain("utm_content=post_def_body_1");
+  });
+
+  it("reads the same without its tags before and after tagging", () => {
+    const text = "Try (https://nmkr.io) or https://nmkr.io/buy?ref=7#go.";
+    const tagged = tagOwnLinks(text, tags);
+    expect(tagged).not.toBe(text);
+    expect(withoutLinkTags(tagged)).toBe(withoutLinkTags(text));
+    expect(withoutLinkTags(tagged)).toContain("https://nmkr.io/buy?ref=7#go.");
   });
 
   it("retains custom sources and adds a placement once", () => {
