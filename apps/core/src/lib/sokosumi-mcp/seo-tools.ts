@@ -72,7 +72,7 @@ export const SEO_TOOLS = [
     name: "seo_audit_analyze",
     operation: "POST /seo/audits/{id}/analyses",
     description:
-      'Spends workspace credits. Request an SEO analysis of the audit\'s pages: `body.kind` (`page_check`, `rankings`, `links`, `audit_lite` or `audit_full`), the pages as `body.scopeId` or `body.pageIds`, `body.countryCode`, `body.languageCode`, `body.devices`, and a `body.idempotencyKey` you choose (8 or more characters). For `audit_full`, also send `body.fullAuditPrice` as `{kind: "cost_plus", version: 1, minimumCredits: 750, markupPercent: 50}` (provider cost plus 50%, at least 750 credits; `body.fullAuditLimits.usd` bounds the provider cost; leave out `maxCredits`). Confirm the analysis and its price with the person first.',
+      'Spends workspace credits. Request an SEO analysis of the audit\'s pages: `body.kind` (`page_check`, `rankings`, `links`, `audit_lite` or `audit_full`), the pages as `body.scopeId` or `body.pageIds`, `body.countryCode`, `body.languageCode`, `body.devices`, and a `body.idempotencyKey` you choose (8 or more characters). For `audit_full`, also send `body.fullAuditPrice` as `{kind: "estimate", version: 1, minimumCredits: 750}` (approximately 750 credits minimum, final charge may be higher). Confirm the analysis and its price with the person first.',
     spendsCredits: true,
   },
   {
@@ -147,7 +147,7 @@ export const SEO_TOOLS = [
     name: "seo_audit_continue_crawl",
     operation: "POST /seo/audits/{id}/crawl-continuations",
     description:
-      'Spends workspace credits. Crawl the next 500 pages of the audit\'s newest site crawl, then fully audit up to 15 problem pages it finds: `body.continues` (the `availableActions.continueCrawlFrom` snapshot id of the workspace), `body.price` as `{kind: "cost_plus", version: 1, minimumCredits: 100, markupPercent: 50}` (provider cost plus 50%, at least 100 credits), and a `body.idempotencyKey` you choose (8 or more characters). Confirm the crawl and its price with the person first.',
+      'Spends workspace credits. Crawl the next 500 pages of the audit\'s newest site crawl, then fully audit up to 15 problem pages it finds: `body.continues` (the `availableActions.continueCrawlFrom` snapshot id of the workspace), `body.price` as `{kind: "estimate", version: 1, minimumCredits: 100}` (approximately 100 credits minimum, final charge may be higher), and a `body.idempotencyKey` you choose (8 or more characters). Confirm the crawl and its price with the person first.',
     spendsCredits: true,
   },
   {
@@ -216,7 +216,7 @@ export const SEO_TOOLS = [
     name: "seo_project_analyze",
     operation: "POST /projects/{id}/seo/analyses",
     description:
-      'Spends workspace credits. Request an SEO analysis of the Project\'s pages: `body.kind` (`page_check`, `rankings`, `links`, `audit_lite` or `audit_full`), the pages as `body.scopeId` or `body.pageIds`, `body.countryCode`, `body.languageCode`, `body.devices`, and a `body.idempotencyKey` you choose (8 or more characters). For `audit_full`, also send `body.fullAuditPrice` as `{kind: "cost_plus", version: 1, minimumCredits: 750, markupPercent: 50}` (provider cost plus 50%, at least 750 credits; `body.fullAuditLimits.usd` bounds the provider cost; leave out `maxCredits`). Confirm the analysis and its price with the person first.',
+      'Spends workspace credits. Request an SEO analysis of the Project\'s pages: `body.kind` (`page_check`, `rankings`, `links`, `audit_lite` or `audit_full`), the pages as `body.scopeId` or `body.pageIds`, `body.countryCode`, `body.languageCode`, `body.devices`, and a `body.idempotencyKey` you choose (8 or more characters). For `audit_full`, also send `body.fullAuditPrice` as `{kind: "estimate", version: 1, minimumCredits: 750}` (approximately 750 credits minimum, final charge may be higher). Confirm the analysis and its price with the person first.',
     spendsCredits: true,
   },
   {
@@ -291,7 +291,7 @@ export const SEO_TOOLS = [
     name: "seo_project_continue_crawl",
     operation: "POST /projects/{id}/seo/crawl-continuations",
     description:
-      'Spends workspace credits. Crawl the next 500 pages of the Project\'s newest site crawl, then fully audit up to 15 problem pages it finds: `body.continues` (the `availableActions.continueCrawlFrom` snapshot id of the workspace), `body.price` as `{kind: "cost_plus", version: 1, minimumCredits: 100, markupPercent: 50}` (provider cost plus 50%, at least 100 credits), and a `body.idempotencyKey` you choose (8 or more characters). Confirm the crawl and its price with the person first.',
+      'Spends workspace credits. Crawl the next 500 pages of the Project\'s newest site crawl, then fully audit up to 15 problem pages it finds: `body.continues` (the `availableActions.continueCrawlFrom` snapshot id of the workspace), `body.price` as `{kind: "estimate", version: 1, minimumCredits: 100}` (approximately 100 credits minimum, final charge may be higher), and a `body.idempotencyKey` you choose (8 or more characters). Confirm the crawl and its price with the person first.',
     spendsCredits: true,
   },
   {

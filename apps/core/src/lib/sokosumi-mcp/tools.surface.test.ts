@@ -782,10 +782,9 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
       continues:
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       price: {
-        kind: "cost_plus",
+        kind: "estimate",
         version: 1,
         minimumCredits: 100,
-        markupPercent: 50,
       },
       idempotencyKey: "crawl-next-1",
     },
@@ -936,10 +935,9 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
       continues:
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       price: {
-        kind: "cost_plus",
+        kind: "estimate",
         version: 1,
         minimumCredits: 100,
-        markupPercent: 50,
       },
       idempotencyKey: "crawl-next-1",
     },
