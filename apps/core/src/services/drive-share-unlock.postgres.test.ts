@@ -1,6 +1,21 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, scrypt } from "node:crypto";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+// Pass-through, to count the slow checks and to hold one back.
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return { ...actual, scrypt: vi.fn(actual.scrypt) };
+});
+
 import prisma from "@/lib/db/prisma";
 import { hashSharePassword, unlockDriveShare } from "./drive-share.service";
 
@@ -40,6 +55,7 @@ describe.runIf(enabled)("Drive link unlock attempts on PostgreSQL", () => {
   });
 
   beforeEach(async () => {
+    vi.mocked(scrypt).mockClear();
     await prisma.driveShare.update({
       where: { token },
       data: { failedUnlocks: 0, unlockLockedAt: null },
@@ -65,6 +81,7 @@ describe.runIf(enabled)("Drive link unlock attempts on PostgreSQL", () => {
 
     expect(outcomes.filter((o) => o.kind === "wrong")).toHaveLength(10);
     expect(outcomes.filter((o) => o.kind === "locked")).toHaveLength(20);
+    expect(scrypt).toHaveBeenCalledTimes(10);
     await expect(counter()).resolves.toEqual({
       failedUnlocks: 0,
       unlockLockedAt: new Date(now),
@@ -82,6 +99,31 @@ describe.runIf(enabled)("Drive link unlock attempts on PostgreSQL", () => {
       unlockLockedAt: null,
     });
   });
+
+  it.each([
+    { later: 1, left: { failedUnlocks: 2, unlockLockedAt: null } },
+    { later: 9, left: { failedUnlocks: 0, unlockLockedAt: new Date(now) } },
+  ])(
+    "keeps what $later later tries wrote when a right one finishes last",
+    async ({ later, left }) => {
+      const check = vi.mocked(scrypt).getMockImplementation() as (
+        ...args: unknown[]
+      ) => void;
+      let finish: (() => void) | undefined;
+      vi.mocked(scrypt).mockImplementationOnce(((...args: unknown[]) => {
+        finish = () => check(...args);
+      }) as typeof scrypt);
+
+      const right = unlockDriveShare(token, "right", now);
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      for (let i = 0; i < later; i++)
+        await unlockDriveShare(token, "wrong", now);
+      finish?.();
+
+      await expect(right).resolves.toMatchObject({ kind: "unlocked" });
+      await expect(counter()).resolves.toEqual(left);
+    },
+  );
 
   it("takes guesses again once the lock has passed", async () => {
     for (let i = 0; i < 10; i++) await unlockDriveShare(token, "wrong", now);

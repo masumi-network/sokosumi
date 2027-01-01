@@ -9,8 +9,8 @@ vi.mock("@/config/env", () => ({
 const blob = vi.hoisted(() => ({ head: vi.fn(), list: vi.fn() }));
 vi.mock("@vercel/blob", () => blob);
 const db = vi.hoisted(() => ({
-  driveShare: { findUnique: vi.fn(), update: vi.fn() },
-  $executeRaw: vi.fn(),
+  driveShare: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  $queryRaw: vi.fn(),
   dataRoom: { findMany: vi.fn() },
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
@@ -73,12 +73,12 @@ describe("unlockDriveShare", () => {
       passwordHash: await hashSharePassword("right"),
       unlockLockedAt: null,
     });
-    db.$executeRaw.mockResolvedValue(0);
+    db.$queryRaw.mockResolvedValue([]);
     await expect(unlockDriveShare("tok", "right", 5_000)).resolves.toEqual({
       kind: "locked",
       retryAfterSeconds: 900,
     });
-    expect(db.driveShare.update).not.toHaveBeenCalled();
+    expect(db.driveShare.updateMany).not.toHaveBeenCalled();
   });
 
   it("refuses even the right password while locked", async () => {
@@ -97,11 +97,13 @@ describe("unlockDriveShare", () => {
       passwordHash: await hashSharePassword("right"),
       unlockLockedAt: null,
     });
-    db.$executeRaw.mockResolvedValue(1);
+    db.$queryRaw.mockResolvedValue([
+      { failedUnlocks: 4, unlockLockedAt: null },
+    ]);
     const outcome = await unlockDriveShare("tok", "right");
     expect(outcome.kind).toBe("unlocked");
-    expect(db.driveShare.update).toHaveBeenCalledWith({
-      where: { id: "s1" },
+    expect(db.driveShare.updateMany).toHaveBeenCalledWith({
+      where: { id: "s1", failedUnlocks: 4, unlockLockedAt: null },
       data: { failedUnlocks: 0, unlockLockedAt: null },
     });
   });
