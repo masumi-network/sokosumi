@@ -112,6 +112,7 @@
     "src/services/evals/eval-seo-fixtures.postgres.test.ts",
     "src/services/evals/ownerbench/journey-checks.postgres.test.ts",
     "src/services/file-table-index.postgres.test.ts",
+    "src/services/fundraising-research-cap.postgres.test.ts",
     "src/services/fundraising.postgres.test.ts",
     "src/services/image-studio-daily-limit.postgres.test.ts",
     "src/services/image-studio-recovery.postgres.test.ts",

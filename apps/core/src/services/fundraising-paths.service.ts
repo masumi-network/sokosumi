@@ -7,11 +7,7 @@
  */
 
 import type { Prisma } from "@sokosumi/database";
-import {
-  notFound,
-  serviceUnavailable,
-  unprocessableEntity,
-} from "@/helpers/error";
+import { notFound, unprocessableEntity } from "@/helpers/error";
 import { url } from "@/helpers/web-url";
 import prisma from "@/lib/db/prisma";
 import {
@@ -19,7 +15,6 @@ import {
   type ExaAgentRunResult,
   runExaAgent,
 } from "@/lib/exa-agent";
-import { ExaUnavailableError } from "@/lib/soko-bot/exa";
 import type {
   FundraisingPathDto,
   FundraisingPathsDto,
@@ -33,7 +28,10 @@ import {
   type FundraisingActor,
   INVESTORS_LIST_NAME_KEY,
 } from "@/services/fundraising.service";
-import { researchStatus } from "@/services/fundraising-research.service";
+import {
+  researchStatus,
+  runWithinResearchCap,
+} from "@/services/fundraising-research.service";
 
 const RESEARCH_EFFORT = "medium";
 export const PORTFOLIO_RESEARCH_USD = EXA_AGENT_EFFORT_USD[RESEARCH_EFFORT];
@@ -455,7 +453,7 @@ export interface PortfolioResearchDeps {
 
 /**
  * One Exa agent run for the investor's portfolio, replacing what was there.
- * The run and its cost are recorded whatever it found.
+ * The run and its cost are recorded whatever it found, within the month's cap.
  */
 export async function researchPortfolio(
   actor: FundraisingActor,
@@ -470,43 +468,35 @@ export async function researchPortfolio(
   const status = await researchStatus(actor);
   if (!status.exaConfigured)
     throw unprocessableEntity("Exa is not configured on this Core");
-  if (status.monthUsd + PORTFOLIO_RESEARCH_USD > status.capUsd)
-    throw unprocessableEntity(
-      `This month's research budget of $${status.capUsd} is used up ($${status.monthUsd.toFixed(2)} spent). Raise FUNDRAISING_EXA_MONTHLY_CAP_USD to keep researching.`,
-    );
   const site = investor.channels.find((c) => c.type === "WEBSITE")?.value;
-  const result = await deps
-    .run({
-      query: `Which companies has ${investor.organization}${site ? ` (${site})` : ""} invested in? ${investor.name}${investor.role ? `, ${investor.role}` : ""} works there. List up to 30 investments, newest first, each with the round, the date and the page that names it.`,
-      systemPrompt: PORTFOLIO_SYSTEM,
-      effort: RESEARCH_EFFORT,
-      outputSchema: portfolioSchema,
-      userIdentifier: `fundraising:${actor.workspaceId}`,
-    })
-    .catch((error: unknown) => {
-      if (error instanceof ExaUnavailableError)
-        throw serviceUnavailable(
-          `The research did not run: ${error.message}. Nothing was charged.`,
-        );
-      throw error;
-    });
-  const companies = parsePortfolio(result.structured);
   const list = await prisma.contactList.findFirst({
     where: { workspaceId: actor.workspaceId, nameKey: INVESTORS_LIST_NAME_KEY },
     select: { id: true },
   });
+  const { searchId, result } = await runWithinResearchCap(
+    {
+      workspaceId: actor.workspaceId,
+      listId: list?.id ?? null,
+      contactId,
+      query: `Portfolio of ${investor.organization}`,
+      requested: 1,
+      createdByUserId: actor.userId,
+    },
+    PORTFOLIO_RESEARCH_USD,
+    () =>
+      deps.run({
+        query: `Which companies has ${investor.organization}${site ? ` (${site})` : ""} invested in? ${investor.name}${investor.role ? `, ${investor.role}` : ""} works there. List up to 30 investments, newest first, each with the round, the date and the page that names it.`,
+        systemPrompt: PORTFOLIO_SYSTEM,
+        effort: RESEARCH_EFFORT,
+        outputSchema: portfolioSchema,
+        userIdentifier: `fundraising:${actor.workspaceId}`,
+      }),
+  );
+  const companies = parsePortfolio(result.structured);
   await prisma.$transaction(async (tx) => {
-    await tx.contactPeopleSearch.create({
-      data: {
-        workspaceId: actor.workspaceId,
-        listId: list?.id ?? null,
-        contactId,
-        query: `Portfolio of ${investor.organization}`,
-        requested: 1,
-        found: companies.length,
-        costUsdMicros: Math.round(result.costUsd * 1_000_000),
-        createdByUserId: actor.userId,
-      },
+    await tx.contactPeopleSearch.update({
+      where: { id: searchId },
+      data: { found: companies.length },
     });
     await tx.fundraisingPortfolioCompany.deleteMany({ where: { contactId } });
     if (companies.length)
