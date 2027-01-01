@@ -217,6 +217,15 @@ export const ROUTE_MESSAGE_PATHS = {
   connections: [
     "App.Connections",
     "App.MCP",
+    "App.SokoBot.Integrations.githubTitle",
+    "App.SokoBot.Integrations.githubDescription",
+    "App.SokoBot.Integrations.githubRepositories",
+    "App.SokoBot.Integrations.githubInstall",
+    "App.SokoBot.Integrations.githubCancel",
+    "App.SokoBot.Integrations.githubAuthorize",
+    "App.SokoBot.Integrations.githubUnavailable",
+    "App.SokoBot.Integrations.githubPersonal",
+    "App.SokoBot.Integrations.githubDisconnectWarning",
     "App.SokoBot.Integrations.githubCheckFailed",
     "App.SokoBot.Integrations.githubReadOnly",
     "App.SokoBot.Integrations.githubReadWrite",
@@ -297,6 +306,7 @@ export const ROUTE_MESSAGE_PATHS = {
     "App.Tasks.Schedules",
   ],
   seo: [
+    "App.SokoBot.Integrations.githubUnavailable",
     "App.Seo",
     "App.Tasks.Detail.workspaceSwitchPrompt",
     "App.Tasks.Schedules.Dialog",

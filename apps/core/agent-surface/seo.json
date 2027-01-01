@@ -8,6 +8,16 @@
       "cli": "seo create-audit",
       "mcp": "seo_create_audit"
     },
+    "GET /seo/audits/{id}/github": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Only a browser session can list the member's GitHub accounts and private repository selection."
+    },
+    "POST /seo/audits/{id}/github": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Only a person in the browser may grant or withdraw recurring access to a repository."
+    },
     "GET /seo/audits/{id}/workspace": {
       "cli": "seo audit-workspace",
       "mcp": "seo_audit_workspace"

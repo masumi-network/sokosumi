@@ -21,6 +21,7 @@ import {
   githubBinding,
   linkedReadme,
 } from "./cmo-spot-check-sources";
+import { auditGithubEvidence, auditGithubGrant } from "./seo-github.service";
 import {
   compareIntent,
   documentProfile,
@@ -146,6 +147,7 @@ export async function readTaskIntent(
         property,
         createdAt: analysis.createdAt,
         analysisId: analysis.id,
+        github: await auditGithubGrant(tx, actor, analysis.createdAt),
       };
     }, "The audit permissions changed. Try again.");
   const before = await authorize();
@@ -165,8 +167,11 @@ export async function readTaskIntent(
       ? site.href
       : new URL(covered[0].pageUrl).origin + "/";
   // Do not fetch a homepage outside the audit to explain a different page.
+  const github = before.github
+    ? await auditGithubEvidence(before.github, verifying).catch(() => null)
+    : null;
   const publicRepo =
-    !verifying && covered.some((p) => p.pageUrl === homepage)
+    !before.github && !verifying && covered.some((p) => p.pageUrl === homepage)
       ? await homepageProfile(homepage).catch(() => undefined)
       : undefined;
   const comparisons = await Promise.all(
@@ -213,6 +218,7 @@ export async function readTaskIntent(
   const after = await authorize();
   if (
     after.analysisId !== before.analysisId ||
+    after.github?.id !== before.github?.id ||
     JSON.stringify(after.covered) !== JSON.stringify(covered) ||
     after.project?.id !== project?.id ||
     after.project?.websiteUrl !== project?.websiteUrl ||
@@ -221,7 +227,7 @@ export async function readTaskIntent(
       project?.brandBrain?.updatedAt?.getTime()
   )
     throw deny();
-  const approved: string[] = [];
+  const approved: string[] = github ? ["github:" + github.id] : [];
   const findings = await Promise.all(
     comparisons.map(async ({ page, share }) => {
       const allowed =
@@ -249,7 +255,7 @@ export async function readTaskIntent(
       return compareIntent(
         { ...page, clicked },
         {
-          publicRepo: isHome ? publicRepo : undefined,
+          publicRepo: github?.profile ?? (isHome ? publicRepo : undefined),
           shared,
           brand: shared
             ? { ...brand, product: isHome ? brand.product : undefined }

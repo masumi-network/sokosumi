@@ -18,8 +18,19 @@ const SEO_GITHUB_HREF = "/connections?provider=github";
 export const SEO_MENU_ATTRIBUTE = "data-seo-menu";
 
 /** The way to the GitHub connection that stays: connected or dismissed. */
-export function SeoGithubMenuItem() {
+export function SeoGithubMenuItem({
+  onSelect,
+}: {
+  onSelect?: () => void;
+} = {}) {
   const t = useTranslations("App.Seo");
+  if (onSelect)
+    return (
+      <DropdownMenuItem onSelect={onSelect}>
+        <SiGithub aria-hidden />
+        {t("github.manage")}
+      </DropdownMenuItem>
+    );
   return (
     <DropdownMenuItem asChild>
       <Link href={SEO_GITHUB_HREF} prefetch={false}>

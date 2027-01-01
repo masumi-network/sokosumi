@@ -1,6 +1,9 @@
 import { z } from "@hono/zod-openapi";
 
-import { githubAccessStatusSchema } from "./soko-bot-integration-auth.schema";
+import {
+  githubAccessStatusSchema,
+  sokoBotIntegrationsSchema,
+} from "./soko-bot-integration-auth.schema";
 
 const botRefSchema = z.object({
   id: z.uuid(),
@@ -62,6 +65,7 @@ export const connectionSchema = z
 export const connectionsSchema = z
   .object({
     configured: z.boolean(),
+    githubApps: sokoBotIntegrationsSchema.shape.githubApps,
     connections: z.array(connectionSchema),
     /** Composio toolkits Sokosumi lists but does not offer, and why. */
     hiddenToolkits: z.array(

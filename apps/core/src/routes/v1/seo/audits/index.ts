@@ -31,6 +31,7 @@ import {
 import { setSeoAuditArchived } from "@/services/seo-audit-archive";
 import { createSeoWorkspaceRouter } from "../../projects/[id]/seo";
 import chat from "./chat";
+import mountGithub from "./github";
 
 const app = new OpenAPIHonoWithAuth({
   includeWorkspaceContext: true,
@@ -129,6 +130,7 @@ app.openapi(
     ),
 );
 app.route("/:id/chat", chat);
+mountGithub(app);
 app.openapi(
   withOrganizationSlugHeaderParameter(
     createRoute({

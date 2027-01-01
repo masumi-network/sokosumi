@@ -40,6 +40,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SeoGithubDialog } from "./seo-github-dialog";
 import { SEO_MENU_ATTRIBUTE, SeoGithubMenuItem } from "./seo-github-suggestion";
 import { SeoReportFileSelection } from "./seo-report-files";
 import { defaultPlanReport, seoPlanReports } from "./seo-report-plan-model";
@@ -200,6 +201,7 @@ export function SeoWorkspaceMenu({
   );
   const fileVersions = fileView === "console" ? consoleVersions : versions;
   if (fileView && !fileVersions.length) setFileView(null);
+  const [githubOpen, setGithubOpen] = useState(false);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const manageTrigger = useRef<HTMLButtonElement>(null);
   const { auditId, auditName } = model.data;
@@ -229,36 +231,35 @@ export function SeoWorkspaceMenu({
         <DropdownMenuContent
           align="end"
           onCloseAutoFocus={(event) => {
-            if (confirmingArchive || fileView) event.preventDefault();
+            if (confirmingArchive || fileView || githubOpen)
+              event.preventDefault();
           }}
         >
-          {(consoleVersions.length > 0 ||
-            model.data.availableActions.canSyncMetrics) && (
-            <>
-              <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-                {t("menu.google")}
-              </DropdownMenuLabel>
-              {consoleVersions.length > 0 && (
-                <DropdownMenuItem
-                  disabled={unavailable}
-                  onSelect={() => setFileView("console")}
-                >
-                  <ChartNoAxesCombined aria-hidden />
-                  {t("reportFiles.consoleResults")}
-                </DropdownMenuItem>
-              )}
-              {model.data.availableActions.canSyncMetrics ? (
-                <DropdownMenuItem
-                  disabled={unavailable}
-                  onSelect={() => model.setDialog("statistics")}
-                >
-                  <Settings2 className="size-4" />
-                  {t("manageStatistics")}
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuSeparator />
-            </>
+          <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+            {t("menu.connections")}
+          </DropdownMenuLabel>
+          {consoleVersions.length > 0 && (
+            <DropdownMenuItem
+              disabled={unavailable}
+              onSelect={() => setFileView("console")}
+            >
+              <ChartNoAxesCombined aria-hidden />
+              {t("reportFiles.consoleResults")}
+            </DropdownMenuItem>
           )}
+          {model.data.availableActions.canSyncMetrics ? (
+            <DropdownMenuItem
+              disabled={unavailable}
+              onSelect={() => model.setDialog("statistics")}
+            >
+              <Settings2 className="size-4" />
+              {t("manageStatistics")}
+            </DropdownMenuItem>
+          ) : null}
+          <SeoGithubMenuItem
+            onSelect={auditId ? () => setGithubOpen(true) : undefined}
+          />
+          <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
             {t("menu.audit")}
           </DropdownMenuLabel>
@@ -327,8 +328,6 @@ export function SeoWorkspaceMenu({
               )}
             </>
           ) : null}
-          <DropdownMenuSeparator />
-          <SeoGithubMenuItem />
           {auditId ? (
             <>
               <DropdownMenuSeparator />
@@ -343,6 +342,14 @@ export function SeoWorkspaceMenu({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+      {githubOpen && auditId && (
+        <SeoGithubDialog
+          key={auditId}
+          auditId={auditId}
+          onClose={() => setGithubOpen(false)}
+          restoreFocus={() => manageTrigger.current?.focus()}
+        />
+      )}
       {fileView && fileVersions.length > 0 && (
         <Dialog
           open

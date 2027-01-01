@@ -192,6 +192,7 @@ export type SharedTableName =
   | "reference_image"
   | "seo_audit"
   | "seo_audit_chat_turn"
+  | "seo_github_grant"
   | "seo_alert_handled"
   | "seo_connection"
   | "seo_connection_intent"

@@ -26,6 +26,7 @@ model SeoAudit {
   analyses     ProjectSeoAnalysis[]
   actionTasks  ProjectSeoActionTask[]
   chatTurns    SeoAuditChatTurn[]
+  githubGrant  SeoGithubGrant?
 
   @@unique([workspaceId, idempotencyKey])
   @@index([workspaceId, createdAt, id])
@@ -410,4 +411,22 @@ model SeoAlertHandled {
   handledAt DateTime @default(now())
 
   @@map("seo_alert_handled")
+}
+
+/// The audit may compare one README until the connector revokes or replaces the account.
+/// Never store a token, raw file or GitHub account data here.
+model SeoGithubGrant {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  createdAt     DateTime @default(now())
+  auditId       String   @unique @db.Uuid
+  audit         SeoAudit @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  integrationId String   @db.Uuid
+  integration   SokoBotIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  userId        String
+  accountBinding String
+  repository    String
+  repositoryId  String
+
+  @@index([integrationId])
+  @@map("seo_github_grant")
 }

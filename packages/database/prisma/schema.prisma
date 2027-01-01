@@ -2814,6 +2814,7 @@ enum CalendarVisibility {
 /// a Soko Bot, brokered by Composio. Tokens live in Composio; only the
 /// account reference and our sync position live here.
 model SokoBotIntegration {
+  seoGithubGrants SeoGithubGrant[]
   id        String   @id @default(uuid(7)) @db.Uuid
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

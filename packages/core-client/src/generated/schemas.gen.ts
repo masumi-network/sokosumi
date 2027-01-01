@@ -23226,6 +23226,29 @@ export const ConnectionsSchema = {
         configured: {
             type: 'boolean'
         },
+        githubApps: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    access: {
+                        type: 'string',
+                        enum: [
+                            'read_only',
+                            'read_write'
+                        ]
+                    },
+                    installUrl: {
+                        type: 'string',
+                        format: 'uri'
+                    }
+                },
+                required: [
+                    'access',
+                    'installUrl'
+                ]
+            }
+        },
         connections: {
             type: 'array',
             items: {
@@ -75574,6 +75597,113 @@ export const SendSeoAuditChatRequestSchema = {
         'idempotencyKey'
     ],
     additionalProperties: false
+} as const;
+
+export const SeoGithubSettingsSchema = {
+    type: 'object',
+    properties: {
+        githubAppConfigured: {
+            type: 'boolean'
+        },
+        accounts: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    botName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    personal: {
+                        type: 'boolean'
+                    }
+                },
+                required: [
+                    'id',
+                    'botName',
+                    'personal'
+                ]
+            }
+        },
+        grant: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                id: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                repository: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                canRevoke: {
+                    type: 'boolean'
+                },
+                available: {
+                    type: 'boolean'
+                }
+            },
+            required: [
+                'id',
+                'repository',
+                'canRevoke',
+                'available'
+            ]
+        }
+    },
+    required: [
+        'githubAppConfigured',
+        'accounts',
+        'grant'
+    ]
+} as const;
+
+export const SeoGithubChangeSchema = {
+    anyOf: [
+        {
+            type: 'object',
+            properties: {
+                integrationId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                repository: {
+                    type: 'string',
+                    maxLength: 140,
+                    pattern: '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\\/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$'
+                }
+            },
+            required: [
+                'integrationId',
+                'repository'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                revoke: {
+                    type: 'string',
+                    format: 'uuid'
+                }
+            },
+            required: [
+                'revoke'
+            ],
+            additionalProperties: false
+        }
+    ]
 } as const;
 
 export const SetSeoAuditArchivedRequestSchema = {
