@@ -7,7 +7,7 @@ const db = vi.hoisted(() => ({
   dataRoom: { findUnique: vi.fn() },
   dataRoomMember: {
     findUnique: vi.fn(),
-    create: vi.fn(),
+    createMany: vi.fn(),
     update: vi.fn(),
     updateMany: vi.fn(),
     updateManyAndReturn: vi.fn(),
@@ -79,23 +79,22 @@ describe("requestDataRoomCode", () => {
     await expect(
       requestDataRoomCode({ token: "tok", email: "eve@other.com", now: NOW }),
     ).resolves.toEqual({ kind: "quiet" });
-    expect(db.dataRoomMember.create).not.toHaveBeenCalled();
+    expect(db.dataRoomMember.createMany).not.toHaveBeenCalled();
   });
 
   it("lets in someone at an allowed domain on their first code", async () => {
-    db.dataRoomMember.findUnique.mockResolvedValue(null);
-    db.dataRoomMember.create.mockResolvedValue({
-      ...member,
-      email: "ben@fund.com",
-    });
+    db.dataRoomMember.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...member, email: "ben@fund.com" });
     const outcome = await requestDataRoomCode({
       token: "tok",
       email: "ben@fund.com",
       now: NOW,
     });
     expect(outcome.kind).toBe("sent");
-    expect(db.dataRoomMember.create).toHaveBeenCalledWith({
+    expect(db.dataRoomMember.createMany).toHaveBeenCalledWith({
       data: { roomId: "room-1", email: "ben@fund.com" },
+      skipDuplicates: true,
     });
   });
 

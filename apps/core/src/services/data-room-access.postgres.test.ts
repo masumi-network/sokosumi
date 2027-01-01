@@ -42,6 +42,7 @@ describe.runIf(enabled)("data room code attempts on PostgreSQL", () => {
         folderPath: "room",
         storage: "PRIVATE",
         createdByUserId: userId,
+        allowedDomains: ["fund.example"],
         members: {
           create: {
             email,
@@ -77,6 +78,19 @@ describe.runIf(enabled)("data room code attempts on PostgreSQL", () => {
     );
 
     expect(outcomes.filter((o) => o.kind === "sent")).toHaveLength(1);
+  });
+
+  it("adds an allowed-domain email once for parallel first requests", async () => {
+    const address = `${randomUUID()}@fund.example`;
+
+    const outcomes = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        requestDataRoomCode({ token, email: address }),
+      ),
+    );
+
+    expect(outcomes.filter((o) => o.kind === "sent")).toHaveLength(1);
+    expect(outcomes.filter((o) => o.kind === "quiet")).toHaveLength(4);
   });
 
   it("signs in once for parallel uses of one code", async () => {
