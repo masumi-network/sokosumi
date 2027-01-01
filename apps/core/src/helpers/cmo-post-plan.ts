@@ -43,6 +43,14 @@ export function alexaAskedForRemake(planning: unknown): boolean {
   return humanReviewOf(planning)?.status === "regenerating";
 }
 
+/** Alexa asked for a new picture only: the post's words are not to change. */
+export function alexaAskedForPictureOnly(planning: unknown): boolean {
+  const review = humanReviewOf(planning);
+  return (
+    review?.status === "regenerating" && review.requestedTarget === "visual"
+  );
+}
+
 /** What Studio's review still found in a held video; null when not held. */
 export function heldReviewFindings(planning: unknown): string[] | null {
   const review = humanReviewOf(planning);
