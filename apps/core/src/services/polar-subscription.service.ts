@@ -509,12 +509,7 @@ export async function handlePolarOrderPaid(
       ),
     );
   }
-  // Also on a duplicate delivery: it finishes a reward that failed partway, and
-  // a finished one is never given again.
-  if (
-    order.billing_reason === "subscription_create" &&
-    (granted === "granted" || granted === "already_granted")
-  ) {
+  if (order.billing_reason === "subscription_create" && granted === "granted") {
     const parsedMeta = cmoCheckoutMetadataSchema.safeParse(order.metadata);
     if (parsedMeta.success) {
       const recipientUserId = parsedMeta.data.userId;
@@ -531,9 +526,9 @@ export async function handlePolarOrderPaid(
               emitCoreWarning(
                 { operation: "cmo_referral_reward" },
                 {
-                  message: "Could not finish a CMO referral reward",
+                  message: "A CMO referral reward may be lost",
                   why: "The reward failed after the order was paid",
-                  fix: "Redeliver the order.paid event in Polar to finish it.",
+                  fix: "Redelivery does not retry it. Check the referrer's subscription in Polar; if no free month was given, give one by hand.",
                 },
                 {
                   polarOrderId: order.id,

@@ -1320,6 +1320,11 @@ describe.skipIf(!enabled)(
             },
           }),
         );
+        // By the first delivery only.
+        expect(state.rewardReferrer).toHaveBeenCalledExactlyOnceWith({
+          recipientUserId: fixture.ownerId,
+          polarOrderId: order,
+        });
       });
 
       inCase("grants once for two deliveries at once", async () => {

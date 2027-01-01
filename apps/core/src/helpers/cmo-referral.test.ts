@@ -270,52 +270,82 @@ describe("CMO in-app referrals", () => {
     );
   });
 
-  it("writes the token on a replay after Polar declined, without calling Polar again", async () => {
+  describe("when Polar gives no free month", () => {
     const now = new Date("2026-12-01T10:00:00Z");
-    const rows = [
-      { id: "r1", values: { c_claimed: "user-alice" } },
-      {
-        id: "r2",
-        values: { c_referrer: "user-alice", c_claimed: "user-bob" },
-      },
-    ].map((row) => ({ ...row, createdAt: now, updatedAt: now }));
-    prismaMock.tableRow.findMany.mockImplementation(async () =>
-      structuredClone(rows),
-    );
-    prismaMock.tableRow.update.mockImplementation(async ({ where, data }) => {
-      const row = rows.find((r) => r.id === where.id);
-      if (row) row.values = data.values;
-    });
-    prismaMock.member.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
-    prismaMock.polarSubscription.findFirst.mockResolvedValue({
-      polarSubscriptionId: "sub_alice",
-      interval: "year",
-      currentPeriodEnd: now,
-    });
-    extendPolarSubscriptionBillingPeriodMock.mockResolvedValue(false);
-    const deliver = () =>
+    let rows: Array<{ id: string; values: Record<string, string> }>;
+    const reward = () =>
       rewardCmoReferrerForPaidOrder({
         recipientUserId: "user-bob",
         polarOrderId: "order_bob_3",
       });
 
-    const run = (callback: (tx: unknown) => unknown) => callback(prismaMock);
-    prismaMock.$transaction
-      .mockImplementationOnce(run)
-      .mockImplementationOnce(run)
-      .mockRejectedValueOnce(new Error("timed out"));
-    await expect(deliver()).rejects.toThrow("timed out");
-    expect(rows[0]?.values).toEqual({ c_claimed: "user-alice" });
-
-    await expect(deliver()).resolves.toEqual({
-      rewarded: true,
-      method: "signup_credit",
+    beforeEach(() => {
+      rows = [
+        { id: "r1", values: { c_claimed: "user-alice" } },
+        {
+          id: "r2",
+          values: { c_referrer: "user-alice", c_claimed: "user-bob" },
+        },
+      ];
+      prismaMock.tableRow.findMany.mockImplementation(async () =>
+        rows.map((row) => ({
+          ...row,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+        })),
+      );
+      prismaMock.tableRow.update.mockImplementation(async ({ where, data }) => {
+        const row = rows.find((r) => r.id === where.id);
+        if (row) row.values = data.values;
+      });
+      prismaMock.member.findMany.mockResolvedValue([
+        { organizationId: "org-1" },
+      ]);
     });
-    await expect(deliver()).resolves.toEqual({ rewarded: false });
-    expect(rows.map((row) => row.values)).toEqual([
-      expect.objectContaining({ c_vip: expect.stringMatching(/^vip_/) }),
-      expect.objectContaining({ c_rewarded: "order_bob_3" }),
-    ]);
-    expect(extendPolarSubscriptionBillingPeriodMock).toHaveBeenCalledOnce();
+
+    it("gives nothing else after an error, which may hide an applied discount", async () => {
+      prismaMock.polarSubscription.findFirst.mockResolvedValue({
+        polarSubscriptionId: "sub_alice",
+        interval: "month",
+        currentPeriodEnd: now,
+      });
+      applyPolarSubscriptionFreeMonthMock.mockRejectedValue(
+        new Error("timed out"),
+      );
+
+      await expect(reward()).rejects.toThrow("timed out");
+      await expect(reward()).resolves.toEqual({ rewarded: false });
+
+      expect(applyPolarSubscriptionFreeMonthMock).toHaveBeenCalledOnce();
+      expect(extendPolarSubscriptionBillingPeriodMock).not.toHaveBeenCalled();
+      expect(rows.map((row) => row.values)).toEqual([
+        { c_claimed: "user-alice" },
+        {
+          c_referrer: "user-alice",
+          c_claimed: "user-bob",
+          c_rewarded: "order_bob_3",
+        },
+      ]);
+    });
+
+    it("writes the token once when nothing was sent to Polar", async () => {
+      prismaMock.polarSubscription.findFirst.mockResolvedValue({
+        polarSubscriptionId: "sub_alice",
+        interval: "year",
+        currentPeriodEnd: now,
+      });
+      extendPolarSubscriptionBillingPeriodMock.mockResolvedValue(false);
+
+      await expect(reward()).resolves.toEqual({
+        rewarded: true,
+        method: "signup_credit",
+      });
+      const token = rows[0]?.values.c_vip;
+      expect(token).toMatch(/^vip_/);
+      await expect(reward()).resolves.toEqual({ rewarded: false });
+      expect(rows[0]?.values.c_vip).toBe(token);
+      expect(extendPolarSubscriptionBillingPeriodMock).toHaveBeenCalledOnce();
+    });
   });
 });

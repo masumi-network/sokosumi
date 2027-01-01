@@ -26,12 +26,6 @@ const ROW_ORDER: Prisma.TableRowOrderByWithRelationInput[] = [
   { id: "asc" },
 ];
 
-/**
- * Before the order ID in `Referral Rewarded Order ID`: the order is taken, but
- * the referrer's token is not written yet. Any later delivery writes it.
- */
-const TOKEN_PENDING = "token-pending:";
-
 const SHARE_X_BOOST = 50;
 const REFERRAL_BOOST = 25;
 
@@ -1061,10 +1055,17 @@ export async function rewardCmoReferrerForPaidOrder(input: {
   }
 
   const rewardColumn = cols["Referral Rewarded Order ID"];
+  // Archived rows too: their marker still counts.
   const readRows = (tx: Prisma.TransactionClient) =>
     tx.tableRow.findMany({
-      where: { tableId: table.id, archivedAt: null },
-      select: { id: true, values: true, createdAt: true, updatedAt: true },
+      where: { tableId: table.id },
+      select: {
+        id: true,
+        values: true,
+        createdAt: true,
+        updatedAt: true,
+        archivedAt: true,
+      },
       orderBy: ROW_ORDER,
     });
   const setValue = (
@@ -1085,29 +1086,58 @@ export async function rewardCmoReferrerForPaidOrder(input: {
       },
     });
 
-  // Take the order first, so webhook retries cannot double-grant.
+  const giveToken = async (
+    tx: Prisma.TransactionClient,
+    rows: Awaited<ReturnType<typeof readRows>>,
+    referrerUserId: string,
+  ) => {
+    const referrerRow = parseRows(
+      rows.filter((r) => !r.archivedAt),
+      cols,
+    ).find(
+      (row) =>
+        row.status !== "archived" && row.claimedUserId === referrerUserId,
+    );
+    if (referrerRow && cols["VIP Token"] && !referrerRow.vipToken) {
+      await setValue(
+        tx,
+        rows.find((r) => r.id === referrerRow.id),
+        cols["VIP Token"],
+        generateVipToken(),
+      );
+    }
+  };
+
+  // Take the order before Polar is called. A later failure loses the reward;
+  // it is never given twice.
   const taken = await serializableTransaction(async (tx) => {
     const rows = await readRows(tx);
-    const recipientRows = parseRows(rows, cols).filter(
-      (row) => row.claimedUserId === input.recipientUserId,
-    );
-    const pending = recipientRows.find((row) =>
-      row.referralRewardedOrderId?.startsWith(TOKEN_PENDING),
-    );
-    if (pending) return { rowId: pending.id, activeSub: null };
+    const ofRecipient = (row: ParsedRow) =>
+      row.claimedUserId === input.recipientUserId;
     // Once per recipient, also when they hold several rows.
-    if (recipientRows.some((row) => row.referralRewardedOrderId)) return null;
-    const recipientRow = recipientRows.find(
+    if (
+      parseRows(rows, cols).some(
+        (row) => ofRecipient(row) && row.referralRewardedOrderId,
+      )
+    ) {
+      return null;
+    }
+    const recipientRow = parseRows(
+      rows.filter((r) => !r.archivedAt),
+      cols,
+    ).find(
       (row) =>
+        ofRecipient(row) &&
         row.status !== "archived" &&
         row.referrerUserId &&
         row.referrerUserId !== input.recipientUserId,
     );
     if (!recipientRow?.referrerUserId) return null;
+    const { referrerUserId } = recipientRow;
 
     // Find the referrer's active CMO Polar subscription across their organizations.
     const memberships = await tx.member.findMany({
-      where: { userId: recipientRow.referrerUserId },
+      where: { userId: referrerUserId },
       select: { organizationId: true },
     });
     const orgIds = memberships.map((m) => m.organizationId);
@@ -1130,20 +1160,25 @@ export async function rewardCmoReferrerForPaidOrder(input: {
       tx,
       rows.find((r) => r.id === recipientRow.id),
       rewardColumn,
-      `${activeSub ? "" : TOKEN_PENDING}${input.polarOrderId}`,
+      input.polarOrderId,
     );
-    return { rowId: recipientRow.id, activeSub };
+    // No active paid subscription yet: their row qualifies them for a free
+    // first month when they subscribe.
+    if (!activeSub) await giveToken(tx, rows, referrerUserId);
+    return { referrerUserId, activeSub };
   }, CONFLICT_MESSAGE);
   if (!taken) return { rewarded: false };
-  const { rowId, activeSub } = taken;
+  const { referrerUserId, activeSub } = taken;
 
   if (activeSub) {
+    // `false` means nothing was sent to Polar. An error may mean it was
+    // applied, so it must not fall through to another reward.
     const discountId = getEnv().CMO_VIP_FREE_MONTH_DISCOUNT_ID;
     if (activeSub.interval === "month" && discountId) {
       const applied = await applyPolarSubscriptionFreeMonth(
         activeSub.polarSubscriptionId,
         discountId,
-      ).catch(() => false);
+      );
       if (applied) {
         return { rewarded: true, method: "discount" };
       }
@@ -1155,56 +1190,14 @@ export async function rewardCmoReferrerForPaidOrder(input: {
     const extended = await extendPolarSubscriptionBillingPeriod(
       activeSub.polarSubscriptionId,
       getNextMonthlyPeriodEnd(baseEnd, baseEnd),
-    ).catch(() => false);
+    );
     if (extended) {
       return { rewarded: true, method: "period_extension" };
     }
-    // Polar granted nothing: a later delivery may now write the token, and
-    // never calls Polar again.
-    // shortcut: if this write fails too, the order stays taken without a
-    // reward; keep the Polar answer elsewhere if that is ever seen.
     await serializableTransaction(
-      async (tx) =>
-        setValue(
-          tx,
-          (await readRows(tx)).find((r) => r.id === rowId),
-          rewardColumn,
-          `${TOKEN_PENDING}${input.polarOrderId}`,
-        ),
+      async (tx) => giveToken(tx, await readRows(tx), referrerUserId),
       CONFLICT_MESSAGE,
     );
   }
-
-  // Referrer has no active paid subscription yet: ensure their row qualifies
-  // for a free first month when they subscribe.
-  const granted = await serializableTransaction(async (tx) => {
-    const rows = await readRows(tx);
-    const parsed = parseRows(rows, cols);
-    const recipientRow = parsed.find((row) => row.id === rowId);
-    const marker = recipientRow?.referralRewardedOrderId;
-    if (!marker?.startsWith(TOKEN_PENDING)) return false;
-    await setValue(
-      tx,
-      rows.find((r) => r.id === rowId),
-      rewardColumn,
-      marker.slice(TOKEN_PENDING.length),
-    );
-    const referrerRow = parsed.find(
-      (row) =>
-        row.status !== "archived" &&
-        row.claimedUserId === recipientRow?.referrerUserId,
-    );
-    if (referrerRow && cols["VIP Token"] && !referrerRow.vipToken) {
-      await setValue(
-        tx,
-        rows.find((r) => r.id === referrerRow.id),
-        cols["VIP Token"],
-        generateVipToken(),
-      );
-    }
-    return true;
-  }, CONFLICT_MESSAGE);
-  return granted
-    ? { rewarded: true, method: "signup_credit" }
-    : { rewarded: false };
+  return { rewarded: true, method: "signup_credit" };
 }

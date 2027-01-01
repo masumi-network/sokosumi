@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
+  archiveAdminCmoWaitlistEntry,
   claimCmoReferral,
   getOrCreateCmoReferral,
   redeemCmoVipInvite,
@@ -313,16 +314,10 @@ describe.runIf(enabled)("CMO waitlist on PostgreSQL", () => {
 
     const results = await overlap({ rowId }, [order("first"), order("second")]);
 
-    // Either delivery may write the token; only one reports the reward.
-    expect(
-      results
-        .map((r) =>
-          r.status === "fulfilled"
-            ? (r.value as { rewarded: boolean }).rewarded
-            : r.reason,
-        )
-        .sort(),
-    ).toEqual([false, true]);
+    expect(results).toMatchObject([
+      { status: "fulfilled", value: { rewarded: true } },
+      { status: "fulfilled", value: { rewarded: false } },
+    ]);
     expect(await readRow(rowId)).toMatchObject({
       "Referral Rewarded Order ID": "first",
     });
@@ -382,42 +377,63 @@ describe.runIf(enabled)("CMO waitlist on PostgreSQL", () => {
     });
   });
 
-  it("finishes the reward on a replay when the token write failed", async () => {
+  it("stores neither the order nor the token when the reward rolls back", async () => {
     const [friend, referrer] = [await addUser(), await addUser()];
-    const referrerRowId = await addRow({ "Claimed User ID": referrer.id });
-    const friendRowId = await addRow({
-      "Claimed User ID": friend.id,
-      "Referrer User ID": referrer.id,
-    });
-    const deliver = () =>
-      rewardCmoReferrerForPaidOrder({
-        recipientUserId: friend.id,
-        polarOrderId: "first",
-      });
+    const rowIds = [
+      await addRow({ "Claimed User ID": referrer.id }),
+      await addRow({
+        "Claimed User ID": friend.id,
+        "Referrer User ID": referrer.id,
+      }),
+    ];
+    const before = await Promise.all(rowIds.map(readRow));
 
-    // The order is taken, then the token's transaction rolls back.
     const run = vi.mocked(serializableTransaction).getMockImplementation();
     if (!run) throw new Error("serializableTransaction is not mocked");
-    vi.mocked(serializableTransaction)
-      .mockImplementationOnce(run)
-      .mockImplementationOnce((callback, message) =>
+    vi.mocked(serializableTransaction).mockImplementationOnce(
+      (callback, message) =>
         run(async (tx) => {
           await callback(tx);
           throw new Error("timed out");
         }, message),
-      );
-    await expect(deliver()).rejects.toThrow("timed out");
-    expect((await readRow(referrerRowId))?.["VIP Token"]).toBeUndefined();
+    );
 
-    const replays = await Promise.all([deliver(), deliver()]);
-    expect(replays.map((r) => r.rewarded).sort()).toEqual([false, true]);
-    const rewarded = await readRow(referrerRowId);
-    expect(rewarded?.["VIP Token"]).toMatch(/^vip_/);
-    expect(await readRow(friendRowId)).toMatchObject({
-      "Referral Rewarded Order ID": "first",
-    });
+    await expect(
+      rewardCmoReferrerForPaidOrder({
+        recipientUserId: friend.id,
+        polarOrderId: "first",
+      }),
+    ).rejects.toThrow("timed out");
+    expect(await Promise.all(rowIds.map(readRow))).toEqual(before);
+  });
 
-    await expect(deliver()).resolves.toEqual({ rewarded: false });
-    expect(await readRow(referrerRowId)).toEqual(rewarded);
+  it("gives no second reward once the rewarded row is archived", async () => {
+    const [friend, ...referrers] = [
+      await addUser(),
+      await addUser(),
+      await addUser(),
+    ];
+    const referrerRowIds: string[] = [];
+    for (const { id } of referrers) {
+      referrerRowIds.push(await addRow({ "Claimed User ID": id }));
+      await addRow({ "Claimed User ID": friend.id, "Referrer User ID": id });
+    }
+    const reward = (polarOrderId: string) =>
+      rewardCmoReferrerForPaidOrder({
+        recipientUserId: friend.id,
+        polarOrderId,
+      });
+
+    await expect(reward("first")).resolves.toMatchObject({ rewarded: true });
+    const marked = (await rowsOf(friend.id)).find(
+      (row) => row["Referral Rewarded Order ID"] === "first",
+    );
+    await archiveAdminCmoWaitlistEntry(marked?.id as string);
+
+    await expect(reward("first")).resolves.toEqual({ rewarded: false });
+    await expect(reward("second")).resolves.toEqual({ rewarded: false });
+    const [first, second] = await Promise.all(referrerRowIds.map(readRow));
+    expect(first?.["VIP Token"]).toMatch(/^vip_/);
+    expect(second?.["VIP Token"]).toBeUndefined();
   });
 });
