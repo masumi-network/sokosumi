@@ -103,7 +103,12 @@ describe("unlockDriveShare", () => {
     const outcome = await unlockDriveShare("tok", "right");
     expect(outcome.kind).toBe("unlocked");
     expect(db.driveShare.updateMany).toHaveBeenCalledWith({
-      where: { id: "s1", failedUnlocks: 4, unlockLockedAt: null },
+      where: {
+        id: "s1",
+        passwordHash: expect.any(String),
+        failedUnlocks: 4,
+        unlockLockedAt: null,
+      },
       data: { failedUnlocks: 0, unlockLockedAt: null },
     });
   });

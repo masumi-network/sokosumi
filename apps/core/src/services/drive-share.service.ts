@@ -466,6 +466,7 @@ export async function unlockDriveShare(
         END,
         "updatedAt" = ${new Date(now)}::timestamp
     WHERE "id" = ${share.id}::uuid
+      AND "passwordHash" = ${share.passwordHash}
       AND ("unlockLockedAt" IS NULL
         OR "unlockLockedAt" <= ${new Date(now - UNLOCK_LOCKOUT_MS)}::timestamp)
     RETURNING "failedUnlocks", "unlockLockedAt"
@@ -476,7 +477,7 @@ export async function unlockDriveShare(
     return { kind: "wrong" };
   // Reset only what this try left behind: a later try's count or lock stays.
   await prisma.driveShare.updateMany({
-    where: { id: share.id, ...claimed },
+    where: { id: share.id, passwordHash: share.passwordHash, ...claimed },
     data: { failedUnlocks: 0, unlockLockedAt: null },
   });
   return { kind: "unlocked", proof: createUnlockProof(share, now) };

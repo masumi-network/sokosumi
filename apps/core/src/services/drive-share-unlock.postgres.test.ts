@@ -74,6 +74,21 @@ describe.runIf(enabled)("Drive link unlock attempts on PostgreSQL", () => {
     });
   }
 
+  /** Holds the next password check until the returned function is called. */
+  function holdNextCheck() {
+    const check = vi.mocked(scrypt).getMockImplementation() as (
+      ...args: unknown[]
+    ) => void;
+    let finish: (() => void) | undefined;
+    vi.mocked(scrypt).mockImplementationOnce(((...args: unknown[]) => {
+      finish = () => check(...args);
+    }) as typeof scrypt);
+    return async () => {
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      return () => finish?.();
+    };
+  }
+
   it("holds the ten-try limit for concurrent attempts", async () => {
     const outcomes = await Promise.all(
       Array.from({ length: 30 }, () => unlockDriveShare(token, "wrong", now)),
@@ -106,24 +121,41 @@ describe.runIf(enabled)("Drive link unlock attempts on PostgreSQL", () => {
   ])(
     "keeps what $later later tries wrote when a right one finishes last",
     async ({ later, left }) => {
-      const check = vi.mocked(scrypt).getMockImplementation() as (
-        ...args: unknown[]
-      ) => void;
-      let finish: (() => void) | undefined;
-      vi.mocked(scrypt).mockImplementationOnce(((...args: unknown[]) => {
-        finish = () => check(...args);
-      }) as typeof scrypt);
-
+      const held = holdNextCheck();
       const right = unlockDriveShare(token, "right", now);
-      await vi.waitFor(() => expect(finish).toBeDefined());
+      const finish = await held();
       for (let i = 0; i < later; i++)
         await unlockDriveShare(token, "wrong", now);
-      finish?.();
+      finish();
 
       await expect(right).resolves.toMatchObject({ kind: "unlocked" });
       await expect(counter()).resolves.toEqual(left);
     },
   );
+
+  it("leaves the count alone when the password changed meanwhile", async () => {
+    const { passwordHash } = await prisma.driveShare.findUniqueOrThrow({
+      where: { token },
+    });
+    const held = holdNextCheck();
+    const right = unlockDriveShare(token, "right", now);
+    const finish = await held();
+    await prisma.driveShare.update({
+      where: { token },
+      data: { passwordHash: await hashSharePassword("new") },
+    });
+    finish();
+
+    await expect(right).resolves.toMatchObject({ kind: "unlocked" });
+    await expect(counter()).resolves.toEqual({
+      failedUnlocks: 1,
+      unlockLockedAt: null,
+    });
+    await prisma.driveShare.update({
+      where: { token },
+      data: { passwordHash },
+    });
+  });
 
   it("takes guesses again once the lock has passed", async () => {
     for (let i = 0; i < 10; i++) await unlockDriveShare(token, "wrong", now);
