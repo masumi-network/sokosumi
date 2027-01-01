@@ -32,7 +32,7 @@ describe.runIf(enabled)("Soko Bot limits on PostgreSQL", () => {
   let workspaceId: string;
   let botId: string;
   let roomId: string;
-  let turnId: string;
+  let turnIds: string[];
 
   beforeAll(async () => {
     await prisma.user.create({
@@ -73,23 +73,24 @@ describe.runIf(enabled)("Soko Bot limits on PostgreSQL", () => {
         },
       })
     ).id;
-    turnId = (
-      await prisma.sokoBotTurn.create({
-        data: {
-          sokoBotId: botId,
-          requestedByUserId: userId,
-          workspaceId,
-          versionId: "v36",
-          source: "SCHEDULE",
-          status: "RUNNING",
-          clientTurnId: `schedule:${randomUUID()}:2026-11-29T18:00:00.000Z`,
-          userMessage: "Wait for replies.",
-          capabilityNames: ["wait_for"],
-          deadlineAt: new Date(Date.now() + 30 * 60_000),
-          leaseExpiresAt: new Date(Date.now() + 30 * 60_000),
-        },
-      })
-    ).id;
+    // One turn each: requests from one turn queue on its runtime-event lock.
+    turnIds = Array.from({ length: PARALLEL }, () => randomUUID());
+    await prisma.sokoBotTurn.createMany({
+      data: turnIds.map((id) => ({
+        id,
+        sokoBotId: botId,
+        requestedByUserId: userId,
+        workspaceId,
+        versionId: "v36",
+        source: "SCHEDULE",
+        status: "RUNNING",
+        clientTurnId: `schedule:${randomUUID()}:2026-11-29T18:00:00.000Z`,
+        userMessage: "Wait for replies.",
+        capabilityNames: ["wait_for"],
+        deadlineAt: new Date(Date.now() + 30 * 60_000),
+        leaseExpiresAt: new Date(Date.now() + 30 * 60_000),
+      })),
+    });
   });
 
   afterAll(async () => {
@@ -185,7 +186,7 @@ describe.runIf(enabled)("Soko Bot limits on PostgreSQL", () => {
     await prisma.sokoBotWatch.createMany({
       data: Array.from({ length: 24 }, () => ({
         sokoBotId: botId,
-        turnId,
+        turnId: turnIds[0] as string,
         kind: "chat_reply",
         targetId: roomId,
         then: "follow up",
@@ -193,7 +194,7 @@ describe.runIf(enabled)("Soko Bot limits on PostgreSQL", () => {
       })),
     });
     const nowSeconds = Math.floor(Date.now() / 1_000);
-    const authorized: AuthorizedSokoBotRuntime = {
+    const authorized = (turnId: string): AuthorizedSokoBotRuntime => ({
       scope: createNetworkScope("mainnet"),
       provenance: { network: "mainnet" },
       askedByKind: "OWNER",
@@ -235,10 +236,10 @@ describe.runIf(enabled)("Soko Bot limits on PostgreSQL", () => {
         intentId: null,
         intentRevision: 0,
       },
-    };
+    });
 
-    const results = await parallel(() =>
-      registerWatch(authorized, {
+    const results = await parallel((i) =>
+      registerWatch(authorized(turnIds[i] as string), {
         kind: "chat_reply",
         id: roomId,
         then: "follow up",
@@ -246,6 +247,10 @@ describe.runIf(enabled)("Soko Bot limits on PostgreSQL", () => {
     );
 
     expect(fulfilled(results)).toBe(1);
+    for (const result of results) {
+      if (result.status === "rejected")
+        expect(result.reason.message).toContain("already waiting");
+    }
     await expect(
       prisma.sokoBotWatch.count({
         where: { sokoBotId: botId, status: "WAITING" },

@@ -8,7 +8,6 @@ import { waitUntil } from "@vercel/functions";
 import { createError } from "evlog";
 import type { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
-import { lockSokoBot } from "@/helpers/soko-bot-lock";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -413,7 +412,7 @@ export async function registerWatch(
 ) {
   const originTurnId = await watchOriginTurnId(authorized.turn.id);
   const { sokoBotId, workspaceId } = authorized.turn;
-  // Refuses early; the insert below checks again under the bot's lock.
+  // Refuses early; the insert below counts again in its transaction.
   await requireWatchRoom(prisma, sokoBotId);
 
   if (input.kind === "studio_job") {
@@ -506,7 +505,8 @@ export async function registerWatch(
       { kind: input.kind, projectId: input.projectId ?? null },
       tx,
     );
-    await lockSokoBot(tx, sokoBotId);
+    // No bot lock: pause and deletion lock the bot before the turn, which this
+    // transaction already holds. Serializable keeps the count and insert true.
     await requireWatchRoom(tx, sokoBotId);
     return tx.sokoBotWatch.create({
       data: {
