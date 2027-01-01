@@ -353,7 +353,8 @@ async function seed() {
             id: "hire-bucket",
             amount: 100n * CREDIT,
             userId: USER,
-            expiresAt: "2027-01-01T00:00:00.000Z",
+            // The debit reads the real clock, so the expiry is relative to it.
+            expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
             createdAt: agentCreatedAt,
             updatedAt: agentCreatedAt,
           },

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@/lib/db/prisma", () => ({ default: {}, networkPrisma: () => ({}) }));
 
@@ -103,6 +103,12 @@ describe("mergeTeam", () => {
     }) as never;
 
   it("lists every member, with their row when it exists, plus people without an account", () => {
+    // Holiday days taken are counted for the current year.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(day("2026-06-15"));
     const people = mergeTeam(
       [account("u2", "Zoe", "https://img/zoe"), account("u1", "")],
       [row("r1", "u2", "typed name"), row("r9", null, "Contractor")],

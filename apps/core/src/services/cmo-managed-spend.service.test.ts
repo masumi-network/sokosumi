@@ -1,5 +1,5 @@
 import type { CmoManagedAds } from "@sokosumi/database";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   adFunds,
   fundedPeriod,
@@ -137,7 +137,13 @@ describe("ad spending in USD cents", () => {
   });
 });
 describe("admission to the shared provider balance", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   beforeEach(() => {
+    // `reserveAd` reads the clock; the statement's days are relative to `now`.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
     vi.resetAllMocks();
     m.payments.mockResolvedValue([
       { amountCents: 5000, paidAt: now, reversedAt: null },
