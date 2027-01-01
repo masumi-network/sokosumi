@@ -112,7 +112,6 @@ export async function listFiles(
   }
 }
 
-/** The text the catalog extracted from one Drive file. */
 /**
  * The text of attached files, appended to a brief or comment. A Coworker
  * works from a Task's text: Hannah saw neither the Task's file list nor
@@ -236,6 +235,7 @@ export async function readCsvFile(
   return text;
 }
 
+/** The text the catalog extracted from one Drive file. */
 export async function readFile(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,

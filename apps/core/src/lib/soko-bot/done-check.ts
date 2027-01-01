@@ -190,12 +190,6 @@ function unsettled(saves: readonly SaveReceipt[]): SaveReceipt[] {
 }
 
 /**
- * Every step is marked done (or done + skipped with none blocked), yet Core's
- * receipts for the request disagree: the turn goes back once to recover, or
- * to mark the step blocked and say so, rather than answering that it all
- * worked.
- */
-/**
  * The reply says the bot itself made a change ("I scheduled", "we've
  * published"), in the claim check's words; a report of what someone else
  * did ("Jamie scheduled it") is not one, nor are quoted words, blockquotes,
@@ -306,6 +300,12 @@ export function hasOwnChangeClaim(draft: string): boolean {
   return false;
 }
 
+/**
+ * Every step is marked done (or done + skipped with none blocked), yet Core's
+ * receipts for the request disagree: the turn goes back once to recover, or
+ * to mark the step blocked and say so, rather than answering that it all
+ * worked.
+ */
 async function receiptsDisagree(
   planRef: { sokoBotId: string; requestId: string; plan: ChainPlan },
   turnIds: readonly string[],

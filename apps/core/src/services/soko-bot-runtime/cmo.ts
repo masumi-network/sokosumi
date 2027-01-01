@@ -225,7 +225,6 @@ export async function handleCmoComment(
   }
 }
 
-/** Cuso's Brand Brain, strategy and reports, written to his Project. */
 /** What a check's model call cost, charged to the turn like its steps. */
 export async function chargeCheck(
   input: Pick<ExecuteSokoBotToolInput, "turnId" | "sessionId">,
@@ -1077,6 +1076,7 @@ function safeSaveStrategyRejectionReason(error: unknown): string {
     : compact;
 }
 
+/** Cuso's Brand Brain, strategy and reports, written to his Project. */
 export async function saveCmoRecord(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,

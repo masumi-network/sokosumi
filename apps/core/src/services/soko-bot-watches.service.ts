@@ -316,12 +316,6 @@ export function followUpMessage(input: {
 }
 
 /**
- * wait_for: records what to wait on and what to do then, for any turn. The
- * follow-up runs for whoever asked, with their turn's tools and audience.
- * Something already done is said so at once, for the bot to act on in this
- * turn.
- */
-/**
  * A follow-up or background run may wait too (post, then wait for the
  * replies); its follow-up belongs to the turn that was asked, so it keeps
  * that turn's tools and posts where it was asked.
@@ -392,6 +386,12 @@ export async function registerSeoCheckWatch(
   });
 }
 
+/**
+ * wait_for: records what to wait on and what to do then, for any turn. The
+ * follow-up runs for whoever asked, with their turn's tools and audience.
+ * Something already done is said so at once, for the bot to act on in this
+ * turn.
+ */
 export async function registerWatch(
   authorized: AuthorizedSokoBotRuntime,
   input: WaitForInput,
@@ -610,6 +610,9 @@ export interface SokoBotWatchesSyncResult {
   failed: number;
 }
 
+/** Runs in the events cron or after a response, so its events stand alone. */
+const OPERATION = "soko_bot_watches_sync";
+
 /**
  * Every minute: each waiting check whose target is done, or whose time ran
  * out, starts its follow-up as a background run of the turn that set it, with
@@ -618,9 +621,6 @@ export interface SokoBotWatchesSyncResult {
  * next tick. `sokoBotId` checks one bot's waits now, as when an app connects.
  * An app nobody connected in time just ends: there is nothing to follow up.
  */
-/** Runs in the events cron or after a response, so its events stand alone. */
-const OPERATION = "soko_bot_watches_sync";
-
 export async function syncSokoBotWatches(input: {
   shouldContinue: () => boolean;
   sokoBotId?: string;

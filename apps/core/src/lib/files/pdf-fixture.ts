@@ -36,31 +36,6 @@ const LINE_LEADING = 14;
 const TOP_MARGIN = 40;
 const MAX_LINES = Math.floor((PAGE_HEIGHT - TOP_MARGIN * 2) / LINE_LEADING);
 
-/**
- * Lay the page's text out as lines, not as one long run.
- *
- * Found the hard way. A single `Td` followed by the whole string puts most
- * of the text past the right edge of the page, and a PDF reader does not
- * return glyphs that fall outside the media box — a 400-character page came
- * back as 35 characters. A fixture that silently drops 90% of its content
- * makes a cap test pass for the wrong reason: the cap never fires because
- * the text never arrives.
- */
-/**
- * Compress the content stream, and do it by default.
- *
- * Not for size — these files are under 2 KB either way. An uncompressed
- * content stream leaves the page's text in the file as plain ASCII, so
- * `grep` finds it in the raw bytes. That is fatal to any *end-to-end* proof
- * built on one of these fixtures: if a marker string can reach a stored
- * excerpt without the parser having run, then finding the marker in the
- * excerpt proves nothing about the parser. FlateDecode makes the text
- * unrecoverable by a byte-level read, so the marker's presence downstream
- * can only mean a PDF reader produced it.
- *
- * It also means every test here exercises pdfjs's Flate path, which is what
- * a real PDF uses, rather than an uncompressed stream that almost none do.
- */
 /** Characters one physical page can hold at this layout. */
 const PAGE_CAPACITY = LINE_CHARS * MAX_LINES;
 
@@ -85,6 +60,30 @@ function paginate(text: string): string[] {
   return out;
 }
 
+/**
+ * Lay the page's text out as lines, not as one long run.
+ *
+ * Found the hard way. A single `Td` followed by the whole string puts most
+ * of the text past the right edge of the page, and a PDF reader does not
+ * return glyphs that fall outside the media box — a 400-character page came
+ * back as 35 characters. A fixture that silently drops 90% of its content
+ * makes a cap test pass for the wrong reason: the cap never fires because
+ * the text never arrives.
+ *
+ * Compress the content stream, and do it by default.
+ *
+ * Not for size — these files are under 2 KB either way. An uncompressed
+ * content stream leaves the page's text in the file as plain ASCII, so
+ * `grep` finds it in the raw bytes. That is fatal to any *end-to-end* proof
+ * built on one of these fixtures: if a marker string can reach a stored
+ * excerpt without the parser having run, then finding the marker in the
+ * excerpt proves nothing about the parser. FlateDecode makes the text
+ * unrecoverable by a byte-level read, so the marker's presence downstream
+ * can only mean a PDF reader produced it.
+ *
+ * It also means every test here exercises pdfjs's Flate path, which is what
+ * a real PDF uses, rather than an uncompressed stream that almost none do.
+ */
 function contentStream(text: string): string {
   if (text.length === 0) {
     // An empty stream has nothing to hide and nothing to compress.

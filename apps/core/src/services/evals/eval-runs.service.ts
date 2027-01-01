@@ -393,13 +393,13 @@ async function finish(
   });
 }
 
-/** One step for one lane: score the running case, or start the next. */
 /** What every case of one lane in this run shares. */
 interface LaneOptions {
   judgeModel: string | undefined;
   wording: number;
 }
 
+/** One step for one lane: score the running case, or start the next. */
 async function advanceLane(
   runId: string,
   repeat: number,

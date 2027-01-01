@@ -776,11 +776,6 @@ export const adminSokoBotActionRequestSchema = z
   })
   .openapi("AdminSokoBotActionRequest");
 
-/**
- * Moving many bots at once. `fromVersionId` omitted means every live bot,
- * which is the "bring the fleet up to date" case; naming it is the safer
- * "move the ones still on v14" case.
- */
 /** How many live bots run each version, across the whole fleet. */
 export const adminSokoBotVersionUsageSchema = z
   .object({
@@ -900,6 +895,11 @@ export const adminWritingSkillsSchema = z
   })
   .openapi("AdminWritingSkills");
 
+/**
+ * Moving many bots at once. `fromVersionId` omitted means every live bot,
+ * which is the "bring the fleet up to date" case; naming it is the safer
+ * "move the ones still on v14" case.
+ */
 export const adminSokoBotVersionMigrationRequestSchema = z
   .object({
     fromVersionId: sokoBotVersionSlugSchema.optional(),

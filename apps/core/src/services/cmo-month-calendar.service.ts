@@ -1666,7 +1666,6 @@ async function lockedPlan(
     : null;
 }
 
-/** Takes the next write for this version, or null when one runs or is not due. */
 /**
  * Whether the Project pays for a month at this level now, read once: an
  * active plan of that tier, or Tester credits (the top level). Production
@@ -1693,6 +1692,7 @@ async function paysForLevel(
   );
 }
 
+/** Takes the next write for this version, or null when one runs or is not due. */
 async function claimWrite(
   cuso: Cuso,
   versionId: string,
