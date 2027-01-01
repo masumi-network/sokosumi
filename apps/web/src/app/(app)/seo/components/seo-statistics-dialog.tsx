@@ -82,13 +82,11 @@ export function SeoStatisticsDialog({
           focused={source}
           chooseSearchProperty={chooseSearchProperty}
         />
-        <div className="text-muted-foreground space-y-1 text-sm">
-          <p>{t("webAnalytics.keyEntry")}</p>
-          <p>{t("webAnalytics.audits")}</p>
-          {model.data.sharing === "organization" ? (
-            <p>{t("statistics.shared")}</p>
-          ) : null}
-        </div>
+        {model.data.sharing === "organization" ? (
+          <p className="text-muted-foreground text-xs">
+            {t("statistics.shared")}
+          </p>
+        ) : null}
         {backLabel ? (
           <DialogFooter>
             <Button

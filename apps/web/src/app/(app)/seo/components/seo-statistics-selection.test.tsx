@@ -175,6 +175,13 @@ async function renderWithPendingAgentRefresh() {
   return { finish: (value: { ok: true; value: null }) => finish(value) };
 }
 
+/** A connected source keeps its settings folded. */
+async function unfold(user: Pick<typeof userEvent, "click">, name: string) {
+  await user.click(
+    await within(screen.getByRole("dialog")).findByRole("button", { name }),
+  );
+}
+
 describe("statistics source and property recovery", () => {
   it("lets the agent refresh only once the session is known, and reads as that viewer", async () => {
     const workspace = seoTestWorkspace();
@@ -295,6 +302,8 @@ describe("statistics source and property recovery", () => {
     // The card has no button of its own: the accounts open from the header menu, on every source.
     await openStatisticsSetup(user);
     const generic = screen.getByRole("dialog");
+    await unfold(user, "Search Console");
+    await unfold(user, "Google Analytics");
     // No range and no traffic field: the dialog says what it reads. The saved source keeps its traffic.
     expect(within(generic).queryByLabelText("Start date")).toBeNull();
     expect(
@@ -303,7 +312,7 @@ describe("statistics source and property recovery", () => {
     const search = within(generic).getByRole("region", {
       name: "Search Console",
     });
-    // One property: a line, not a field.
+    // One property: the row names it, and there is no field.
     expect(
       await within(search).findByText("Saved Search property"),
     ).toBeVisible();
@@ -349,6 +358,7 @@ describe("statistics source and property recovery", () => {
     const { finish } = await renderWithPendingAgentRefresh();
     await openStatisticsSetup(user);
     const dialog = screen.getByRole("dialog");
+    await unfold(user, "Search Console");
     await within(dialog).findAllByTestId(/^seo-statistics-reads-/);
     expect(within(dialog).queryByRole("button", { name: /sync/i })).toBeNull();
     expect(statistics).toHaveBeenCalledOnce();
@@ -389,7 +399,8 @@ describe("statistics source and property recovery", () => {
     renderWorkspace(workspace);
     await openStatisticsSetup(user);
     const dialog = screen.getByRole("dialog");
-    // Nothing is saved and nothing is clicked: the sync is ready.
+    await unfold(user, "Google Analytics");
+    // Nothing is saved and nothing is chosen: the sync is ready.
     await waitFor(() =>
       expect(
         within(dialog).getByRole("combobox", { name: "Property" }),
@@ -436,6 +447,9 @@ describe("statistics source and property recovery", () => {
     renderWorkspace(workspace);
     await openStatisticsSetup(user);
     const dialog = screen.getByRole("dialog");
+    // The closed row says that something is wrong.
+    await within(dialog).findByText("Failed to load properties. Try again.");
+    await unfold(user, "Google Analytics");
     await within(dialog).findByText("Temporary native property read failure");
     expect(within(dialog).queryByRole("button", { name: /sync/i })).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Try again" }));

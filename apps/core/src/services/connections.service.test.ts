@@ -323,9 +323,27 @@ describe("listConnections", () => {
       connectorUserId: MINE,
       project: { workspaceId: "w1" },
     });
-    expect(m.seo).toHaveBeenCalledWith({
-      where: { workspaceId: "w1", userId: "u1" },
-    });
+    const [read] = m.seo.mock.calls[0]!;
+    expect(read.where).toEqual({ workspaceId: "w1", userId: "u1" });
+    expect(read.select).toMatchObject({ keyId: true });
+    expect(read.select).not.toHaveProperty("keyCiphertext");
+  });
+
+  it("calls a source connected by its own stored key, and a key Composio held due for a new one", async () => {
+    const row = { userId: "u1", status: "ACTIVE", connectedAt: null };
+    m.seo.mockResolvedValue([
+      { ...row, id: "k1", provider: "plausible", keyId: "auth-v1" },
+      {
+        ...row,
+        id: "k2",
+        provider: "vercel_analytics",
+        keyId: null,
+        composioAccountId: "old",
+      },
+    ]);
+    const { connections: list } = await listConnections("u1", "w1");
+    expect(find(list, "plausible")?.status).toBe("connected");
+    expect(find(list, "vercel_analytics")?.status).toBe("needs_reconnect");
   });
 
   it("adds teammates' connections, named, for an owner or admin", async () => {

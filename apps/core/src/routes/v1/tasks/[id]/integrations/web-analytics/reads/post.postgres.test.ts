@@ -10,12 +10,13 @@ import {
   vi,
 } from "vitest";
 import prisma from "@/lib/db/prisma";
+import { secretBox } from "@/lib/secret-box";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
-  connectionVersion,
-  resolveSeoStatisticsIntegration,
-} from "@/services/seo-connections.service";
+  keyConnectionVersion,
+  resolveSeoKeyConnection,
+} from "@/services/seo-key-connections.service";
 import {
   auditTrafficAccess,
   getSavedSeoWebAnalytics,
@@ -30,18 +31,16 @@ import mountStatus from "../get";
 import mount from "./post";
 
 const { network, ids } = vi.hoisted(() => ({
-  network: { proxy: vi.fn(), account: vi.fn() },
+  network: { fetch: vi.fn() },
   ids: { executor: crypto.randomUUID() },
 }));
 vi.mock("@/middleware/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/middleware/auth")>()),
   authMiddleware: async (_c: unknown, next: () => Promise<void>) => next(),
 }));
-vi.mock("@/clients/composio.client", () => ({
-  getComposio: () => ({}),
-  getComposioConnectedAccount: network.account,
-  projectComposioFetch: network.proxy,
-  projectComposioResponse: async (value: unknown) => value,
+vi.mock("@sokosumi/net", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/net")>()),
+  ssrfSafeFetch: network.fetch,
 }));
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
@@ -72,6 +71,7 @@ const SITE = {
   name: "example.test",
   hosts: ["example.test"],
 };
+const KEY = "plausible-key-of-the-owner";
 const PERIOD = { from: "2026-01-01", to: "2026-01-28" };
 
 describe.skipIf(!enabled)("Task-scoped web analytics reads", () => {
@@ -94,7 +94,6 @@ describe.skipIf(!enabled)("Task-scoped web analytics reads", () => {
   };
   let taskId = "";
   let connectionId = "";
-  let composioAccountId = "";
   let version = "";
   let providerHook: (() => unknown) | undefined;
 
@@ -214,7 +213,7 @@ describe.skipIf(!enabled)("Task-scoped web analytics reads", () => {
         },
       })
     ).id;
-    composioAccountId = randomUUID();
+    const sealed = await secretBox("seo-connection-v1").seal(KEY);
     connectionId = (
       await prisma.seoConnection.create({
         data: {
@@ -223,17 +222,17 @@ describe.skipIf(!enabled)("Task-scoped web analytics reads", () => {
           provider: "plausible",
           status: "ACTIVE",
           revision: 1,
-          composioAccountId,
-          entityId: "fixture-owner-plausible",
+          keyCiphertext: sealed.ciphertext,
+          keyId: sealed.keyId,
         },
       })
     ).id;
-    const integration = await resolveSeoStatisticsIntegration(
+    const connection = await resolveSeoKeyConnection(
       { userId: ownerId, workspaceId },
       "plausible",
     );
-    expect.assert(integration);
-    version = connectionVersion(integration);
+    expect.assert(connection);
+    version = keyConnectionVersion(connection);
     await prisma.projectSeoAnalysis.create({
       data: {
         auditId,
@@ -253,24 +252,24 @@ describe.skipIf(!enabled)("Task-scoped web analytics reads", () => {
         },
       },
     });
-    network.account.mockRejectedValue(new Error("Composio outage fixture"));
-    network.proxy.mockImplementation(async (_path, { jsonBody }) => {
+    network.fetch.mockImplementation(async (url: URL, init: RequestInit) => {
       const overridden = await providerHook?.();
       if (overridden) return overridden;
-      if (jsonBody.endpoint.endsWith("/v1/sites"))
-        return { status: 200, data: { sites: [{ domain: "example.test" }] } };
-      const [dimension] = jsonBody.body.dimensions ?? [];
-      return {
-        status: 200,
-        data: {
-          results: [
-            {
-              metrics: [7, 9, 12],
-              dimensions: dimension === "event:page" ? ["/a"] : ["Google"],
-            },
-          ],
-        },
-      };
+      if (url.pathname.endsWith("/v1/sites"))
+        return Response.json({ sites: [{ domain: "example.test" }] });
+      const [dimension] = JSON.parse(String(init.body)).dimensions ?? [];
+      if (dimension === "event:goal")
+        return Response.json({
+          results: [{ metrics: [3, 4], dimensions: ["signup"] }],
+        });
+      return Response.json({
+        results: [
+          {
+            metrics: [7, 9, 12],
+            dimensions: dimension === "event:page" ? ["/a"] : ["Google"],
+          },
+        ],
+      });
     });
   });
   afterAll(async () => {
@@ -301,16 +300,52 @@ describe.skipIf(!enabled)("Task-scoped web analytics reads", () => {
       pages: [
         { host: null, path: "/a", visitors: 7, visits: 9, pageviews: 12 },
       ],
+      events: [{ name: "signup", visitors: 3, count: 4 }],
+      funnels: null,
     });
-    for (const [, { jsonBody }] of network.proxy.mock.calls) {
-      expect(jsonBody).toMatchObject({
-        connected_account_id: composioAccountId,
-        body: {
-          site_id: "example.test",
-          filters: [["is", "event:page", ["/a", "/a/", "/b", "/b/"]]],
-        },
+    expect(network.fetch).toHaveBeenCalled();
+    for (const [, init] of network.fetch.mock.calls) {
+      expect(init.headers.Authorization).toBe(`Bearer ${KEY}`);
+      expect(JSON.parse(init.body)).toMatchObject({
+        site_id: "example.test",
+        filters: [["is", "event:page", ["/a", "/a/", "/b", "/b/"]]],
       });
     }
+  });
+
+  it("counts a funnel of audit pages, and refuses one with another page or without a page", async () => {
+    const event = { type: "event", name: "signup" };
+    for (const funnelSteps of [
+      [{ type: "page", url: "https://example.test/private" }, event],
+      [event, event],
+      [event, { type: "page", url: PAGE_URLS[0] }],
+      [{ type: "page", url: PAGE_URLS[0] }],
+    ])
+      expect((await read({ funnelSteps })).status).toBe(422);
+    expect(network.fetch).not.toHaveBeenCalled();
+    network.fetch.mockImplementation(async (url: URL, init: RequestInit) => {
+      if (url.pathname.endsWith("/v1/sites"))
+        return Response.json({ sites: [{ domain: "example.test" }] });
+      const query = JSON.parse(String(init.body));
+      return Response.json({
+        results:
+          query.metrics.length === 1
+            ? [
+                {
+                  metrics: [query.filters.length === 1 ? 8 : 2],
+                  dimensions: [],
+                },
+              ]
+            : [],
+      });
+    });
+    const response = await read({
+      funnelSteps: [{ type: "page", url: PAGE_URLS[0] }, event],
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect((await response.json()).data.funnels).toMatchObject([
+      { ordered: false, steps: [{ visitors: 8 }, { visitors: 2 }] },
+    ]);
   });
 
   it("refuses other pages, other sources and a replaced key before any provider call", async () => {
@@ -326,7 +361,7 @@ describe.skipIf(!enabled)("Task-scoped web analytics reads", () => {
       "seo_web_analytics_reconnect",
     ]);
     expect(await sources()).toMatchObject([{ status: "RECONNECT" }]);
-    expect(network.proxy).not.toHaveBeenCalled();
+    expect(network.fetch).not.toHaveBeenCalled();
   });
 
   it("drops the numbers when the key is replaced during the read", async () => {
@@ -358,12 +393,17 @@ describe.skipIf(!enabled)("Task-scoped web analytics reads", () => {
   });
 
   it("hides the provider's own text when it refuses the key", async () => {
-    const warnings = expectCoreLog("warn", "Web analytics could not be read.");
-    providerHook = () => ({ status: 403, data: { error: "secret detail" } });
+    const warnings = [
+      expectCoreLog("warn", "Web analytics could not be read."),
+      expectCoreLog("warn", "Events or a funnel could not be read."),
+    ];
+    providerHook = () =>
+      Response.json({ error: `secret detail ${KEY}` }, { status: 403 });
     const response = await read();
     expect(await response.clone().text()).not.toContain("secret detail");
     expect(await refused(response)).toEqual([422, "seo_web_analytics_refused"]);
     expect(JSON.stringify(warnings)).not.toContain("secret detail");
+    expect(JSON.stringify(warnings)).not.toContain(KEY);
   });
 
   it("grants new audits the site the owner chose, until the key is replaced", async () => {

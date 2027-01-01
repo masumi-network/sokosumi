@@ -16,9 +16,9 @@ import {
 } from "@/lib/seo/google-account-identity";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
-  isApiKeySeoProvider,
   SEO_CONNECTION_PROVIDERS,
   type SeoConnectionProvider,
+  type SeoGoogleConnectionProvider,
   seoConnectionStatusSchema,
 } from "@/schemas/seo-connection.schema";
 import {
@@ -165,11 +165,9 @@ export async function requireSeoConnectionOwner(
 
 async function personalConnection(
   owner: SeoConnectionOwner,
-  provider: SeoConnectionProvider,
+  provider: SeoGoogleConnectionProvider,
   tx: Prisma.TransactionClient = prisma,
 ) {
-  // An assistant's key was given for that assistant's work, such as deployments. SEO asks for its own.
-  if (isApiKeySeoProvider(provider)) return null;
   const rows = await tx.sokoBotIntegration.findMany({
     where: {
       provider: SEO_CONNECTION_PROVIDERS[provider].toolkit,
@@ -201,7 +199,7 @@ async function personalConnection(
 /** Reading never creates an account, OAuth attempt, assistant, or consent. */
 export async function resolveSeoStatisticsIntegration(
   owner: SeoConnectionOwner,
-  provider: SeoConnectionProvider,
+  provider: SeoGoogleConnectionProvider,
   tx: Prisma.TransactionClient = prisma,
 ): Promise<SeoStatisticsIntegration | null> {
   await requireSeoConnectionOwner(owner, tx);
@@ -253,7 +251,7 @@ export function lockSeoSearchConsoleIntegration(
 
 export async function lockSeoStatisticsIntegration(
   actor: SeoConnectionOwner,
-  provider: SeoConnectionProvider,
+  provider: SeoGoogleConnectionProvider,
   tx: Prisma.TransactionClient,
 ) {
   // These no-op writes serialize disconnect/replacement and inherited account revocation with the final save.
@@ -301,7 +299,7 @@ export async function latestSeoSearchConsoleProperty(
 
 export async function getSeoConnection(
   owner: SeoConnectionOwner,
-  provider: SeoConnectionProvider,
+  provider: SeoGoogleConnectionProvider,
 ) {
   await requireSeoConnectionOwner(owner);
   const base = { provider, name: SEO_CONNECTION_PROVIDERS[provider].name };
@@ -331,25 +329,22 @@ export async function getSeoConnection(
       status: "pending",
       source: "native",
       pendingConnectionId: pending.connectionId,
-      // An API key has no callback to redeem, so a finalize can always be tried again.
-      canResume:
-        isApiKeySeoProvider(provider) || pending.callbackRedeemedAt !== null,
+      canResume: pending.callbackRedeemedAt !== null,
     });
   if (row?.status === "ACTIVE" && row.composioAccountId && row.entityId) {
     // A new account, or one whose last read failed, is read here.
-    const identity =
-      !isApiKeySeoProvider(provider) && identityReadDue(row)
-        ? await recordSeoConnectionIdentity({
-            composioAccountId: row.composioAccountId,
-            entityId: row.entityId,
-          })
-        : row.accountEmail
-          ? {
-              email: row.accountEmail,
-              name: row.accountName,
-              pictureUrl: row.accountPictureUrl,
-            }
-          : null;
+    const identity = identityReadDue(row)
+      ? await recordSeoConnectionIdentity({
+          composioAccountId: row.composioAccountId,
+          entityId: row.entityId,
+        })
+      : row.accountEmail
+        ? {
+            email: row.accountEmail,
+            name: row.accountName,
+            pictureUrl: row.accountPictureUrl,
+          }
+        : null;
     return seoConnectionStatusSchema.parse({
       ...base,
       status: "connected",
@@ -385,7 +380,7 @@ export async function getSeoConnection(
 /** Only a failed statistics read checks remote health. Status reads stay local. */
 export async function recordSeoConnectionFailure(
   owner: SeoConnectionOwner,
-  provider: SeoConnectionProvider,
+  provider: SeoGoogleConnectionProvider,
   integration: ComposioIntegrationAccount & { connectionRevision?: string },
 ) {
   // A project account failure must never mark a member's workspace connection as revoked.

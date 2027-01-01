@@ -18,7 +18,7 @@ const route = createRoute({
   path: "/{id}/integrations/google-analytics/reads",
   tags: ["Tasks"],
   description:
-    "Run one GA4 runReport for the configured SEO worker on the audit's approved property. Core keeps the Google account and every credential. Without approved property totals, each report filters on the audit pages' paths and names no other page dimension.",
+    "Run one GA4 runReport or runFunnelReport for the configured SEO worker on the audit's approved property. Core keeps the Google account and every credential. Without approved property totals, each report filters on the audit pages' paths and names no other page dimension.",
   request: {
     params: z.object({ id: z.string().min(1).max(128) }),
     body: {
@@ -31,7 +31,7 @@ const route = createRoute({
   responses: {
     200: jsonSuccessResponse(
       seoTaskGoogleAnalyticsReplySchema,
-      "Google's HTTP status and native runReport JSON",
+      "Google's HTTP status with its native runReport JSON or the counted funnel steps",
     ),
     400: jsonErrorResponse("Bad Request"),
     401: jsonErrorResponse("Unauthorized"),

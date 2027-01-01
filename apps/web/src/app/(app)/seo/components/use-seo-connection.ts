@@ -5,11 +5,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { useActiveRef } from "@/hooks/effects/use-active-ref";
-import { toActionRejectionError } from "@/lib/actions/errors/action-error";
+import {
+  type ActionError,
+  toActionRejectionError,
+} from "@/lib/actions/errors/action-error";
 import {
   connectSeoStatisticsAction,
   disconnectSeoStatisticsAction,
   finalizeSeoStatisticsAction,
+  saveSeoConnectionKeyAction,
 } from "@/lib/actions/seo-connections/action";
 import { useSession } from "@/lib/auth/auth.client";
 import type { ComposioConnectionOutcome } from "@/lib/composio/use-composio-connection";
@@ -17,11 +21,13 @@ import { useComposioOAuthPopup } from "@/lib/composio/use-composio-oauth-popup";
 import {
   seoConnectionCallbackUrl,
   seoConnectionErrorKey,
+  seoKeyErrorMessage,
 } from "@/lib/seo/connection-callback";
 import {
   SEO_CONNECTION_NAMES,
   type SeoConnectionProvider,
   seoConnectionMessage,
+  seoKeyProviderSchema,
 } from "@/lib/seo/connection-provider";
 import { seoViewerHeaders } from "@/lib/seo/owner";
 
@@ -34,9 +40,9 @@ export function seoConnectionAccount(
 ): SeoGoogleAccount | null {
   return status?.status === "connected" ? (status.account ?? null) : null;
 }
-export type SeoConnectionAction = "connect" | "resume" | "disconnect";
+export type SeoConnectionAction = "connect" | "resume" | "save" | "disconnect";
 
-/** The saved state of one Google connection. Every reader of a provider shares one request. */
+/** The saved state of one connection. Every reader of a provider shares one request. */
 export function useSeoConnectionStatus(
   provider: SeoConnectionProvider,
   enabled = true,
@@ -76,6 +82,7 @@ export function useSeoConnectionStatus(
 export function useSeoKeySources(enabled: boolean) {
   const statuses = [
     useSeoConnectionStatus("plausible", enabled).status,
+    useSeoConnectionStatus("umami", enabled).status,
     useSeoConnectionStatus("vercel_analytics", enabled).status,
     useSeoConnectionStatus("cloudflare_analytics", enabled).status,
   ];
@@ -95,11 +102,55 @@ export function useSeoKeySources(enabled: boolean) {
 
 export type SeoConnection = ReturnType<typeof useSeoConnection>;
 
+/** What a connection asks of the reader next, and the note that says why. */
+export function seoConnectionStep(
+  { status: { data }, busy, waiting, replacing }: SeoConnection,
+  /** The view owns the account, so its restart stays in view for the whole switch. */
+  ownsAccount: boolean,
+) {
+  // A switch of the connected account that waits offers a restart, not the account.
+  const switching =
+    data?.status === "connected" &&
+    (waiting || replacing || (ownsAccount && busy === "connect"));
+  // A pending approval offers one action: its retry while it can resume, else a new connection.
+  // A new connection that starts keeps its pressed button, so focus stays on it.
+  const resumable = Boolean(
+    data?.canResume &&
+      data.pendingConnectionId &&
+      !waiting &&
+      busy !== "connect",
+  );
+  const pending = data?.status === "pending";
+  const expired = data?.status === "needs_reconnect";
+  return {
+    switching,
+    action: resumable
+      ? ("resume" as const)
+      : // Approval runs in a Google window, waits for a retry, or replaces the account: start over.
+        pending || waiting || switching
+        ? ("restart" as const)
+        : expired
+          ? ("reconnect" as const)
+          : ("connect" as const),
+    // One note at a time: the window that waits says more than the saved state.
+    note: waiting
+      ? ("waiting" as const)
+      : pending
+        ? resumable
+          ? ("pending" as const)
+          : ("pendingRestart" as const)
+        : expired
+          ? ("needsReconnect" as const)
+          : null,
+  };
+}
+
 export function useSeoConnection(
   provider: SeoConnectionProvider,
   onConnected?: () => void,
 ) {
   const translate = useTranslations("App.Seo.connections");
+  const seo = useTranslations("App.Seo");
   const t = (key: string, values: { provider: string }) =>
     translate(seoConnectionMessage(provider, key), values);
   const { data: session } = useSession();
@@ -302,6 +353,42 @@ export function useSeoConnection(
         });
     }
   }
+  /** Saves a key, or puts another one in its place. True when the source is connected. */
+  async function saveKey(input: { key: string; address?: string }) {
+    const source = seoKeyProviderSchema.safeParse(provider);
+    if (!source.success || busyRef.current) return false;
+    busyRef.current = true;
+    setBusy("save");
+    setError(null);
+    const failed = (error: ActionError) =>
+      setError(
+        seo(seoKeyErrorMessage(source.data, error), {
+          provider: SEO_CONNECTION_NAMES[provider],
+        }),
+      );
+    try {
+      const result = await saveSeoConnectionKeyAction({
+        ...actor,
+        provider,
+        ...input,
+      });
+      if (!alive.current) return false;
+      if (!result.ok) {
+        failed(result.error);
+        return false;
+      }
+      // A status read from before the save must not bring back the old state.
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, result.value);
+      return true;
+    } catch (error) {
+      if (alive.current) failed(toActionRejectionError(error));
+      return false;
+    } finally {
+      busyRef.current = false;
+      if (alive.current) setBusy(null);
+    }
+  }
   async function disconnect() {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -345,6 +432,8 @@ export function useSeoConnection(
     error,
     connect,
     resume,
+    saveKey,
+    clearError: () => setError(null),
     disconnect,
   };
 }

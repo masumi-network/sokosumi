@@ -26,6 +26,7 @@ const {
   chatRoomUpdateMock,
   chatRoomDeleteMock,
   userDeleteManyMock,
+  seoConnectionDeleteManyMock,
   vendorMemberFindManyMock,
   vendorMemberFindFirstMock,
   vendorUpdateMock,
@@ -79,6 +80,7 @@ const {
   chatRoomUpdateMock: vi.fn(),
   chatRoomDeleteMock: vi.fn(),
   userDeleteManyMock: vi.fn(),
+  seoConnectionDeleteManyMock: vi.fn(),
   vendorMemberFindManyMock: vi.fn(),
   vendorMemberFindFirstMock: vi.fn(),
   vendorUpdateMock: vi.fn(),
@@ -176,6 +178,7 @@ describe("prepareTasksForUserDeletion", () => {
         user: {
           deleteMany: userDeleteManyMock,
         },
+        seoConnection: { deleteMany: seoConnectionDeleteManyMock },
         // The PostgreSQL suite proves the retirement; here no Coworker is owned.
         coworker: { findMany: vi.fn(async () => []) },
         vendorMember: {
@@ -248,6 +251,9 @@ describe("prepareTasksForUserDeletion", () => {
     });
     expect(userDeleteManyMock).toHaveBeenCalledWith({
       where: { id: "user_delete" },
+    });
+    expect(seoConnectionDeleteManyMock).toHaveBeenCalledWith({
+      where: { userId: "user_delete", keyCiphertext: { not: null } },
     });
     expect(calendarInvalidationOutboxDeleteManyMock).toHaveBeenCalledWith({
       where: {

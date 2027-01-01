@@ -8835,7 +8835,8 @@ model SeoAuditChatTurn {
 }
 
 /// One person's native SEO consent, reusable across Audits in this Workspace.
-/// Tokens remain in Composio. DISCONNECTED also prevents reuse of a personal-bot account.
+/// Google tokens remain in Composio. An analytics API key is stored here, encrypted (ADR 0100).
+/// DISCONNECTED also prevents reuse of a personal-bot account.
 model SeoConnection {
   id                String    @id @default(uuid(7)) @db.Uuid
   createdAt         DateTime  @default(now())
@@ -8848,6 +8849,9 @@ model SeoConnection {
   composioAccountId String?   @unique
   entityId          String?
   authConfigId      String?
+  /// The encrypted API key of an analytics source, and which key encrypted it.
+  keyCiphertext     String?
+  keyId             String?
   connectedAt       DateTime?
   /// Google account identity read once per selected account, for display only.
   accountEmail      String?

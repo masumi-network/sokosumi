@@ -15,11 +15,13 @@ import { recordCoreWarning, tryUseLogger } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   GA4_TASK_READ_BUDGET,
+  ga4TaskFunnelArguments,
+  ga4TaskFunnelReplyBody,
   ga4TaskReadRecord,
   ga4TaskReplyBody,
   ga4TaskToolArguments,
 } from "@/lib/seo/google-analytics-task-read";
-import { GA4_STATS_TOOL } from "@/lib/seo/native-statistics";
+import { GA4_FUNNEL_TOOL, GA4_STATS_TOOL } from "@/lib/seo/native-statistics";
 import { withDeadline } from "@/lib/with-deadline";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type {
@@ -30,7 +32,10 @@ import type {
 import { storedSeoAuditAnalyticsSchema } from "@/schemas/seo-task-indexing.schema";
 import { readNativeSeoTool } from "./project-seo-statistics.service";
 import { seoOwnerData, seoOwnerUnique, sha256 } from "./project-seo-store";
-import { recordSeoConnectionFailure } from "./seo-connections.service";
+import {
+  connectionVersion,
+  recordSeoConnectionFailure,
+} from "./seo-connections.service";
 import {
   frozenConnectionState,
   requireSeoWorkerTaskAudit,
@@ -92,7 +97,12 @@ async function requireGoogleAnalyticsContext(
     ...audit,
     access,
     ...state,
-    fingerprint: seoTaskReadFingerprint(taskId, gate, state),
+    fingerprint: seoTaskReadFingerprint(
+      taskId,
+      gate,
+      state,
+      state.integration && connectionVersion(state.integration),
+    ),
   };
 }
 
@@ -161,13 +171,24 @@ function requireApprovedReport(
   const oldest = new Date(now - (GA4_TASK_START_MAX_DAYS + 1) * DAY_MS)
     .toISOString()
     .slice(0, 10);
+  const dateRanges =
+    read.operation === "runReport"
+      ? read.report.dateRanges
+      : [read.funnel.dateRange];
   if (
-    read.report.dateRanges.some(
+    dateRanges.some(
       (range) => range.endDate > today || range.startDate < oldest,
     )
   )
     throw unprocessableEntity(
       `Each date range ends by today and starts within ${GA4_TASK_START_MAX_DAYS} days`,
+    );
+  if (read.operation === "runFunnelReport")
+    return ga4TaskFunnelArguments(
+      read.funnel,
+      access.propertyId,
+      access.cmo ? pageUrls.slice(0, 1) : pageUrls,
+      !access.cmo && access.includePropertyTotals === true,
     );
   return ga4TaskToolArguments(
     read.report,
@@ -286,12 +307,19 @@ async function runRead(
   trace.providerStep = "no_answer";
   try {
     const data = await withDeadline(
-      readNativeSeoTool(integration, GA4_STATS_TOOL, args),
+      readNativeSeoTool(
+        integration,
+        read.operation === "runReport" ? GA4_STATS_TOOL : GA4_FUNNEL_TOOL,
+        args,
+      ),
       GA4_TASK_READ_TIMEOUT_MS,
       "Google Analytics read timed out",
     );
     trace.providerStep = "answered";
-    reply = ga4TaskReplyBody(data);
+    reply =
+      read.operation === "runReport"
+        ? ga4TaskReplyBody(data)
+        : ga4TaskFunnelReplyBody(data, read.funnel.steps);
   } catch (error) {
     if (error instanceof HTTPException && error.status === 502) throw error;
     // Upstream errors can hold account data. Only safe fields reach the log.
@@ -371,7 +399,8 @@ export async function readSeoTaskGoogleAnalytics(
     auditRead(auth, taskId, read, { ...trace, error });
     throw error;
   }
-  const { rows } = reply.body;
+  const rows =
+    read.operation === "runReport" ? reply.body.rows : reply.body.steps;
   // GA4 leaves `rows` out when a report matches nothing.
   auditRead(auth, taskId, read, {
     ...trace,

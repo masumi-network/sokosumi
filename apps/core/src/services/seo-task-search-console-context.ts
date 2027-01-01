@@ -14,10 +14,7 @@ import {
   requireCoworkerAuthContext,
 } from "@/middleware/auth";
 import type { SeoActor } from "@/schemas/project-seo.schema";
-import {
-  isApiKeySeoProvider,
-  type SeoConnectionProvider,
-} from "@/schemas/seo-connection.schema";
+import { type SeoGoogleConnectionProvider } from "@/schemas/seo-connection.schema";
 import {
   type seoAuditSearchConsoleAccessSchema,
   storedSeoAuditSearchConsoleSchema,
@@ -75,7 +72,7 @@ export async function searchConsoleState(
 /** The state of the frozen account of one provider. A newer account never serves an older audit. */
 export async function frozenConnectionState(
   actor: SeoActor,
-  provider: SeoConnectionProvider,
+  provider: SeoGoogleConnectionProvider,
   frozenVersion: string,
   tx: Prisma.TransactionClient,
   cmoProof?: { connectionVersion: string; propertyId: string },
@@ -92,8 +89,6 @@ export async function frozenConnectionState(
       integration: null,
     };
   if (cmoProof) {
-    // A CMO approval covers Google accounts only.
-    if (isApiKeySeoProvider(provider)) return notConnected("not_connected");
     const current = await (
       await import("./cmo-audit-access")
     ).approvedCmoAccount(actor, provider, cmoProof, tx);
@@ -182,7 +177,9 @@ export async function requireSeoWorkerTaskAudit(
 export function seoTaskReadFingerprint(
   taskId: string,
   { audit, context }: Awaited<ReturnType<typeof requireSeoWorkerTaskAudit>>,
-  state: { status: string; integration: SeoStatisticsIntegration | null },
+  state: { status: string },
+  /** The version of the connection that serves this read, or null without one. */
+  connection: string | null,
 ) {
   return sha256(
     JSON.stringify({
@@ -195,9 +192,7 @@ export function seoTaskReadFingerprint(
       request: audit.analysis.request,
       pageIds: audit.analysis.pageIds,
       state: state.status,
-      connection: state.integration
-        ? connectionVersion(state.integration)
-        : null,
+      connection,
     }),
   );
 }
@@ -224,7 +219,12 @@ export async function requireSeoTaskSearchConsoleContext(
   const { searchConsoleAccess: access } =
     storedSeoAuditSearchConsoleSchema.parse(audit.analysis.request);
   const state = await searchConsoleState(audit.actor, access, tx);
-  const fingerprint = seoTaskReadFingerprint(taskId, gate, state);
+  const fingerprint = seoTaskReadFingerprint(
+    taskId,
+    gate,
+    state,
+    state.integration && connectionVersion(state.integration),
+  );
   return { ...audit, context, access, ...state, fingerprint };
 }
 

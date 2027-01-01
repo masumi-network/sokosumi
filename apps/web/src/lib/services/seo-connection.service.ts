@@ -1,6 +1,9 @@
 import "server-only";
 
-import type { SeoConnectionStatus } from "@sokosumi/core-client";
+import type {
+  SaveSeoConnectionKeyRequest,
+  SeoConnectionStatus,
+} from "@sokosumi/core-client";
 import {
   changeSeoAuditGithub,
   connectSeoConnection,
@@ -9,9 +12,14 @@ import {
   getSeoAuditGithub,
   getSeoConnection,
   type SeoGithubChange,
+  saveSeoConnectionKey,
 } from "@sokosumi/core-client";
 import { createCoreGeneratedClient } from "@/lib/clients/core.client";
 import { executeCoreOperation } from "@/lib/clients/core.request";
+import type {
+  SeoGoogleProvider,
+  SeoKeyProvider,
+} from "@/lib/seo/connection-provider";
 
 export type SeoConnectionProvider = SeoConnectionStatus["provider"];
 
@@ -37,7 +45,7 @@ export const seoConnectionService = {
     );
     return response.data;
   },
-  async connect(provider: SeoConnectionProvider, callbackUrl: string) {
+  async connect(provider: SeoGoogleProvider, callbackUrl: string) {
     const response = await executeCoreOperation(
       createCoreGeneratedClient,
       (client) =>
@@ -51,7 +59,7 @@ export const seoConnectionService = {
     return response.data;
   },
   async finalize(
-    provider: SeoConnectionProvider,
+    provider: SeoGoogleProvider,
     connectionId?: string,
     sessionUri?: string,
   ) {
@@ -64,6 +72,14 @@ export const seoConnectionService = {
           body: { connectionId, sessionUri },
         }),
       "Failed to finalize SEO connection",
+    );
+    return response.data;
+  },
+  async saveKey(provider: SeoKeyProvider, body: SaveSeoConnectionKeyRequest) {
+    const response = await executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) => saveSeoConnectionKey({ client, path: { provider }, body }),
+      "Failed to save the SEO connection key",
     );
     return response.data;
   },

@@ -18,6 +18,7 @@ import { SEO_WRAP_CLASS } from "./seo-shared";
 import {
   type SeoConnection,
   type SeoConnectionAction,
+  seoConnectionStep,
   useSeoConnection,
 } from "./use-seo-connection";
 
@@ -117,13 +118,10 @@ function SeoConnectionControl({
     loading: model.busy === action,
     disabled: model.busy !== null && model.busy !== action,
   });
-  // A switch of the connected account that waits shows the restart below, not the account.
-  // In a view that owns the account (a shared model), the restart stays for the whole run.
-  const switching =
-    data?.status === "connected" &&
-    (model.waiting ||
-      model.replacing ||
-      (shared !== undefined && model.busy === "connect"));
+  const { switching, action, note } = seoConnectionStep(
+    model,
+    shared !== undefined,
+  );
   // The restart replaces the account chip, which had focus. Focus that left with the chip
   // goes to the restart; focus that the user moved elsewhere stays there.
   useFocusWhen(
@@ -186,32 +184,12 @@ function SeoConnectionControl({
         ) : null}
       </div>
     );
-  // Approval runs in a Google window, waits for a retry, or replaces the account.
-  // The button then starts over.
-  const restart = data?.status === "pending" || model.waiting || switching;
-  // A pending approval offers one action: its retry while it can resume, else a new connection.
-  // A new connection that starts keeps its pressed button, so focus stays on it.
-  const resumable =
-    data?.canResume &&
-    data.pendingConnectionId &&
-    !model.waiting &&
-    model.busy !== "connect";
-  // One note at a time: the window that waits says more than the saved state.
-  const note = model.waiting
-    ? "waiting"
-    : data?.status === "pending"
-      ? resumable
-        ? "pending"
-        : "pendingRestart"
-      : data?.status === "needs_reconnect"
-        ? "needsReconnect"
-        : null;
   return (
     <div className={compact ? "contents" : stack}>
       <div className={compact ? COMPACT_ACTIONS_CLASS : "contents"}>
         {/* One slot, no keys: when Google refuses the retry, React reuses its button for the new
             connection, so keyboard focus stays on the one action left. */}
-        {resumable ? (
+        {action === "resume" ? (
           <Button
             type="button"
             variant="outline"
@@ -241,18 +219,15 @@ function SeoConnectionControl({
             }}
             // The short text is not unique in a list of sources: the name says which one.
             aria-label={
-              compact && !restart && data?.status !== "needs_reconnect"
+              compact && action === "connect"
                 ? t("connections.connect", { provider: name })
                 : undefined
             }
           >
             <Plug />
-            {restart
-              ? t("connections.restart", { provider: name })
-              : data?.status === "needs_reconnect"
-                ? t("connections.reconnect", { provider: name })
-                : (connectLabel ??
-                  t("connections.connect", { provider: name }))}
+            {action === "connect" && connectLabel
+              ? connectLabel
+              : t(`connections.${action}`, { provider: name })}
           </Button>
         )}
       </div>

@@ -6,10 +6,10 @@ import {
 } from "@/schemas/seo-web-analytics.schema";
 import {
   byPageviews,
+  optional,
   parseAnswer,
   pathVariants,
   providerRequest,
-  type WebAnalyticsAccount,
   type WebAnalyticsAdapter,
   WebAnalyticsError,
   type WebAnalyticsQuery,
@@ -51,6 +51,15 @@ const rowsSchema = z.object({
     }),
   ),
 });
+const eventsSchema = z.object({
+  data: z.array(
+    z.object({
+      eventName: z.string().nullish(),
+      count: z.number(),
+      visitors: z.number(),
+    }),
+  ),
+});
 /** Vercel puts every group past the limit into this one row. */
 const REST = "Others";
 
@@ -68,12 +77,12 @@ function collects({ webAnalytics }: z.infer<typeof projectSchema>) {
 }
 
 async function projects(
-  account: WebAnalyticsAccount,
+  key: string,
   teamId: string | null,
 ): Promise<SeoWebAnalyticsSite[]> {
   const rows = parseAnswer(
     projectsSchema,
-    await providerRequest(account, `${API}/v10/projects`, {
+    await providerRequest(key, `${API}/v10/projects`, {
       query: { limit: PAGE_SIZE, ...(teamId && { teamId }) },
     }),
   );
@@ -103,14 +112,14 @@ function parameters({ site, from, to, pages }: WebAnalyticsQuery) {
 }
 
 async function groups(
-  account: WebAnalyticsAccount,
+  key: string,
   input: WebAnalyticsQuery,
   by: "requestPath" | "referrerHostname",
 ) {
   const { data } = parseAnswer(
     rowsSchema,
     await providerRequest(
-      account,
+      key,
       `${API}/v1/query/web-analytics/visits/aggregate`,
       { query: { ...parameters(input), by, limit: PAGE_SIZE } },
     ),
@@ -125,17 +134,34 @@ async function groups(
   );
 }
 
+/** Custom events need a paid Vercel plan. */
+async function customEvents(key: string, input: WebAnalyticsQuery) {
+  const { data } = parseAnswer(
+    eventsSchema,
+    await providerRequest(
+      key,
+      `${API}/v1/query/web-analytics/events/aggregate`,
+      { query: { ...parameters(input), by: "eventName", limit: PAGE_SIZE } },
+    ),
+  );
+  return data
+    .flatMap(({ eventName, visitors, count }) =>
+      eventName ? [{ name: eventName, visitors, count }] : [],
+    )
+    .toSorted((a, b) => b.count - a.count);
+}
+
 export const vercel: WebAnalyticsAdapter = {
-  async sites(account) {
+  async sites(key) {
     const { teams } = parseAnswer(
       teamsSchema,
-      await providerRequest(account, `${API}/v2/teams`, {
+      await providerRequest(key, `${API}/v2/teams`, {
         query: { limit: String(MAX_TEAMS) },
       }),
     );
     // A token can be limited to one team, so a refusal elsewhere is no failure.
     const reads = await Promise.allSettled(
-      [null, ...teams.map(({ id }) => id)].map((id) => projects(account, id)),
+      [null, ...teams.map(({ id }) => id)].map((id) => projects(key, id)),
     );
     const found = reads.flatMap((r) =>
       r.status === "fulfilled" ? [r.value] : [],
@@ -148,17 +174,16 @@ export const vercel: WebAnalyticsAdapter = {
       byProject.set(site.id.slice(site.id.indexOf("/")), site);
     return [...byProject.values()];
   },
-  async read(account, input) {
-    const [totals, pages, sources] = await Promise.all([
+  async read(key, input) {
+    const [totals, pages, sources, events] = await Promise.all([
       input.pages
         ? null
-        : providerRequest(
-            account,
-            `${API}/v1/query/web-analytics/visits/count`,
-            { query: parameters(input) },
-          ).then((data) => parseAnswer(countSchema, data).data),
-      groups(account, input, "requestPath"),
-      groups(account, input, "referrerHostname"),
+        : providerRequest(key, `${API}/v1/query/web-analytics/visits/count`, {
+            query: parameters(input),
+          }).then((data) => parseAnswer(countSchema, data).data),
+      groups(key, input, "requestPath"),
+      groups(key, input, "referrerHostname"),
+      optional("vercel events", customEvents(key, input)),
     ]);
     return {
       totals: totals && {
@@ -177,11 +202,20 @@ export const vercel: WebAnalyticsAdapter = {
         .filter(({ label }) => label !== REST)
         .map(({ label, ...metrics }) => ({ source: label, ...metrics }))
         .slice(0, SEO_WEB_ANALYTICS_MAX_ROWS),
+      events:
+        events
+          ?.filter(({ name }) => name !== REST)
+          .slice(0, SEO_WEB_ANALYTICS_MAX_ROWS) ?? null,
+      // Vercel's API counts no sequence of steps.
+      funnels: null,
       sampled: false,
-      limited: [pages, sources].some(
-        (rows) =>
-          rows.length >= SEO_WEB_ANALYTICS_MAX_ROWS ||
-          rows.some(({ label }) => label === REST),
+      limited: [
+        pages.map(({ label }) => label),
+        sources.map(({ label }) => label),
+        (events ?? []).map(({ name }) => name),
+      ].some(
+        (names) =>
+          names.length >= SEO_WEB_ANALYTICS_MAX_ROWS || names.includes(REST),
       ),
     };
   },

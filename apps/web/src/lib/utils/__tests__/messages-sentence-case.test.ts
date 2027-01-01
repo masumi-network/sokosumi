@@ -32,6 +32,7 @@ const PROPER_PHRASES = [
   "Search Console",
   "Vercel Web Analytics",
   "Cloudflare Web Analytics",
+  "Umami Cloud",
   "Display Network",
   // Google's spreadsheet product, which Files links.
   "Google Sheets",

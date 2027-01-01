@@ -73797,6 +73797,7 @@ export const SeoWebAnalyticsReportSchema = {
             type: 'string',
             enum: [
                 'plausible',
+                'umami',
                 'vercel_analytics',
                 'cloudflare_analytics'
             ]
@@ -73942,6 +73943,104 @@ export const SeoWebAnalyticsReportSchema = {
                 ]
             },
             maxItems: 100
+        },
+        events: {
+            type: [
+                'array',
+                'null'
+            ],
+            items: {
+                type: 'object',
+                properties: {
+                    name: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 500
+                    },
+                    visitors: {
+                        type: [
+                            'number',
+                            'null'
+                        ],
+                        minimum: 0
+                    },
+                    count: {
+                        type: [
+                            'number',
+                            'null'
+                        ],
+                        minimum: 0
+                    }
+                },
+                required: [
+                    'name',
+                    'visitors',
+                    'count'
+                ]
+            },
+            maxItems: 100,
+            default: null
+        },
+        funnels: {
+            type: [
+                'array',
+                'null'
+            ],
+            items: {
+                type: 'object',
+                properties: {
+                    name: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 300
+                    },
+                    ordered: {
+                        type: 'boolean'
+                    },
+                    steps: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                type: {
+                                    type: 'string',
+                                    enum: [
+                                        'page',
+                                        'event'
+                                    ]
+                                },
+                                value: {
+                                    type: 'string',
+                                    maxLength: 4096
+                                },
+                                visitors: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ],
+                                    minimum: 0
+                                }
+                            },
+                            required: [
+                                'type',
+                                'value',
+                                'visitors'
+                            ]
+                        },
+                        minItems: 1,
+                        maxItems: 8
+                    }
+                },
+                required: [
+                    'name',
+                    'ordered',
+                    'steps'
+                ]
+            },
+            maxItems: 100,
+            default: null
         },
         sampled: {
             type: 'boolean'
@@ -75707,6 +75806,7 @@ export const SeoConnectionStatusSchema = {
                 'ga4',
                 'search_console',
                 'plausible',
+                'umami',
                 'vercel_analytics',
                 'cloudflare_analytics'
             ]
@@ -75784,6 +75884,27 @@ export const SeoConnectionStatusSchema = {
         'status',
         'source'
     ]
+} as const;
+
+export const SaveSeoConnectionKeyRequestSchema = {
+    type: 'object',
+    properties: {
+        key: {
+            type: 'string',
+            pattern: '^[\\x21-\\x7e]{1,4096}$',
+            description: 'The API key or token. No route returns it.'
+        },
+        address: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2048,
+            description: 'The https address of the Umami installation. Umami needs it, no other provider takes it.'
+        }
+    },
+    required: [
+        'key'
+    ],
+    additionalProperties: false
 } as const;
 
 export const ConnectSeoConnectionResponseSchema = {
@@ -102076,7 +102197,7 @@ export const SeoTaskGoogleAnalyticsReplySchema = {
         body: {
             type: 'object',
             additionalProperties: {},
-            description: 'GA4\'s native runReport JSON: dimensionHeaders, metricHeaders, rows, rowCount and metadata'
+            description: 'For runReport, GA4\'s native JSON: dimensionHeaders, metricHeaders, rows, rowCount and metadata. For runFunnelReport, `steps` of type, value and visitors in the asked order, and `sampled`.'
         }
     },
     required: [
@@ -102087,43 +102208,86 @@ export const SeoTaskGoogleAnalyticsReplySchema = {
 } as const;
 
 export const SeoTaskGoogleAnalyticsReadSchema = {
-    type: 'object',
-    properties: {
-        operation: {
-            type: 'string',
-            enum: [
-                'runReport'
-            ]
-        },
-        propertyId: {
-            type: 'string',
-            pattern: '^properties\\/[1-9]\\d{0,19}$'
-        },
-        report: {
-            $ref: '#/components/schemas/SeoTaskGoogleAnalyticsReport'
-        },
-        expectedOwnerId: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 128
-        },
-        expectedOrganizationId: {
-            type: [
-                'string',
-                'null'
+    oneOf: [
+        {
+            type: 'object',
+            properties: {
+                operation: {
+                    type: 'string',
+                    enum: [
+                        'runReport'
+                    ]
+                },
+                report: {
+                    $ref: '#/components/schemas/SeoTaskGoogleAnalyticsReport'
+                },
+                propertyId: {
+                    type: 'string',
+                    pattern: '^properties\\/[1-9]\\d{0,19}$'
+                },
+                expectedOwnerId: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 128
+                },
+                expectedOrganizationId: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    minLength: 1,
+                    maxLength: 128
+                }
+            },
+            required: [
+                'operation',
+                'report',
+                'propertyId',
+                'expectedOwnerId',
+                'expectedOrganizationId'
             ],
-            minLength: 1,
-            maxLength: 128
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                operation: {
+                    type: 'string',
+                    enum: [
+                        'runFunnelReport'
+                    ]
+                },
+                funnel: {
+                    $ref: '#/components/schemas/SeoTaskGoogleAnalyticsFunnel'
+                },
+                propertyId: {
+                    type: 'string',
+                    pattern: '^properties\\/[1-9]\\d{0,19}$'
+                },
+                expectedOwnerId: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 128
+                },
+                expectedOrganizationId: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    minLength: 1,
+                    maxLength: 128
+                }
+            },
+            required: [
+                'operation',
+                'funnel',
+                'propertyId',
+                'expectedOwnerId',
+                'expectedOrganizationId'
+            ],
+            additionalProperties: false
         }
-    },
-    required: [
-        'operation',
-        'propertyId',
-        'report',
-        'expectedOwnerId',
-        'expectedOrganizationId'
-    ],
-    additionalProperties: false
+    ]
 } as const;
 
 export const SeoTaskGoogleAnalyticsReportSchema = {
@@ -102168,7 +102332,9 @@ export const SeoTaskGoogleAnalyticsReportSchema = {
                             'sessionDefaultChannelGroup',
                             'sessionSourceMedium',
                             'deviceCategory',
-                            'country'
+                            'country',
+                            'eventName',
+                            'isKeyEvent'
                         ]
                     }
                 },
@@ -102238,7 +102404,9 @@ export const SeoTaskGoogleAnalyticsReportSchema = {
                                                                     'sessionDefaultChannelGroup',
                                                                     'sessionSourceMedium',
                                                                     'deviceCategory',
-                                                                    'country'
+                                                                    'country',
+                                                                    'eventName',
+                                                                    'isKeyEvent'
                                                                 ]
                                                             },
                                                             stringFilter: {
@@ -102288,7 +102456,9 @@ export const SeoTaskGoogleAnalyticsReportSchema = {
                                                                     'sessionDefaultChannelGroup',
                                                                     'sessionSourceMedium',
                                                                     'deviceCategory',
-                                                                    'country'
+                                                                    'country',
+                                                                    'eventName',
+                                                                    'isKeyEvent'
                                                                 ]
                                                             },
                                                             inListFilter: {
@@ -102362,7 +102532,9 @@ export const SeoTaskGoogleAnalyticsReportSchema = {
                                                 'sessionDefaultChannelGroup',
                                                 'sessionSourceMedium',
                                                 'deviceCategory',
-                                                'country'
+                                                'country',
+                                                'eventName',
+                                                'isKeyEvent'
                                             ]
                                         },
                                         stringFilter: {
@@ -102412,7 +102584,9 @@ export const SeoTaskGoogleAnalyticsReportSchema = {
                                                 'sessionDefaultChannelGroup',
                                                 'sessionSourceMedium',
                                                 'deviceCategory',
-                                                'country'
+                                                'country',
+                                                'eventName',
+                                                'isKeyEvent'
                                             ]
                                         },
                                         inListFilter: {
@@ -102512,7 +102686,9 @@ export const SeoTaskGoogleAnalyticsReportSchema = {
                                             'sessionDefaultChannelGroup',
                                             'sessionSourceMedium',
                                             'deviceCategory',
-                                            'country'
+                                            'country',
+                                            'eventName',
+                                            'isKeyEvent'
                                         ]
                                     }
                                 },
@@ -102555,6 +102731,86 @@ export const SeoTaskGoogleAnalyticsReportSchema = {
     additionalProperties: false
 } as const;
 
+export const SeoTaskGoogleAnalyticsFunnelSchema = {
+    type: 'object',
+    properties: {
+        dateRange: {
+            type: 'object',
+            properties: {
+                startDate: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                endDate: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'startDate',
+                'endDate'
+            ],
+            additionalProperties: false
+        },
+        steps: {
+            type: 'array',
+            items: {
+                oneOf: [
+                    {
+                        type: 'object',
+                        properties: {
+                            type: {
+                                type: 'string',
+                                enum: [
+                                    'page'
+                                ]
+                            },
+                            url: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            }
+                        },
+                        required: [
+                            'type',
+                            'url'
+                        ],
+                        additionalProperties: false
+                    },
+                    {
+                        type: 'object',
+                        properties: {
+                            type: {
+                                type: 'string',
+                                enum: [
+                                    'event'
+                                ]
+                            },
+                            name: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 500
+                            }
+                        },
+                        required: [
+                            'type',
+                            'name'
+                        ],
+                        additionalProperties: false
+                    }
+                ]
+            },
+            minItems: 2,
+            maxItems: 8
+        }
+    },
+    required: [
+        'dateRange',
+        'steps'
+    ],
+    additionalProperties: false
+} as const;
+
 export const SeoTaskWebAnalyticsStatusSchema = {
     type: 'object',
     properties: {
@@ -102567,6 +102823,7 @@ export const SeoTaskWebAnalyticsStatusSchema = {
                         type: 'string',
                         enum: [
                             'plausible',
+                            'umami',
                             'vercel_analytics',
                             'cloudflare_analytics'
                         ]
@@ -102622,6 +102879,7 @@ export const SeoTaskWebAnalyticsReadSchema = {
             type: 'string',
             enum: [
                 'plausible',
+                'umami',
                 'vercel_analytics',
                 'cloudflare_analytics'
             ]
@@ -102644,6 +102902,58 @@ export const SeoTaskWebAnalyticsReadSchema = {
             minItems: 1,
             maxItems: 10,
             description: 'Pages of this audit. Any other URL is refused.'
+        },
+        funnelSteps: {
+            type: 'array',
+            items: {
+                oneOf: [
+                    {
+                        type: 'object',
+                        properties: {
+                            type: {
+                                type: 'string',
+                                enum: [
+                                    'page'
+                                ]
+                            },
+                            url: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            }
+                        },
+                        required: [
+                            'type',
+                            'url'
+                        ],
+                        additionalProperties: false
+                    },
+                    {
+                        type: 'object',
+                        properties: {
+                            type: {
+                                type: 'string',
+                                enum: [
+                                    'event'
+                                ]
+                            },
+                            name: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 500
+                            }
+                        },
+                        required: [
+                            'type',
+                            'name'
+                        ],
+                        additionalProperties: false
+                    }
+                ]
+            },
+            minItems: 2,
+            maxItems: 8,
+            description: 'Count one funnel too. It starts with a page step. Each page step must be in `pageUrls` and have no query string.'
         }
     },
     required: [

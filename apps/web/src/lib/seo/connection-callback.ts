@@ -3,14 +3,17 @@ import type { ActionError } from "@/lib/actions/errors/action-error";
 import { COMPOSIO_MANAGED_RETURN_PATH } from "@/lib/composio/oauth-popup-protocol";
 import {
   type SeoConnectionProvider,
-  seoConnectionProviderSchema,
+  type SeoGoogleProvider,
+  type SeoKeyProvider,
+  seoConnectionMessage,
+  seoGoogleProviderSchema,
 } from "./connection-provider";
 
 export const SEO_CONNECTION_CALLBACK_PATH = COMPOSIO_MANAGED_RETURN_PATH;
 export const SEO_CONNECTION_RETURN_PATH = "/seo/connections/return";
 export const SEO_CONNECTION_HANDOFF_PREFIX = "sokosumi:seo:callback:";
 export type SeoConnectionCallbackContext = {
-  provider: SeoConnectionProvider;
+  provider: SeoGoogleProvider;
   viewerId: string;
   organizationId: string | null;
   nonce: string | null;
@@ -56,9 +59,7 @@ export function seoConnectionCallbackUrl(input: {
 export function readSeoConnectionCallback(
   params: URLSearchParams,
 ): SeoConnectionCallbackContext | null {
-  const provider = seoConnectionProviderSchema.safeParse(
-    params.get("provider"),
-  );
+  const provider = seoGoogleProviderSchema.safeParse(params.get("provider"));
   const viewer = z.string().min(1).max(200).safeParse(params.get("viewer"));
   if (!provider.success || !viewer.success) return null;
   const status = params.get("status")?.toLowerCase();
@@ -87,7 +88,7 @@ export function readSeoConnectionHandoff(
   try {
     const parsed = z
       .object({
-        provider: seoConnectionProviderSchema,
+        provider: seoGoogleProviderSchema,
         viewerId: z.string().min(1).max(200),
         organizationId: z.string().max(200).nullable(),
         nonce: z.string().max(200).nullable(),
@@ -123,4 +124,17 @@ export function seoConnectionErrorKey(error: ActionError | null) {
   if (error?.status === 422) return "consentFailed";
   if (error?.status === 503) return "temporarilyUnavailable";
   return "connectFailed";
+}
+
+/** The text under `App.Seo` for a key that was not saved. No retry or Google approval applies here. */
+export function seoKeyErrorMessage(
+  provider: SeoKeyProvider,
+  error: ActionError,
+) {
+  if (error.status === 422) return `webAnalytics.refused.${provider}` as const;
+  const key = seoConnectionErrorKey(error);
+  const own = (
+    ["viewerChanged", "signInRequired", "accessDenied", "unavailable"] as const
+  ).find((name) => name === key);
+  return `connections.${seoConnectionMessage(provider, own ?? "connectFailed")}`;
 }

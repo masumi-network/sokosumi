@@ -17117,7 +17117,7 @@
       },
       "statistics": {
         "title": "Analytics-Verbindungen",
-        "description": "Verbinde eine oder mehrere Quellen. Jede wird einzeln verbunden, und ihre Zahlen bleiben getrennt.",
+        "description": "Verbinde die Quellen, die du nutzt. Ihre Zahlen bleiben getrennt.",
         "provider": "Quelle",
         "ga4": "Google Analytics",
         "search_console": "Search Console",
@@ -17145,6 +17145,7 @@
         },
         "propertyNotMatching": "Keine Search Console-Property deckt alle ausgewählten Seiten auf {sites} ab. Prüfe die Zugriffsrechte dieses Google-Kontos oder wähle Seiten aus einer einzigen Property.",
         "plausible": "Plausible",
+        "umami": "Umami",
         "vercel_analytics": "Vercel Web Analytics",
         "cloudflare_analytics": "Cloudflare Web Analytics"
       },
@@ -17459,19 +17460,18 @@
         "notConnected": "Nicht verbunden",
         "connectedNoData": "Verbunden, aber dieses Konto hat keine Property für diese Seiten",
         "keySource": {
-          "activationPending": "Der Schlüssel ist noch nicht bereit. Wiederhole die Prüfung gleich noch einmal.",
-          "approvalEnded": "Diese Verbindung kann nicht mehr abgeschlossen werden. Starte eine neue.",
-          "callbackDone": "Die Quelle ist verbunden. Kehre zum Audit zurück und wähle eine Website.",
-          "callbackWorking": "Dein Schlüssel wird geprüft",
           "checking": "Verbindung wird geprüft…",
-          "consentFailed": "Der Schlüssel wurde nicht gespeichert. Kehre zum Audit zurück und versuche es erneut.",
-          "needsReconnect": "{provider} akzeptiert den gespeicherten Schlüssel nicht mehr. Verbinde die Quelle mit einem neuen Schlüssel.",
-          "notReadyYet": "Der Schlüssel wird noch gespeichert. Versuche es gleich noch einmal.",
-          "pending": "Die Verbindung ist noch nicht abgeschlossen. Wenn du den Schlüssel eingegeben hast, wiederhole die Prüfung.",
-          "signInRequired": "Melde dich erneut an und verbinde dann die Quelle noch einmal.",
-          "waiting": "Gib den Schlüssel im geöffneten Fenster ein. Wenn du das Fenster geschlossen hast, starte die Verbindung neu."
+          "needsReconnect": "{provider} braucht einen neuen Schlüssel. Verbinde die Quelle erneut, um ihre Zahlen zu lesen.",
+          "needsReconnectShort": "Neuer Schlüssel nötig",
+          "signInRequired": "Melde dich erneut an und verbinde dann die Quelle noch einmal."
         },
-        "sourceOptions": "Optionen für {provider}"
+        "resumeShort": "Wiederholen",
+        "restartShort": "Neu starten",
+        "waitingShort": "Im Google-Fenster abschließen",
+        "pendingShort": "Google-Freigabe noch nicht abgeschlossen",
+        "pendingRestartShort": "Google-Freigabe nicht abgeschlossen",
+        "needsReconnectShort": "Google-Zugriff abgelaufen",
+        "reconnectShort": "Erneut verbinden"
       },
       "unavailableTitle": "SEO in diesem Workspace nicht verfügbar",
       "unavailableBody": "Dieses Audit oder diese Auswahl ist in diesem Workspace nicht verfügbar. Prüfe, welcher Workspace geöffnet ist, oder öffne die Audit-Liste.",
@@ -19008,23 +19008,26 @@
       "webAnalytics": {
         "measures": {
           "plausible": "Besucher, Besuche und Seitenaufrufe",
-          "vercel_analytics": "Besucher und Seitenaufrufe eines Vercel-Projekts",
-          "cloudflare_analytics": "Besuche und Seitenaufrufe, aus einer Stichprobe geschätzt"
+          "umami": "Besucher, Besuche, Seitenaufrufe und Events",
+          "vercel_analytics": "Besucher und Seitenaufrufe",
+          "cloudflare_analytics": "Besuche und Seitenaufrufe, geschätzt"
         },
         "key": {
-          "plausible": "Benötigt einen Stats-API-Schlüssel aus deinen Plausible-Kontoeinstellungen.",
-          "vercel_analytics": "Benötigt ein Zugriffstoken für das Team, dem das Projekt gehört.",
-          "cloudflare_analytics": "Benötigt ein API-Token mit Account Analytics Read und Account Settings Read."
+          "plausible": "Ein Stats-API-Schlüssel aus deinen Plausible-Kontoeinstellungen.",
+          "umami": "Ein API-Schlüssel aus deinen Umami-Einstellungen.",
+          "vercel_analytics": "Ein Zugriffstoken für das Team, dem das Projekt gehört.",
+          "cloudflare_analytics": "Ein API-Token mit Account Analytics Read und Account Settings Read."
         },
         "refused": {
           "plausible": "Plausible hat diesen Schlüssel abgelehnt. Prüfe, ob es ein Stats-API-Schlüssel ist und dein Tarif die Stats API enthält.",
+          "umami": "Umami hat diese Adresse und diesen Schlüssel nicht akzeptiert. Prüfe beides. Ein selbst gehostetes Umami braucht Version 3.4 oder neuer und eine https-Adresse.",
           "vercel_analytics": "Vercel hat dieses Token abgelehnt. Prüfe, ob es für das Team gilt und Web Analytics für das Projekt aktiv ist.",
           "cloudflare_analytics": "Cloudflare hat dieses Token abgelehnt. Prüfe, ob es Account Analytics Read und Account Settings Read hat."
         },
         "site": "Website",
         "chooseSite": "Website auswählen",
         "sitesLoading": "Deine Websites werden geladen…",
-        "noSites": "Dieser Schlüssel kann keine Website lesen. Trenne die Quelle und verbinde sie mit einem anderen Schlüssel.",
+        "noSites": "Dieser Schlüssel kann keine Website lesen. Ersetze den Schlüssel.",
         "reading": "Die letzten 90 Tage werden gelesen…",
         "failed": "Diese Quelle konnte nicht gelesen werden. Versuche es erneut.",
         "visitors": "Besucher",
@@ -19032,14 +19035,26 @@
         "pageviews": "Seitenaufrufe",
         "notMeasured": "Nicht gemessen",
         "sampled": "Aus einer Stichprobe geschätzt",
-        "details": "Top-Seiten und Quellen",
+        "details": "Seiten, Quellen, Events und Funnels",
         "pages": "Seitenaufrufe pro Seite",
         "sources": "Traffic pro Quelle",
+        "events": "Eigene Events und Ziele",
+        "funnel": "Funnel: {name}",
+        "funnelUnnamed": "Ohne Namen",
         "direct": "Direkt oder unbekannt",
         "disconnectBody": "Die Verbindung und ihr Schlüssel werden entfernt. Neue Audits lesen diese Quelle nicht mehr. Fertige Audits behalten ihre Zahlen.",
         "connect": "Alle Analytics-Quellen ansehen",
-        "keyEntry": "Schlüssel und Tokens gibst du in einem Composio-Fenster ein. Sokosumi speichert sie nicht.",
-        "audits": "Neue vollständige Audits lesen die Website, die du für Plausible, Vercel oder Cloudflare wählst. Der Bericht kann diese Zahlen allen zeigen, die ihn öffnen können."
+        "form": {
+          "label": "Schlüssel für {provider}",
+          "key": "API-Schlüssel oder Token",
+          "address": "Umami-Adresse",
+          "addressHelp": "Umami Cloud: cloud.umami.is. Selbst gehostet: deine https-Adresse, ab Version 3.4.",
+          "save": "Schlüssel speichern",
+          "replace": "Schlüssel ersetzen",
+          "stored": "Verschlüsselt gespeichert, nie wieder angezeigt."
+        },
+        "audits": "Neue vollständige Audits lesen diese Website. Alle, die den Bericht öffnen können, sehen diese Zahlen.",
+        "unreadable": "Diese Quelle konnte nicht gelesen werden"
       }
     },
     "AdDataConsent": {

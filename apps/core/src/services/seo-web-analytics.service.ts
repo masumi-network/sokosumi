@@ -1,24 +1,13 @@
 import type { Prisma } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-import { HTTPException } from "hono/http-exception";
 
-import { getComposio } from "@/clients/composio.client";
-import {
-  conflict,
-  notFound,
-  serviceUnavailable,
-  tooManyRequests,
-  unprocessableEntity,
-} from "@/helpers/error";
+import { conflict, notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
-import { recordCoreWarning } from "@/lib/evlog";
-import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
+  readWebAnalytics,
   WEB_ANALYTICS_ADAPTERS,
-  WebAnalyticsError,
 } from "@/lib/seo/web-analytics";
-import { withDeadline } from "@/lib/with-deadline";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
   type SeoWebAnalyticsProvider,
@@ -44,59 +33,17 @@ import {
   sha256,
 } from "./project-seo-store";
 import {
-  connectionVersion,
-  recordSeoConnectionFailure,
-  resolveSeoStatisticsIntegration,
-  type SeoStatisticsIntegration,
-} from "./seo-connections.service";
+  keyConnectionVersion,
+  openSeoConnectionKey,
+  resolveSeoKeyConnection,
+  type SeoKeyConnection,
+} from "./seo-key-connections.service";
+import { runWebAnalytics } from "./seo-web-analytics-run";
 
 const KIND = "web_analytics";
-/** The whole provider step: a site list or one report. */
-const READ_TIMEOUT_MS = 45_000;
 
 function sourceKeyOf(actor: SeoActor, provider: SeoWebAnalyticsProvider) {
   return `web-analytics:${actor.userId}:${provider}`;
-}
-
-/** Runs one provider step and turns its failure into a safe answer. Provider text never leaves Core. */
-export async function readWebAnalyticsProvider<T>(
-  actor: SeoActor,
-  provider: SeoWebAnalyticsProvider,
-  integration: SeoStatisticsIntegration,
-  run: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await withDeadline(
-      run(),
-      READ_TIMEOUT_MS,
-      "Web analytics read timed out",
-    );
-  } catch (error) {
-    if (error instanceof HTTPException) throw error;
-    recordCoreWarning(
-      { operation: "seo_web_analytics" },
-      {
-        message: "Web analytics could not be read.",
-        why: "The provider refused, failed or answered in an unknown format.",
-      },
-      {
-        provider,
-        ...(error instanceof WebAnalyticsError && { reason: error.reason }),
-        failure: messageSafeErrorFields(error),
-      },
-    );
-    if (error instanceof WebAnalyticsError && error.reason === "rate_limited")
-      throw tooManyRequests(
-        "The analytics provider is rate limited. Retry later.",
-      );
-    if (error instanceof WebAnalyticsError && error.reason === "refused")
-      throw unprocessableEntity(
-        "The saved key cannot read this analytics data.",
-        { kind: CORE_API_ERROR_KINDS.SEO_WEB_ANALYTICS_REFUSED },
-      );
-    await recordSeoConnectionFailure(actor, provider, integration);
-    throw serviceUnavailable("Web analytics could not be read. Retry.");
-  }
 }
 
 async function requireAccount(
@@ -104,40 +51,35 @@ async function requireAccount(
   provider: SeoWebAnalyticsProvider,
 ) {
   await requireSeoOwner(actor);
-  const integration =
-    integrationFixtureMode() || !(await getComposio())
-      ? null
-      : await resolveSeoStatisticsIntegration(actor, provider);
-  if (!integration)
+  const connection = integrationFixtureMode()
+    ? null
+    : await resolveSeoKeyConnection(actor, provider);
+  if (!connection)
     throw conflict("Connect this analytics source first.", {
       kind: CORE_API_ERROR_KINDS.SEO_WEB_ANALYTICS_NOT_CONNECTED,
     });
-  return integration;
+  return connection;
 }
 
 function siteChoices(
-  actor: SeoActor,
   provider: SeoWebAnalyticsProvider,
-  integration: SeoStatisticsIntegration,
+  connection: SeoKeyConnection,
 ): Promise<SeoWebAnalyticsSite[]> {
-  return readWebAnalyticsProvider(actor, provider, integration, async () =>
-    seoWebAnalyticsSiteSchema
+  return runWebAnalytics(provider, async () => {
+    const key = await openSeoConnectionKey(connection);
+    const sites = await WEB_ANALYTICS_ADAPTERS[provider].sites(key);
+    return seoWebAnalyticsSiteSchema
       .array()
-      .parse(
-        (await WEB_ANALYTICS_ADAPTERS[provider].sites(integration)).slice(
-          0,
-          SEO_WEB_ANALYTICS_MAX_SITES,
-        ),
-      ),
-  );
+      .parse(sites.slice(0, SEO_WEB_ANALYTICS_MAX_SITES));
+  });
 }
 
 export async function listSeoWebAnalyticsSites(
   actor: SeoActor,
   provider: SeoWebAnalyticsProvider,
 ) {
-  const integration = await requireAccount(actor, provider);
-  return { sites: await siteChoices(actor, provider, integration) };
+  const connection = await requireAccount(actor, provider);
+  return { sites: await siteChoices(provider, connection) };
 }
 
 /** Reads one site, saves the choice and its report for this person, and returns the report. */
@@ -146,31 +88,31 @@ export async function readSeoWebAnalytics(
   provider: SeoWebAnalyticsProvider,
   input: { siteId: string; from: string; to: string },
 ): Promise<SeoWebAnalyticsReport> {
-  const integration = await requireAccount(actor, provider);
+  const connection = await requireAccount(actor, provider);
   // The name and hosts come from the provider's own list, never from the client.
-  const site = (await siteChoices(actor, provider, integration)).find(
+  const site = (await siteChoices(provider, connection)).find(
     ({ id }) => id === input.siteId,
   );
   if (!site) throw notFound("This analytics site is not available");
-  const report = await readWebAnalyticsProvider(
-    actor,
-    provider,
-    integration,
-    async () =>
-      seoWebAnalyticsReportSchema.parse({
+  const report = await runWebAnalytics(provider, async () =>
+    seoWebAnalyticsReportSchema.parse({
+      provider,
+      siteId: site.id,
+      siteName: site.name,
+      from: input.from,
+      to: input.to,
+      ...(await readWebAnalytics(
         provider,
-        siteId: site.id,
-        siteName: site.name,
-        from: input.from,
-        to: input.to,
-        ...(await WEB_ANALYTICS_ADAPTERS[provider].read(integration, {
+        await openSeoConnectionKey(connection),
+        {
           site,
           from: input.from,
           to: input.to,
-        })),
-      }),
+        },
+      )),
+    }),
   );
-  const version = connectionVersion(integration);
+  const version = keyConnectionVersion(connection);
   const payload: Prisma.InputJsonObject = storedSeoWebAnalyticsSchema.parse({
     version: 1,
     site,
@@ -185,8 +127,8 @@ export async function readSeoWebAnalytics(
   };
   await serializableTransaction(async (tx) => {
     await requireLockedSeoOwner(tx, actor);
-    const current = await resolveSeoStatisticsIntegration(actor, provider, tx);
-    if (!current || connectionVersion(current) !== version)
+    const current = await resolveSeoKeyConnection(actor, provider, tx);
+    if (!current || keyConnectionVersion(current) !== version)
       throw conflict("The analytics connection changed. Please retry.");
     await tx.projectSeoObservation.upsert({
       where: seoOwnerUnique(actor, "sourceKey", { sourceKey }),
@@ -231,8 +173,8 @@ async function currentChoices(
     const provider = seoWebAnalyticsProviderSchema.safeParse(row.source).data;
     const stored = storedSeoWebAnalyticsSchema.safeParse(row.payload).data;
     if (!provider || !stored) continue;
-    const current = await resolveSeoStatisticsIntegration(actor, provider, tx);
-    if (!current || connectionVersion(current) !== stored.connectionVersion)
+    const current = await resolveSeoKeyConnection(actor, provider, tx);
+    if (!current || keyConnectionVersion(current) !== stored.connectionVersion)
       continue;
     choices.push({ provider, observedAt: row.observedAt, ...stored });
   }

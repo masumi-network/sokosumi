@@ -135,6 +135,8 @@ export function useSeoWebAnalytics(
     enabled,
   });
   const read = useMutation({
+    // Another key starts clean: the error of the last key says nothing about it.
+    mutationKey: queryKey,
     mutationFn: (siteId: string) =>
       request<SeoWebAnalyticsReport>(`${path}/${provider}`, {
         method: "POST",

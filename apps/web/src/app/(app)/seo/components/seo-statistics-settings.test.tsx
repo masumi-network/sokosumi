@@ -38,7 +38,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function settingsNetwork(workspace: ReturnType<typeof seoTestWorkspace>) {
+function settingsNetwork(
+  workspace: ReturnType<typeof seoTestWorkspace>,
+  status: "available" | "partial" = "available",
+) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
@@ -53,7 +56,7 @@ function settingsNetwork(workspace: ReturnType<typeof seoTestWorkspace>) {
       if (url.pathname.endsWith("statistics/properties"))
         return Response.json({
           provider: "ga4",
-          status: "available",
+          status,
           reason: null,
           // Neither Analytics name identifies the selected site. The reader
           // chooses a property without a separate Sync confirmation.
@@ -242,8 +245,25 @@ it("offers only properties covering all selected pages", async () => {
   const search = within(
     await screen.findByRole("region", { name: "Search Console" }),
   );
+  await user.click(
+    await search.findByRole("button", { name: "Search Console" }),
+  );
   await user.click(await search.findByRole("combobox", { name: "Property" }));
   expect(screen.getByRole("option", { name: "Whole domain" })).toBeVisible();
   expect(screen.getByRole("option", { name: "Website" })).toBeVisible();
   expect(screen.queryByRole("option", { name: "Shop section" })).toBeNull();
+});
+
+it("asks for a property on the closed row when the list of properties is not complete", async () => {
+  const workspace = seoTestWorkspace();
+  settingsNetwork(workspace, "partial");
+  function Settings() {
+    const model = useSeoWorkspace(workspace);
+    return <SeoStatisticsDialog model={model} />;
+  }
+  renderWithClient(<Settings />);
+  const analytics = within(
+    screen.getByRole("region", { name: "Google Analytics" }),
+  );
+  expect(await analytics.findByText("Choose a property")).toBeVisible();
 });

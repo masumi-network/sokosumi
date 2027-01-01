@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
 import { ga4PropertyIdSchema } from "./seo-page.schema";
+import { seoFunnelStepsSchema } from "./seo-web-analytics.schema";
 
 /** The GA4 dimensions a Task report may name. Every one is a documented runReport dimension. */
 export const GA4_TASK_DIMENSIONS = [
@@ -13,6 +14,8 @@ export const GA4_TASK_DIMENSIONS = [
   "sessionSourceMedium",
   "deviceCategory",
   "country",
+  "eventName",
+  "isKeyEvent",
 ] as const;
 /** The GA4 metrics a Task report may name. */
 export const GA4_TASK_METRICS = [
@@ -73,6 +76,12 @@ const date = z
       new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value,
     "Use a real calendar date",
   );
+const dateRange = z
+  .strictObject({ startDate: date, endDate: date })
+  .refine((range) => range.startDate <= range.endDate, {
+    message: "startDate must not be after endDate",
+    path: ["startDate"],
+  });
 const dimensionName = z.enum(GA4_TASK_DIMENSIONS);
 const metricName = z.enum(GA4_TASK_METRICS);
 const distinct = (items: { name: string }[]) =>
@@ -105,17 +114,7 @@ export type Ga4TaskFilter = z.infer<typeof filterSchema>;
 /** A subset of GA4's runReport body, in Google's own field names. */
 export const ga4TaskReportSchema = z
   .strictObject({
-    dateRanges: z
-      .array(
-        z
-          .strictObject({ startDate: date, endDate: date })
-          .refine((range) => range.startDate <= range.endDate, {
-            message: "startDate must not be after endDate",
-            path: ["startDate"],
-          }),
-      )
-      .min(1)
-      .max(2),
+    dateRanges: z.array(dateRange).min(1).max(2),
     dimensions: z
       .array(z.strictObject({ name: dimensionName }))
       .max(3)
@@ -156,15 +155,31 @@ export const ga4TaskReportSchema = z
   .openapi("SeoTaskGoogleAnalyticsReport");
 export type Ga4TaskReport = z.infer<typeof ga4TaskReportSchema>;
 
+/** One closed funnel: each step counts the people who did every step before it, in this order. */
+export const ga4TaskFunnelSchema = z
+  .strictObject({ dateRange, steps: seoFunnelStepsSchema })
+  .openapi("SeoTaskGoogleAnalyticsFunnel");
+export type Ga4TaskFunnel = z.infer<typeof ga4TaskFunnelSchema>;
+
+const readContext = {
+  propertyId: ga4PropertyIdSchema,
+  // Stale-context assertions only. They never select an owner, account or property.
+  expectedOwnerId: z.string().min(1).max(128),
+  expectedOrganizationId: z.string().min(1).max(128).nullable(),
+};
 export const seoTaskGoogleAnalyticsReadSchema = z
-  .strictObject({
-    operation: z.literal("runReport"),
-    propertyId: ga4PropertyIdSchema,
-    report: ga4TaskReportSchema,
-    // Stale-context assertions only. They never select an owner, account or property.
-    expectedOwnerId: z.string().min(1).max(128),
-    expectedOrganizationId: z.string().min(1).max(128).nullable(),
-  })
+  .discriminatedUnion("operation", [
+    z.strictObject({
+      operation: z.literal("runReport"),
+      report: ga4TaskReportSchema,
+      ...readContext,
+    }),
+    z.strictObject({
+      operation: z.literal("runFunnelReport"),
+      funnel: ga4TaskFunnelSchema,
+      ...readContext,
+    }),
+  ])
   .openapi("SeoTaskGoogleAnalyticsRead");
 export type SeoTaskGoogleAnalyticsRead = z.infer<
   typeof seoTaskGoogleAnalyticsReadSchema
@@ -175,7 +190,7 @@ export const seoTaskGoogleAnalyticsReplySchema = z
     status: z.number().int().min(200).max(599),
     body: z.record(z.string(), z.unknown()).openapi({
       description:
-        "GA4's native runReport JSON: dimensionHeaders, metricHeaders, rows, rowCount and metadata",
+        "For runReport, GA4's native JSON: dimensionHeaders, metricHeaders, rows, rowCount and metadata. For runFunnelReport, `steps` of type, value and visitors in the asked order, and `sampled`.",
     }),
   })
   .openapi("SeoTaskGoogleAnalyticsReply");
