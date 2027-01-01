@@ -180,9 +180,11 @@ describe("ToolConnectors", () => {
 
   it("does not send users to default OAuth if the GitHub App is missing", async () => {
     renderConnectors([], null, false, undefined, undefined, false, []);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Connect github" }),
-    );
+    expect(
+      (
+        await screen.findByRole("button", { name: "Connect github" })
+      ).hasAttribute("disabled"),
+    ).toBe(true);
     expect(screen.getByText(/GitHub access is not configured/)).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Continue to authorization" }),

@@ -50,6 +50,12 @@ vi.mock("next-intl/server", () => ({
 vi.mock("@/lib/services/seo.service", () => ({
   seoService: { listAudits: m.listAudits, getWorkspace: m.getWorkspace },
 }));
+vi.mock("@/lib/actions/seo-connections/action", () => ({
+  seoGithubAction: async () => ({
+    ok: true,
+    value: { accounts: [], grant: null, githubAppConfigured: true },
+  }),
+}));
 vi.mock("./seo-github-data", () => ({
   loadSeoGithubOffer: m.githubOffer,
 }));
@@ -199,10 +205,16 @@ describe("native SEO audit entry", () => {
     await user.click(screen.getByRole("button", { name: copy.dismiss }));
     expect(screen.queryByRole("region", { name: copy.title })).toBeNull();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("menuitem", { name: copy.manage })).toHaveAttribute(
-      "href",
-      "/connections?provider=github",
-    );
+    const github = screen.getByRole("menuitem", { name: copy.manage });
+    if (params.auditId) {
+      await user.click(github);
+      const dialog = await screen.findByRole("dialog", { name: copy.manage });
+      expect(
+        within(dialog).getByRole("link", { name: copy.manageAccounts }),
+      ).toHaveAttribute("href", "/connections?provider=github");
+    } else {
+      expect(github).toHaveAttribute("href", "/connections?provider=github");
+    }
   });
 
   it("clears invalid audit filters without changing a valid project selection", async () => {

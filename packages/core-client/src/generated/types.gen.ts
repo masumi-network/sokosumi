@@ -6330,6 +6330,10 @@ export type ClaimCoupon = {
 
 export type Connections = {
     configured: boolean;
+    githubApps?: Array<{
+        access: 'read_only' | 'read_write';
+        installUrl: string;
+    }>;
     connections: Array<Connection>;
     hiddenToolkits: Array<{
         provider: string;
@@ -18176,6 +18180,28 @@ export type SendSeoAuditChatRequest = {
         channel?: 'all' | 'organic' | 'ai_assistant';
         searchType?: 'web' | 'image' | 'video' | 'news' | 'discover' | 'googleNews';
     };
+};
+
+export type SeoGithubSettings = {
+    githubAppConfigured: boolean;
+    accounts: Array<{
+        id: string;
+        botName: string | null;
+        personal: boolean;
+    }>;
+    grant: {
+        id: string;
+        repository: string | null;
+        canRevoke: boolean;
+        available: boolean;
+    } | null;
+};
+
+export type SeoGithubChange = {
+    integrationId: string;
+    repository: string;
+} | {
+    revoke: string;
 };
 
 export type SetSeoAuditArchivedRequest = {
@@ -103666,6 +103692,228 @@ export type SendSeoAuditChatResponses = {
 };
 
 export type SendSeoAuditChatResponse = SendSeoAuditChatResponses[keyof SendSeoAuditChatResponses];
+
+export type GetSeoAuditGithubData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/seo/audits/{id}/github';
+};
+
+export type GetSeoAuditGithubErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * GitHub access changed
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid repository
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetSeoAuditGithubError = GetSeoAuditGithubErrors[keyof GetSeoAuditGithubErrors];
+
+export type GetSeoAuditGithubResponses = {
+    /**
+     * GitHub access for this audit
+     */
+    200: {
+        data: SeoGithubSettings;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetSeoAuditGithubResponse = GetSeoAuditGithubResponses[keyof GetSeoAuditGithubResponses];
+
+export type ChangeSeoAuditGithubData = {
+    body: SeoGithubChange;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/seo/audits/{id}/github';
+};
+
+export type ChangeSeoAuditGithubErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * GitHub access changed
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid repository
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ChangeSeoAuditGithubError = ChangeSeoAuditGithubErrors[keyof ChangeSeoAuditGithubErrors];
+
+export type ChangeSeoAuditGithubResponses = {
+    /**
+     * GitHub access for this audit
+     */
+    200: {
+        data: SeoGithubSettings;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ChangeSeoAuditGithubResponse = ChangeSeoAuditGithubResponses[keyof ChangeSeoAuditGithubResponses];
 
 export type GetSeoAuditWorkspaceData = {
     body?: never;

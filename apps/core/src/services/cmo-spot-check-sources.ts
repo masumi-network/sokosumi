@@ -135,6 +135,20 @@ const fileSchema = z.object({
     .regex(/^[A-Za-z0-9+/=\r\n]+$/),
 });
 
+export function decodeGithubFile(data: unknown, path: string | RegExp) {
+  const parsed = fileSchema.safeParse(data);
+  if (
+    !parsed.success ||
+    (typeof path === "string"
+      ? parsed.data.path !== path
+      : !path.test(parsed.data.path))
+  )
+    return null;
+  const bytes = Buffer.from(parsed.data.content, "base64");
+  if (bytes.length !== parsed.data.size || bytes.includes(0)) return null;
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
 // A one-time request from the signed-in member. Never store source, feed a model,
 // use a URL from a response, or retry a public request with credentials.
 export async function checkRepository(
@@ -199,12 +213,8 @@ export async function checkRepository(
     };
     data = response.data;
   }
-  const parsed = fileSchema.safeParse(data);
-  if (!parsed.success || parsed.data.path !== source.file) return "unavailable";
-  const bytes = Buffer.from(parsed.data.content, "base64");
-  if (bytes.length !== parsed.data.size || bytes.includes(0))
-    return "unavailable";
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const text = decodeGithubFile(data, source.file);
+  if (text === null) return "unavailable";
   if (capture) capture(documentProfile(text), binding);
   const result =
     matches(text) ||

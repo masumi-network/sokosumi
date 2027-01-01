@@ -10,7 +10,7 @@ const route = createRoute({
   path: "/{id}/seo-intent/context-v1",
   tags: ["Tasks"],
   description:
-    "Compare approved audit pages against public evidence and one-audit comparisons authorized for publication. Returns report findings only.",
+    "Compare approved audit pages against public evidence, approved one-time comparisons and the README authorized for this audit. Returns report findings only.",
   request: {
     params: z.object({ id: z.string().min(1).max(128) }),
     body: {

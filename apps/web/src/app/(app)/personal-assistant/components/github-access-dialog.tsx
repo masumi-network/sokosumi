@@ -17,11 +17,13 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 type GithubApp = NonNullable<SokoBotIntegrations["githubApps"]>[number];
 
 export function GithubAccessDialog({
+  personal = false,
   apps,
   busy,
   onClose,
   onConnect,
 }: {
+  personal?: boolean;
   apps: SokoBotIntegrations["githubApps"];
   busy: boolean;
   onClose: () => void;
@@ -45,7 +47,10 @@ export function GithubAccessDialog({
         <DialogHeader>
           <DialogTitle>{t("githubTitle")}</DialogTitle>
           <DialogDescription>
-            {selected ? t("githubDescription") : t("githubUnavailable")}
+            {personal && t("githubPersonal")}{" "}
+            {selected
+              ? !personal && t("githubDescription")
+              : t("githubUnavailable")}
           </DialogDescription>
         </DialogHeader>
         {selected && (

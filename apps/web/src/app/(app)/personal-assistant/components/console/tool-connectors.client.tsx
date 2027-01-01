@@ -248,6 +248,9 @@ export function ToolConnectors({
             aria-busy={catalog.isFetching}
           >
             {connectors.map((connector) => {
+              const missingGithubApp =
+                connector.provider === "github" &&
+                !integrations.githubApps?.length;
               const isFocus = connector.provider === focusProvider;
               return (
                 <li
@@ -276,9 +279,19 @@ export function ToolConnectors({
                       <StateDot integration={connector.integration} />
                       {connector.caption}
                     </p>
+                    {!readOnly && missingGithubApp && (
+                      <p className="text-xs text-muted-foreground">
+                        {t(
+                          connector.integration?.status === "ACTIVE"
+                            ? "githubDisconnectWarning"
+                            : "githubUnavailable",
+                        )}
+                      </p>
+                    )}
                   </div>
                   {readOnly ? null : (
                     <ConnectorAction
+                      canConnect={!missingGithubApp}
                       connector={connector}
                       busy={busy === connector.provider}
                       onConnect={() => connect(connector.provider)}
@@ -380,12 +393,14 @@ function SearchPlaceholder({ query }: { query: string }) {
 }
 
 function ConnectorAction({
+  canConnect,
   connector,
   busy,
   onConnect,
   onDisconnect,
 }: {
   connector: Connector;
+  canConnect: boolean;
   busy: boolean;
   onConnect: () => void;
   onDisconnect: () => void;
@@ -400,7 +415,7 @@ function ConnectorAction({
         type="button"
         size="sm"
         variant="outline"
-        disabled={busy}
+        disabled={busy || !canConnect}
         onClick={onConnect}
         aria-label={`${t("connect")} ${connector.name}`}
       >
@@ -418,7 +433,7 @@ function ConnectorAction({
       <Button
         type="button"
         size="sm"
-        disabled={busy}
+        disabled={busy || !canConnect}
         onClick={onConnect}
         aria-label={`${t("reconnect")} ${connector.name}`}
       >
@@ -441,7 +456,7 @@ function ConnectorAction({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={onConnect}>
+        <DropdownMenuItem disabled={!canConnect} onSelect={onConnect}>
           {t("reconnect")}
         </DropdownMenuItem>
         <DropdownMenuItem variant="destructive" onSelect={onDisconnect}>

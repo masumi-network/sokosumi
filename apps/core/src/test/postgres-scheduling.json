@@ -135,6 +135,7 @@
     "src/services/seo-console-export.postgres.test.ts",
     "src/services/seo-crawl-next.postgres.test.ts",
     "src/services/seo-credit-gate.postgres.test.ts",
+    "src/services/seo-github.service.postgres.test.ts",
     "src/services/seo-shared-context.postgres.test.ts",
     "src/services/seo-task-execution.postgres.test.ts",
     "src/services/social-post-plan.postgres.test.ts",
