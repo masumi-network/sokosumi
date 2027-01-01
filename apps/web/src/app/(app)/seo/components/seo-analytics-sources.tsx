@@ -147,7 +147,10 @@ function KeyRow({
       caption={seoWebAnalyticsCaption(analytics, t) ?? { text: measures }}
       open={open}
       onOpenChange={(next) => {
-        // The form is a part of the fold: closing one closes both.
+        // A key that is being checked stays in its field, so the reader can correct it.
+        if (entering && model.busy === "save") return;
+        // The form is a part of the fold: closing one closes both, and its error.
+        if (entering) model.clearError();
         setEntering(false);
         setOpen(next);
       }}

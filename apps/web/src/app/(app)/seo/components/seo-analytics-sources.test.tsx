@@ -330,3 +330,56 @@ it.each([
     expect(screen.getByRole("region", { name })).toHaveFocus(),
   );
 });
+
+it("forgets the error of the last key once another key is saved", async () => {
+  vi.mocked(saveSeoConnectionKeyAction).mockResolvedValueOnce({
+    ok: true,
+    value: {
+      provider: "plausible",
+      name: "Plausible",
+      status: "connected",
+      source: "native",
+      connectionVersion: "b".repeat(64),
+    },
+  });
+  const { user } = view(["plausible"], 422);
+  await unfold(user, "Plausible");
+  const row = within(screen.getByRole("region", { name: "Plausible" }));
+  await user.click(await row.findByRole("combobox", { name: "Site" }));
+  await user.click(await screen.findByRole("option", { name: "two.test" }));
+  expect(await row.findByText("Could not read this source")).toBeVisible();
+  await user.click(row.getByRole("button", { name: "Replace key" }));
+  await user.type(await row.findByLabelText("API key or token"), "good");
+  await user.click(row.getByRole("button", { name: "Save key" }));
+  expect(
+    await row.findByText("Choose a site", { selector: "p" }),
+  ).toBeVisible();
+  expect(row.queryByText("Could not read this source")).toBeNull();
+});
+
+it("keeps the key form open while a key is checked, and drops its error with the fold", async () => {
+  let answer: (value: {
+    ok: false;
+    error: { code: "BAD_INPUT"; status: number };
+  }) => void = () => {};
+  vi.mocked(saveSeoConnectionKeyAction).mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  const { user } = view(["plausible"]);
+  const toggle = await unfold(user, "Plausible");
+  const row = within(screen.getByRole("region", { name: "Plausible" }));
+  await user.click(await row.findByRole("button", { name: "Replace key" }));
+  await user.type(await row.findByLabelText("API key or token"), "wrong");
+  await user.click(row.getByRole("button", { name: "Save key" }));
+  await user.click(toggle);
+  expect(row.getByLabelText("API key or token")).toHaveValue("wrong");
+  answer({ ok: false, error: { code: "BAD_INPUT", status: 422 } });
+  expect(await row.findByRole("alert")).toBeVisible();
+  await user.click(toggle);
+  await waitFor(() =>
+    expect(row.queryByLabelText("API key or token")).toBeNull(),
+  );
+  expect(row.queryByRole("alert")).toBeNull();
+});

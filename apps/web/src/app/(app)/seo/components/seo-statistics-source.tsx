@@ -21,7 +21,9 @@ export function seoStatisticsCaption(
   if (!form.connected || properties.isPending) return null;
   if (form.propertiesUnavailable)
     return { text: t("statistics.propertiesFailed"), tone: "warning" };
-  if (properties.data?.status !== "available") return null;
+  // A partial list can miss a property, so it never says that there is none.
+  const complete = properties.data?.status === "available";
+  if (!complete && !eligibleProperties.length) return null;
   if (!eligibleProperties.length || form.sitesWithoutProperty.length)
     return { text: t("connections.connectedNoData"), tone: "warning" };
   const property =

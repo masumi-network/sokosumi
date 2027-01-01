@@ -25,7 +25,8 @@ export function seoWebAnalyticsCaption(
 ): SeoSourceCaption | null {
   if (sites.isPending || saved.isPending) return null;
   if (read.isPending) return { text: t("webAnalytics.reading") };
-  if (failure) return { text: t("webAnalytics.unreadable"), tone: "warning" };
+  if (failure || saved.isError)
+    return { text: t("webAnalytics.unreadable"), tone: "warning" };
   const choices = sites.data?.sites ?? [];
   const site = choices.find(({ id }) => id === siteId);
   return site
