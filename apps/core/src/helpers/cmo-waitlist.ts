@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { getNextMonthlyPeriodEnd } from "@sokosumi/database/helpers";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   applyPolarSubscriptionFreeMonth,
   extendPolarSubscriptionBillingPeriod,
@@ -604,39 +605,51 @@ export async function redeemCmoVipInvite(
     throw conflict("This invitation link has already been used");
   }
 
-  const rawRow = rows.find((r) => r.id === match.id);
-  const nextValues: Record<string, Prisma.InputJsonValue | null> = {
-    ...(valuesObject(rawRow?.values) as Record<
-      string,
-      Prisma.InputJsonValue | null
-    >),
-  };
-
-  if (cols["Claimed User ID"]) {
-    nextValues[cols["Claimed User ID"]] = userId;
-  }
-  if (cols.Status) {
-    nextValues[cols.Status] = "registered";
-  }
+  let email: string | undefined;
   if (cols.Email && !match.email) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: { email: true },
     });
-    if (user?.email) {
-      nextValues[cols.Email] = user.email.trim().toLowerCase();
-    }
+    email = user?.email?.trim().toLowerCase();
   }
 
-  await prisma.tableRow.update({
-    where: { id: match.id },
-    data: {
-      values: nextValues as Prisma.InputJsonObject,
-      version: { increment: 1 },
-    },
-  });
+  return prisma.$transaction(async (tx) => {
+    // Lock the row and read the claim again: another account may have taken it.
+    await tx.$queryRaw`SELECT "id" FROM ${sharedTable("table_row")} WHERE "id" = ${match.id}::uuid FOR NO KEY UPDATE`;
+    const row = await tx.tableRow.findUnique({
+      where: { id: match.id },
+      select: { values: true, archivedAt: true },
+    });
+    const values = valuesObject(row?.values) as Record<
+      string,
+      Prisma.InputJsonValue | null
+    >;
+    if (!row || row.archivedAt) {
+      throw notFound("This invitation link is not valid");
+    }
+    const claimedBy = readStr(values, cols["Claimed User ID"]);
+    if (claimedBy === userId) {
+      return { redeemed: true, alreadyClaimed: true } as const;
+    }
+    if (claimedBy) {
+      throw conflict("This invitation link has already been used");
+    }
 
-  return { redeemed: true, alreadyClaimed: false };
+    const nextValues = { ...values };
+    if (cols["Claimed User ID"]) nextValues[cols["Claimed User ID"]] = userId;
+    if (cols.Status) nextValues[cols.Status] = "registered";
+    if (cols.Email && email) nextValues[cols.Email] = email;
+
+    await tx.tableRow.update({
+      where: { id: match.id },
+      data: {
+        values: nextValues as Prisma.InputJsonObject,
+        version: { increment: 1 },
+      },
+    });
+    return { redeemed: true, alreadyClaimed: false } as const;
+  });
 }
 
 /**

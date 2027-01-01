@@ -1,4 +1,6 @@
+import type { Prisma } from "@sokosumi/database";
 import { getEnv } from "@/config/env";
+import { lockSokoBot } from "@/helpers/soko-bot-lock";
 import { ME_SOKO_BOT, memberSokoBot } from "@/helpers/soko-bot-resolver";
 import prisma from "@/lib/db/prisma";
 import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
@@ -250,6 +252,24 @@ export async function listInstalledSkills(userId: string, workspaceId: string) {
   });
 }
 
+/** Reinstalling a skill the bot already has takes no new place. */
+async function requireSkillRoom(
+  db: Prisma.TransactionClient,
+  sokoBotId: string,
+  name: string,
+) {
+  const count = await db.sokoBotInstalledSkill.count({ where: { sokoBotId } });
+  const existing = await db.sokoBotInstalledSkill.findUnique({
+    where: { sokoBotId_name: { sokoBotId, name } },
+    select: { id: true },
+  });
+  if (!existing && count >= MAX_INSTALLED_PER_BOT) {
+    throw new SokoBotSkillError(
+      `At most ${MAX_INSTALLED_PER_BOT} installed skills per assistant`,
+    );
+  }
+}
+
 /**
  * Installs one skill. With several candidates and no skill name, returns
  * them instead so the owner can pick; the request is repeated with `skillName`.
@@ -280,18 +300,8 @@ export async function installSkill(input: {
       );
     return { skill: null, candidates };
   }
-  const count = await prisma.sokoBotInstalledSkill.count({
-    where: { sokoBotId: bot.id },
-  });
-  const existing = await prisma.sokoBotInstalledSkill.findUnique({
-    where: { sokoBotId_name: { sokoBotId: bot.id, name: chosen.name } },
-    select: { id: true },
-  });
-  if (!existing && count >= MAX_INSTALLED_PER_BOT) {
-    throw new SokoBotSkillError(
-      `At most ${MAX_INSTALLED_PER_BOT} installed skills per assistant`,
-    );
-  }
+  // Refuses early, before the download; the write below checks again.
+  await requireSkillRoom(prisma, bot.id, chosen.name);
   const markdown = await rawFile(parsed.owner, parsed.repo, ref, chosen.path);
   const meta = parseSkillFrontmatter(markdown);
   const dir = chosen.path.replace(/\/?SKILL\.md$/, "");
@@ -305,19 +315,23 @@ export async function installSkill(input: {
     sourceUrl: `https://github.com/${parsed.owner}/${parsed.repo}/tree/${ref}/${dir}`,
     sourceRef: ref,
   };
-  const skill = await prisma.sokoBotInstalledSkill.upsert({
-    where: { sokoBotId_name: { sokoBotId: bot.id, name: chosen.name } },
-    create: data,
-    update: data,
-    select: {
-      id: true,
-      slug: true,
-      name: true,
-      description: true,
-      sourceUrl: true,
-      sourceRef: true,
-      createdAt: true,
-    },
+  const skill = await prisma.$transaction(async (tx) => {
+    await lockSokoBot(tx, bot.id);
+    await requireSkillRoom(tx, bot.id, chosen.name);
+    return tx.sokoBotInstalledSkill.upsert({
+      where: { sokoBotId_name: { sokoBotId: bot.id, name: chosen.name } },
+      create: data,
+      update: data,
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        description: true,
+        sourceUrl: true,
+        sourceRef: true,
+        createdAt: true,
+      },
+    });
   });
   return { skill, candidates: [] as SkillCandidate[] };
 }

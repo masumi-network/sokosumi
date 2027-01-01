@@ -10,6 +10,7 @@ const db = vi.hoisted(() => ({
     create: vi.fn(),
     update: vi.fn(),
     updateMany: vi.fn(),
+    updateManyAndReturn: vi.fn(),
   },
   dataRoomEvent: { create: vi.fn() },
 }));
@@ -52,10 +53,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   db.dataRoom.findUnique.mockResolvedValue(room);
   db.dataRoomMember.updateMany.mockResolvedValue({ count: 1 });
-  db.dataRoomMember.update.mockImplementation(async ({ data }) => ({
-    ...member,
-    ...data,
-  }));
+  db.dataRoomMember.updateManyAndReturn.mockImplementation(async ({ data }) => [
+    { ...member, ...data },
+  ]);
 });
 
 describe("requestDataRoomCode", () => {
@@ -156,8 +156,8 @@ describe("verifyDataRoomCode", () => {
       now: NOW,
     });
     expect(outcome).toMatchObject({ kind: "signedIn", firstVisit: true });
-    expect(db.dataRoomMember.update).toHaveBeenCalledWith({
-      where: { id: "m-1" },
+    expect(db.dataRoomMember.updateManyAndReturn).toHaveBeenCalledWith({
+      where: { id: "m-1", codeHash: expect.any(String) },
       data: expect.objectContaining({
         codeHash: null,
         firstVisitAt: NOW,

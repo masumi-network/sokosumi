@@ -14,6 +14,8 @@ const { db, startTurnMock } = vi.hoisted(() => {
       fn(mockedDb),
     ),
     $executeRaw: vi.fn(async () => 1),
+    // The per-bot lock; soko-bot-limits.postgres.test.ts proves it.
+    $queryRaw: vi.fn(async () => []),
     projectImageJob: { findUnique: vi.fn(), findFirst: vi.fn() },
     sokoBotTurn: {
       findUnique: vi.fn(),
