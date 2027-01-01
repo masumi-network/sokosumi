@@ -58,7 +58,7 @@ describe.runIf(enabled)("Drive link unlock attempts on PostgreSQL", () => {
     });
   }
 
-  it("checks no more than ten parallel guesses", async () => {
+  it("holds the ten-try limit for concurrent attempts", async () => {
     const outcomes = await Promise.all(
       Array.from({ length: 30 }, () => unlockDriveShare(token, "wrong", now)),
     );

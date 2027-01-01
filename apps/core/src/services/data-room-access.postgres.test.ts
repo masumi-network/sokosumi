@@ -55,7 +55,7 @@ describe.runIf(enabled)("data room code attempts on PostgreSQL", () => {
     await prisma.user.deleteMany({ where: { id: userId } });
   });
 
-  it("checks no more than five parallel guesses", async () => {
+  it("holds the five-try limit for concurrent attempts", async () => {
     const outcomes = await Promise.all(
       Array.from({ length: 20 }, () =>
         verifyDataRoomCode({ token, email, code: "000000" }),

@@ -449,8 +449,8 @@ export async function unlockDriveShare(
       kind: "locked",
       retryAfterSeconds: Math.ceil((lockedUntil - now) / 1000),
     };
-  // Count the try before the slow check, in one statement, so parallel tries
-  // cannot all pass the limit. The last one allowed also sets the lock.
+  // Count the try before the slow check, in one statement, so the limit holds
+  // under concurrency. The last try allowed also sets the lock.
   const claimed = await prisma.$executeRaw`
     UPDATE ${sharedTable("drive_share")}
     SET "failedUnlocks" = CASE

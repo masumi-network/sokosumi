@@ -152,8 +152,7 @@ export async function verifyDataRoomCode(input: {
   )
     return { kind: "wrong" };
 
-  // Count the try before the slow check, so parallel tries cannot all pass
-  // the limit.
+  // Count the try before the slow check, so the limit holds under concurrency.
   const claimed = await prisma.dataRoomMember.updateMany({
     where: {
       id: member.id,
