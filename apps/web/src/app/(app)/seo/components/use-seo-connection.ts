@@ -5,11 +5,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { useActiveRef } from "@/hooks/effects/use-active-ref";
-import { toActionRejectionError } from "@/lib/actions/errors/action-error";
+import {
+  type ActionError,
+  toActionRejectionError,
+} from "@/lib/actions/errors/action-error";
 import {
   connectSeoStatisticsAction,
   disconnectSeoStatisticsAction,
   finalizeSeoStatisticsAction,
+  saveSeoConnectionKeyAction,
 } from "@/lib/actions/seo-connections/action";
 import { useSession } from "@/lib/auth/auth.client";
 import type { ComposioConnectionOutcome } from "@/lib/composio/use-composio-connection";
@@ -17,11 +21,13 @@ import { useComposioOAuthPopup } from "@/lib/composio/use-composio-oauth-popup";
 import {
   seoConnectionCallbackUrl,
   seoConnectionErrorKey,
+  seoKeyErrorMessage,
 } from "@/lib/seo/connection-callback";
 import {
   SEO_CONNECTION_NAMES,
   type SeoConnectionProvider,
   seoConnectionMessage,
+  seoKeyProviderSchema,
 } from "@/lib/seo/connection-provider";
 import { seoViewerHeaders } from "@/lib/seo/owner";
 
@@ -34,9 +40,9 @@ export function seoConnectionAccount(
 ): SeoGoogleAccount | null {
   return status?.status === "connected" ? (status.account ?? null) : null;
 }
-export type SeoConnectionAction = "connect" | "resume" | "disconnect";
+export type SeoConnectionAction = "connect" | "resume" | "save" | "disconnect";
 
-/** The saved state of one Google connection. Every reader of a provider shares one request. */
+/** The saved state of one connection. Every reader of a provider shares one request. */
 export function useSeoConnectionStatus(
   provider: SeoConnectionProvider,
   enabled = true,
@@ -76,6 +82,7 @@ export function useSeoConnectionStatus(
 export function useSeoKeySources(enabled: boolean) {
   const statuses = [
     useSeoConnectionStatus("plausible", enabled).status,
+    useSeoConnectionStatus("umami", enabled).status,
     useSeoConnectionStatus("vercel_analytics", enabled).status,
     useSeoConnectionStatus("cloudflare_analytics", enabled).status,
   ];
@@ -100,6 +107,7 @@ export function useSeoConnection(
   onConnected?: () => void,
 ) {
   const translate = useTranslations("App.Seo.connections");
+  const seo = useTranslations("App.Seo");
   const t = (key: string, values: { provider: string }) =>
     translate(seoConnectionMessage(provider, key), values);
   const { data: session } = useSession();
@@ -302,6 +310,42 @@ export function useSeoConnection(
         });
     }
   }
+  /** Saves a key, or puts another one in its place. True when the source is connected. */
+  async function saveKey(input: { key: string; address?: string }) {
+    const source = seoKeyProviderSchema.safeParse(provider);
+    if (!source.success || busyRef.current) return false;
+    busyRef.current = true;
+    setBusy("save");
+    setError(null);
+    const failed = (error: ActionError) =>
+      setError(
+        seo(seoKeyErrorMessage(source.data, error), {
+          provider: SEO_CONNECTION_NAMES[provider],
+        }),
+      );
+    try {
+      const result = await saveSeoConnectionKeyAction({
+        ...actor,
+        provider,
+        ...input,
+      });
+      if (!alive.current) return false;
+      if (!result.ok) {
+        failed(result.error);
+        return false;
+      }
+      // A status read from before the save must not bring back the old state.
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, result.value);
+      return true;
+    } catch (error) {
+      if (alive.current) failed(toActionRejectionError(error));
+      return false;
+    } finally {
+      busyRef.current = false;
+      if (alive.current) setBusy(null);
+    }
+  }
   async function disconnect() {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -345,6 +389,8 @@ export function useSeoConnection(
     error,
     connect,
     resume,
+    saveKey,
+    clearError: () => setError(null),
     disconnect,
   };
 }

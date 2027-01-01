@@ -3,15 +3,18 @@ import type { SeoWebAnalyticsSite } from "@/schemas/seo-web-analytics.schema";
 import { cloudflare } from "./cloudflare";
 import { plausible } from "./plausible";
 import { siteHost, type WebAnalyticsAdapter } from "./shared";
+import { umami } from "./umami";
 import { vercel } from "./vercel";
 
 export { WebAnalyticsError } from "./shared";
+export { umamiSecret } from "./umami";
 
 export const WEB_ANALYTICS_ADAPTERS: Record<
   SeoWebAnalyticsProvider,
   WebAnalyticsAdapter
 > = {
   plausible,
+  umami,
   vercel_analytics: vercel,
   cloudflare_analytics: cloudflare,
 };

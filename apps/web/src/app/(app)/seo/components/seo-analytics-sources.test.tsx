@@ -13,6 +13,7 @@ import { createFormats } from "@/i18n/time-format";
 import {
   connectSeoStatisticsAction,
   disconnectSeoStatisticsAction,
+  saveSeoConnectionKeyAction,
 } from "@/lib/actions/seo-connections/action";
 import messages from "../../../../../messages/en.json";
 import { SeoStatisticsDialog } from "./seo-statistics-dialog";
@@ -22,6 +23,7 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 vi.mock("@/lib/actions/seo-connections/action", () => ({
   connectSeoStatisticsAction: vi.fn(),
   finalizeSeoStatisticsAction: vi.fn(),
+  saveSeoConnectionKeyAction: vi.fn(),
   disconnectSeoStatisticsAction: vi.fn(async () => ({
     ok: true,
     value: { disconnected: true },
@@ -97,6 +99,17 @@ function view(
             },
           ],
           sources: [],
+          events: [{ name: "signup", visitors: 8, count: 12 }],
+          funnels: [
+            {
+              name: "Trial",
+              ordered: true,
+              steps: [
+                { type: "page", value: "/trial", visitors: 200 },
+                { type: "event", value: "trial_started", visitors: 50 },
+              ],
+            },
+          ],
           sampled: true,
           limited: false,
         });
@@ -136,6 +149,7 @@ const SOURCES = [
   "Search Console",
   "Google Analytics",
   "Plausible",
+  "Umami",
   "Vercel Web Analytics",
   "Cloudflare Web Analytics",
 ];
@@ -152,12 +166,14 @@ it("offers one connect button for each source at once, and presses only its own"
         name: `Connect ${name}`,
       }),
     ).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Connect Plausible" }));
+  await user.click(
+    screen.getByRole("button", { name: "Connect Google Analytics" }),
+  );
   await waitFor(() =>
     expect(connectSeoStatisticsAction).toHaveBeenCalledTimes(1),
   );
   expect(connectSeoStatisticsAction).toHaveBeenCalledWith(
-    expect.objectContaining({ provider: "plausible" }),
+    expect.objectContaining({ provider: "ga4" }),
   );
   // The approval of one source does not hold up another one.
   expect(
@@ -188,6 +204,83 @@ it("reads the chosen site and never shows a missing metric as zero", async () =>
   expect(reads).toHaveLength(1);
   expect(reads[0].url).toMatch(/\/web-analytics\/cloudflare_analytics$/);
   expect(reads[0].body).toMatchObject({ siteId: "two" });
+});
+
+it("shows events and the share of people who reach each funnel step", async () => {
+  const { user } = view(["umami"]);
+  await user.click(await screen.findByRole("combobox", { name: "Site" }));
+  await user.click(await screen.findByRole("option", { name: "two.test" }));
+  await user.click(
+    await screen.findByText("Pages, sources, events and funnels"),
+  );
+  expect(screen.getByText("signup").closest("li")).toHaveTextContent("12");
+  expect(screen.getByRole("heading", { name: "Funnel: Trial" })).toBeVisible();
+  expect(screen.getByText("/trial").closest("li")).toHaveTextContent(/200$/);
+  expect(screen.getByText("trial_started").closest("li")).toHaveTextContent(
+    "50 (25%)",
+  );
+});
+
+it("takes the key in the row, keeps it when the provider refuses it, and closes once it is saved", async () => {
+  vi.mocked(saveSeoConnectionKeyAction)
+    .mockResolvedValueOnce({
+      ok: false,
+      error: { code: "BAD_INPUT", status: 422 },
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      value: {
+        provider: "umami",
+        name: "Umami",
+        status: "connected",
+        source: "native",
+        connectionVersion: "b".repeat(64),
+      },
+    });
+  const { user } = view([]);
+  const region = screen.getByRole("region", { name: "Umami" });
+  const row = within(region);
+  await user.click(await row.findByRole("button", { name: "Connect Umami" }));
+  expect(connectSeoStatisticsAction).not.toHaveBeenCalled();
+  const address = row.getByLabelText("Umami address");
+  expect(address).toHaveFocus();
+  await user.type(address, "stats.example.com");
+  const key = row.getByLabelText("API key or token");
+  expect(key).toHaveAttribute("type", "password");
+  await user.type(key, "secret");
+  await user.click(row.getByRole("button", { name: "Save key" }));
+  expect(await row.findByRole("alert")).toHaveTextContent(
+    "Umami did not accept this address and key",
+  );
+  expect(key).toHaveValue("secret");
+  await user.click(row.getByRole("button", { name: "Save key" }));
+  expect(await row.findByRole("combobox", { name: "Site" })).toBeVisible();
+  expect(row.queryByLabelText("API key or token")).toBeNull();
+  expect(region).toHaveFocus();
+  expect(saveSeoConnectionKeyAction).toHaveBeenLastCalledWith({
+    provider: "umami",
+    viewerId: "owner",
+    organizationId: "org",
+    address: "stats.example.com",
+    key: "secret",
+  });
+});
+
+it("replaces the key of a connected source without removing it first", async () => {
+  const { user } = view(["plausible"]);
+  await user.click(
+    await screen.findByRole("button", { name: "Plausible options" }),
+  );
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Replace key" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText("API key or token")).toHaveFocus(),
+  );
+  expect(screen.queryByLabelText("Umami address")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("region", { name: "Plausible" })).toHaveFocus();
+  expect(disconnectSeoStatisticsAction).not.toHaveBeenCalled();
 });
 
 it("says what to check when the provider refuses the key", async () => {

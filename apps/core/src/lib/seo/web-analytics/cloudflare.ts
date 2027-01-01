@@ -9,7 +9,6 @@ import {
   pathVariants,
   providerRequest,
   siteHost,
-  type WebAnalyticsAccount,
   type WebAnalyticsAdapter,
   WebAnalyticsError,
   type WebAnalyticsQuery,
@@ -67,13 +66,13 @@ const answerSchema = z.object({
 const SITE_ID = /^([a-f0-9]{32})\/([a-f0-9]{32})$/;
 
 async function accountSites(
-  account: WebAnalyticsAccount,
+  key: string,
   accountTag: string,
 ): Promise<SeoWebAnalyticsSite[]> {
   const { result } = parseAnswer(
     siteListSchema,
     await providerRequest(
-      account,
+      key,
       `${API}/accounts/${accountTag}/rum/site_info/list`,
       { query: { per_page: String(SEO_WEB_ANALYTICS_MAX_ROWS) } },
     ),
@@ -131,15 +130,15 @@ const metricsOf = (row: z.infer<typeof group>) => ({
 });
 
 export const cloudflare: WebAnalyticsAdapter = {
-  async sites(account) {
+  async sites(key) {
     const { result } = parseAnswer(
       accountsSchema,
-      await providerRequest(account, `${API}/accounts`, {
+      await providerRequest(key, `${API}/accounts`, {
         query: { per_page: String(MAX_ACCOUNTS) },
       }),
     );
     const reads = await Promise.allSettled(
-      (result ?? []).map(({ id }) => accountSites(account, id)),
+      (result ?? []).map(({ id }) => accountSites(key, id)),
     );
     const found = reads.flatMap((r) =>
       r.status === "fulfilled" ? [r.value] : [],
@@ -148,10 +147,10 @@ export const cloudflare: WebAnalyticsAdapter = {
     if (!found.length && failed) throw failed.reason;
     return found.flat();
   },
-  async read(account, input) {
+  async read(key, input) {
     const answer = parseAnswer(
       answerSchema,
-      await providerRequest(account, `${API}/graphql`, {
+      await providerRequest(key, `${API}/graphql`, {
         body: { query: document(input) },
       }),
     );
@@ -171,6 +170,9 @@ export const cloudflare: WebAnalyticsAdapter = {
         source: row.dimensions.refererHost || null,
         ...metricsOf(row),
       })),
+      // Cloudflare Web Analytics records page loads only.
+      events: null,
+      funnels: null,
       sampled: [...data.totals, ...data.pages, ...data.sources].some(
         ({ avg }) => (avg?.sampleInterval ?? 1) > 1,
       ),

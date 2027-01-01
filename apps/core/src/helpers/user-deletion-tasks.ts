@@ -578,6 +578,10 @@ export async function prepareTasksForUserDeletion(
         for (const network of networks) {
           await detachOrganizationLedger(tx, network, userId);
         }
+        // No relation leads from the person to their stored analytics keys.
+        await tx.seoConnection.deleteMany({
+          where: { userId, keyCiphertext: { not: null } },
+        });
         const deletedWithUser = await checkUser(tx, userId);
         await tx.user.deleteMany({ where: { id: userId } });
         await applyUserRules(tx, userId, deletedWithUser);

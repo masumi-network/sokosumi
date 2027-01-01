@@ -16,7 +16,11 @@ import {
   CoreApiRequestError,
   toCoreApiActionError,
 } from "@/lib/clients/core.client";
-import { seoConnectionProviderSchema } from "@/lib/seo/connection-provider";
+import {
+  seoConnectionProviderSchema,
+  seoGoogleProviderSchema,
+  seoKeyProviderSchema,
+} from "@/lib/seo/connection-provider";
 import { seoConnectionService } from "@/lib/services/seo-connection.service";
 import {
   type AuthenticatedRequest,
@@ -56,7 +60,7 @@ export const connectSeoStatisticsAction = withSession<
 >(async (params) => {
   if (viewerChanged(params)) return toActionResult(err(changedViewer));
   const { provider, callbackUrl } = params;
-  const parsed = seoConnectionProviderSchema.safeParse(provider);
+  const parsed = seoGoogleProviderSchema.safeParse(provider);
   const callback = z.url().safeParse(callbackUrl);
   if (!parsed.success || !callback.success)
     return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
@@ -74,7 +78,7 @@ export const finalizeSeoStatisticsAction = withSession<
 >(async (params) => {
   if (viewerChanged(params)) return toActionResult(err(changedViewer));
   const { provider, connectionId, sessionUri } = params;
-  const parsed = seoConnectionProviderSchema.safeParse(provider);
+  const parsed = seoGoogleProviderSchema.safeParse(provider);
   const input = z
     .object({
       connectionId: z.string().min(1).max(200).optional(),
@@ -93,6 +97,36 @@ export const finalizeSeoStatisticsAction = withSession<
           input.data.sessionUri,
         ),
       ),
+    );
+  } catch (error) {
+    return toActionResult(err(connectionActionError(error)));
+  }
+});
+/** The key goes to Core only. Nothing here logs it or returns it. */
+export const saveSeoConnectionKeyAction = withSession<
+  ProviderRequest & { key: unknown; address?: unknown },
+  ActionResultDto<SeoConnectionStatus, ActionError>
+>(async (params) => {
+  if (viewerChanged(params)) return toActionResult(err(changedViewer));
+  const { provider, key, address } = params;
+  const parsed = seoKeyProviderSchema.safeParse(provider);
+  const input = z
+    .object({
+      key: z
+        .string()
+        .trim()
+        .regex(/^[\x21-\x7e]{1,4096}$/),
+      address: z.string().trim().min(1).max(2_048).optional(),
+    })
+    .safeParse({ key, address });
+  // The same answer as for a key that the provider refuses: both are for the person to correct.
+  if (!parsed.success || !input.success)
+    return toActionResult(
+      err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
+    );
+  try {
+    return toActionResult(
+      ok(await seoConnectionService.saveKey(parsed.data, input.data)),
     );
   } catch (error) {
     return toActionResult(err(connectionActionError(error)));

@@ -5,10 +5,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { useSeoConnectionCallback } from "@/hooks/effects/use-seo-connection-callback";
 import type { SeoConnectionCallbackContext } from "@/lib/seo/connection-callback";
-import {
-  SEO_CONNECTION_NAMES,
-  seoConnectionMessage,
-} from "@/lib/seo/connection-provider";
+import { SEO_CONNECTION_NAMES } from "@/lib/seo/connection-provider";
 import { cn } from "@/lib/utils";
 
 export function SeoConnectionCallback({
@@ -18,10 +15,7 @@ export function SeoConnectionCallback({
 }) {
   const t = useTranslations("App.Seo.connections");
   const model = useSeoConnectionCallback(context);
-  const source = context?.provider ?? "search_console";
-  const provider = SEO_CONNECTION_NAMES[source];
-  const text = (key: string) =>
-    t(seoConnectionMessage(source, key), { provider });
+  const provider = SEO_CONNECTION_NAMES[context?.provider ?? "search_console"];
   return (
     <>
       <p
@@ -29,15 +23,15 @@ export function SeoConnectionCallback({
         className={cn(model.busy && "text-muted-foreground", "empty:sr-only")}
       >
         {model.busy
-          ? text("callbackWorking")
+          ? t("callbackWorking", { provider })
           : model.connected
-            ? text("callbackDone")
+            ? t("callbackDone", { provider })
             : null}
       </p>
       <div aria-live="assertive" aria-atomic="true" className="empty:hidden">
         {model.error ? (
           <p role="alert" className="text-destructive">
-            {text(model.error)}
+            {t(model.error, { provider })}
           </p>
         ) : null}
       </div>

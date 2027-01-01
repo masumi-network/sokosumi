@@ -1,34 +1,39 @@
 import { z } from "@hono/zod-openapi";
 
-/** Web analytics products that connect with a read-only API key, not with Google consent. */
+/** Web analytics products that connect with an API key, not with Google consent. */
 export const seoWebAnalyticsProviderSchema = z.enum([
   "plausible",
+  "umami",
   "vercel_analytics",
   "cloudflare_analytics",
 ]);
 export type SeoWebAnalyticsProvider = z.infer<
   typeof seoWebAnalyticsProviderSchema
 >;
-export type SeoGoogleConnectionProvider = "ga4" | "search_console";
-export const seoConnectionProviderSchema = z.enum([
+export const seoGoogleConnectionProviderSchema = z.enum([
   "ga4",
   "search_console",
+]);
+export type SeoGoogleConnectionProvider = z.infer<
+  typeof seoGoogleConnectionProviderSchema
+>;
+export const seoConnectionProviderSchema = z.enum([
+  ...seoGoogleConnectionProviderSchema.options,
   ...seoWebAnalyticsProviderSchema.options,
 ]);
 export type SeoConnectionProvider = z.infer<typeof seoConnectionProviderSchema>;
 export const SEO_CONNECTION_PROVIDERS = {
   ga4: { toolkit: "google_analytics", name: "Google Analytics" },
   search_console: { toolkit: "google_search_console", name: "Search Console" },
-  plausible: { toolkit: "plausible_analytics", name: "Plausible" },
-  vercel_analytics: { toolkit: "vercel", name: "Vercel Web Analytics" },
-  cloudflare_analytics: {
-    toolkit: "cloudflare_api_key",
-    name: "Cloudflare Web Analytics",
-  },
+  plausible: { name: "Plausible" },
+  umami: { name: "Umami" },
+  vercel_analytics: { name: "Vercel Web Analytics" },
+  cloudflare_analytics: { name: "Cloudflare Web Analytics" },
 } as const satisfies Record<
-  SeoConnectionProvider,
+  SeoGoogleConnectionProvider,
   { toolkit: string; name: string }
->;
+> &
+  Record<SeoWebAnalyticsProvider, { name: string }>;
 /** An API-key provider has no Google identity, no OAuth session and no inherited assistant account. */
 export function isApiKeySeoProvider(
   provider: string,
@@ -38,6 +43,27 @@ export function isApiKeySeoProvider(
 export const seoConnectionParamsSchema = z.object({
   provider: seoConnectionProviderSchema,
 });
+export const seoGoogleConnectionParamsSchema = z.object({
+  provider: seoGoogleConnectionProviderSchema,
+});
+export const seoKeyConnectionParamsSchema = z.object({
+  provider: seoWebAnalyticsProviderSchema,
+});
+export const saveSeoConnectionKeySchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      // Printable ASCII: the key becomes an HTTP header value.
+      .regex(/^[\x21-\x7e]{1,4096}$/, "Enter the key without spaces")
+      .openapi({ description: "The API key or token. No route returns it." }),
+    address: z.string().trim().min(1).max(2048).optional().openapi({
+      description:
+        "The https address of the Umami installation. Umami needs it, no other provider takes it.",
+    }),
+  })
+  .strict()
+  .openapi("SaveSeoConnectionKeyRequest");
 export const seoConnectionStatusSchema = z
   .object({
     provider: seoConnectionProviderSchema,

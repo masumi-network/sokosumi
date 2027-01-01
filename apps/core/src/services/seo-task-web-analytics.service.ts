@@ -12,30 +12,38 @@ import { serializableTransaction } from "@/lib/db/transaction";
 import { tryUseLogger } from "@/lib/evlog";
 import { countedPages, WEB_ANALYTICS_ADAPTERS } from "@/lib/seo/web-analytics";
 import type { AuthenticationContext } from "@/middleware/auth";
+import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
   SEO_CONNECTION_PROVIDERS,
   type SeoWebAnalyticsProvider,
 } from "@/schemas/seo-connection.schema";
 import {
+  type SeoAuditTrafficAccess,
   type SeoTaskWebAnalyticsRead,
   type SeoTaskWebAnalyticsStatus,
   type SeoWebAnalyticsReport,
   seoWebAnalyticsReportSchema,
   storedSeoAuditTrafficSchema,
 } from "@/schemas/seo-web-analytics.schema";
+import { integrationFixtureMode } from "./composio-integration-tools.service";
 import {
+  canReadPrivateSeoMetrics,
   normalizeSeoUrl,
   seoOwnerData,
   seoOwnerUnique,
   sha256,
 } from "./project-seo-store";
 import {
-  frozenConnectionState,
+  keyConnectionVersion,
+  lockSeoKeyConnection,
+  openSeoConnectionKey,
+} from "./seo-key-connections.service";
+import {
   requireSeoWorkerTaskAudit,
   type SeoTaskSearchConsoleExpected,
   seoTaskReadFingerprint,
 } from "./seo-task-search-console-context";
-import { readWebAnalyticsProvider } from "./seo-web-analytics.service";
+import { runWebAnalytics } from "./seo-web-analytics-run";
 
 const REFUSAL = "Only the configured SEO worker can read web analytics";
 const BUDGET_KIND = "task_web_analytics_read_budget";
@@ -64,6 +72,21 @@ async function requireAudit(
   return { gate, audit: gate.audit, grants };
 }
 
+/** Only the key the audit was approved with counts. A newer key never serves an older audit. */
+async function frozenKey(
+  actor: SeoActor,
+  grant: SeoAuditTrafficAccess[number],
+  tx: Prisma.TransactionClient,
+) {
+  if (integrationFixtureMode() || !(await canReadPrivateSeoMetrics(actor, tx)))
+    return { status: "UNAVAILABLE" as const };
+  const connection = await lockSeoKeyConnection(actor, grant.provider, tx);
+  return connection &&
+    keyConnectionVersion(connection) === grant.connectionVersion
+    ? { status: "CONNECTED" as const, connection }
+    : { status: "RECONNECT" as const };
+}
+
 export async function getSeoTaskWebAnalyticsStatus(
   auth: AuthenticationContext,
   taskId: string,
@@ -72,20 +95,12 @@ export async function getSeoTaskWebAnalyticsStatus(
     const { audit, grants } = await requireAudit(auth, taskId, null, tx);
     const sources: SeoTaskWebAnalyticsStatus["sources"] = [];
     for (const grant of grants) {
-      const { status } = await frozenConnectionState(
-        audit.actor,
-        grant.provider,
-        grant.connectionVersion,
-        tx,
-      );
+      const { status } = await frozenKey(audit.actor, grant, tx);
       sources.push({
         provider: grant.provider,
         name: SEO_CONNECTION_PROVIDERS[grant.provider].name,
         siteName: grant.site.name,
-        status:
-          status === "CONNECTED" || status === "UNAVAILABLE"
-            ? status
-            : "RECONNECT",
+        status,
       });
     }
     return { sources };
@@ -115,29 +130,29 @@ async function requireRead(
     throw conflict("This audit was not approved with this source.", {
       kind: CORE_API_ERROR_KINDS.SEO_WEB_ANALYTICS_NOT_CONNECTED,
     });
-  const state = await frozenConnectionState(
-    audit.actor,
-    grant.provider,
-    grant.connectionVersion,
-    tx,
-  );
+  const state = await frozenKey(audit.actor, grant, tx);
   if (state.status === "UNAVAILABLE")
     throw conflict("Web analytics access could not be verified. Try again.", {
       kind: CORE_API_ERROR_KINDS.SEO_WEB_ANALYTICS_UNAVAILABLE,
     });
-  if (state.status !== "CONNECTED" || !state.integration)
+  if (state.status !== "CONNECTED")
     throw conflict("The audit's analytics connection is no longer current.", {
       kind: CORE_API_ERROR_KINDS.SEO_WEB_ANALYTICS_RECONNECT,
     });
   return {
     audit,
     grant,
-    integration: state.integration,
-    fingerprint: seoTaskReadFingerprint(taskId, gate, state),
+    connection: state.connection,
+    fingerprint: seoTaskReadFingerprint(
+      taskId,
+      gate,
+      state,
+      keyConnectionVersion(state.connection),
+    ),
   };
 }
 
-function approvedPages(
+function approvedRead(
   provider: SeoWebAnalyticsProvider,
   read: SeoTaskWebAnalyticsRead,
   { grant, audit }: Awaited<ReturnType<typeof requireRead>>,
@@ -151,7 +166,17 @@ function approvedPages(
     throw unprocessableEntity(
       "The connected analytics site does not count these pages.",
     );
-  return pages;
+  const funnelSteps = read.funnelSteps?.map((step) =>
+    step.type === "page" ? { ...step, url: normalizeSeoUrl(step.url) } : step,
+  );
+  const counted = new Set(pages.map(({ href }) => normalizeSeoUrl(href)));
+  const steps = funnelSteps?.filter((step) => step.type === "page");
+  // Events alone would count people who never saw a page of this audit.
+  if (steps && (!steps.length || steps.some(({ url }) => !counted.has(url))))
+    throw unprocessableEntity(
+      "A funnel needs a page step, and each page step must be a counted page of this read.",
+    );
+  return { pages, funnelSteps };
 }
 
 /** Durable and inside the Task lock, so parallel reads cannot pass the same budget. */
@@ -201,11 +226,11 @@ async function runRead(
 ): Promise<SeoWebAnalyticsReport> {
   const before = await serializableTransaction(async (tx) => {
     const checked = await requireRead(auth, taskId, read, tx);
-    const pages = approvedPages(read.provider, read, checked);
+    const approved = approvedRead(read.provider, read, checked);
     await spendReadBudget(tx, taskId, checked.audit.actor);
-    return { ...checked, pages };
+    return { ...checked, ...approved };
   }, CHANGED);
-  const { grant, integration, pages } = before;
+  const { grant, connection, pages, funnelSteps } = before;
   const recheck = () =>
     serializableTransaction(async (tx) => {
       const after = await requireRead(auth, taskId, read, tx);
@@ -217,24 +242,24 @@ async function runRead(
     }, CHANGED);
   let report: SeoWebAnalyticsReport;
   try {
-    report = await readWebAnalyticsProvider(
-      before.audit.actor,
-      read.provider,
-      integration,
-      async () =>
-        seoWebAnalyticsReportSchema.parse({
-          provider: read.provider,
-          siteId: grant.site.id,
-          siteName: grant.site.name,
-          from: read.from,
-          to: read.to,
-          ...(await WEB_ANALYTICS_ADAPTERS[read.provider].read(integration, {
+    report = await runWebAnalytics(read.provider, async () =>
+      seoWebAnalyticsReportSchema.parse({
+        provider: read.provider,
+        siteId: grant.site.id,
+        siteName: grant.site.name,
+        from: read.from,
+        to: read.to,
+        ...(await WEB_ANALYTICS_ADAPTERS[read.provider].read(
+          await openSeoConnectionKey(connection),
+          {
             site: grant.site,
             from: read.from,
             to: read.to,
             pages,
-          })),
-        }),
+            funnelSteps,
+          },
+        )),
+      }),
     );
   } catch (error) {
     // A revoked account now reads as a reconnect.
@@ -272,6 +297,7 @@ export async function readSeoTaskWebAnalytics(
       from: read.from,
       to: read.to,
       pagesSha256: read.pageUrls.map(sha256),
+      ...(read.funnelSteps && { funnelSteps: read.funnelSteps.length }),
     },
   };
   const log = tryUseLogger();

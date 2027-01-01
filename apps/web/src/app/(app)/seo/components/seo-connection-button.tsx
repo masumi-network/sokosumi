@@ -55,6 +55,8 @@ type ConnectionButtonProps = {
    * shows the errors and runs its own follow-up: `onConnected` does not apply.
    */
   model?: SeoConnection;
+  /** Runs on a press in place of the Google window: a key source opens its form. */
+  onConnect?: () => void;
 };
 
 export function SeoConnectionButton({
@@ -65,6 +67,7 @@ export function SeoConnectionButton({
   onError,
   compact,
   model,
+  onConnect,
 }: ConnectionButtonProps) {
   const { data: session } = useSession();
   const identity = JSON.stringify([
@@ -82,6 +85,7 @@ export function SeoConnectionButton({
       onError={onError}
       compact={compact}
       model={model}
+      onConnect={onConnect}
     />
   );
 }
@@ -94,6 +98,7 @@ function SeoConnectionControl({
   onError,
   compact,
   model: shared,
+  onConnect,
 }: ConnectionButtonProps) {
   const t = useTranslations("App.Seo");
   const own = useSeoConnection(provider, onConnected);
@@ -237,7 +242,8 @@ function SeoConnectionControl({
             // closes that window and opens a new one, so a closed window never blocks the user.
             loading={model.busy === "connect" && !model.waiting}
             onClick={() => {
-              void model.connect();
+              if (onConnect) onConnect();
+              else void model.connect();
             }}
             // The short text is not unique in a list of sources: the name says which one.
             aria-label={

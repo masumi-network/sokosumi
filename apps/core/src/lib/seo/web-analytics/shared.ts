@@ -1,36 +1,36 @@
-import { z } from "zod";
+import { ssrfSafeFetch } from "@sokosumi/net";
+import type { z } from "zod";
 
-import {
-  projectComposioFetch,
-  projectComposioResponse,
-} from "@/clients/composio.client";
+import { recordCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type {
+  SeoWebAnalyticsFunnelStep,
   SeoWebAnalyticsMetrics,
   SeoWebAnalyticsReport,
   SeoWebAnalyticsSite,
 } from "@/schemas/seo-web-analytics.schema";
 
-export interface WebAnalyticsAccount {
-  composioAccountId: string;
-  entityId: string;
-}
+/** One step a funnel asks for. */
+export type FunnelStep =
+  | { type: "page"; url: string }
+  | { type: "event"; name: string };
 export interface WebAnalyticsQuery {
   site: SeoWebAnalyticsSite;
   from: string;
   to: string;
   /** Only these pages. Absent reads the whole site. */
   pages?: URL[];
+  /** Count this funnel too. Its page steps are all in `pages`. */
+  funnelSteps?: FunnelStep[];
 }
 export type WebAnalyticsData = Pick<
   SeoWebAnalyticsReport,
-  "totals" | "pages" | "sources" | "sampled" | "limited"
+  "totals" | "pages" | "sources" | "events" | "funnels" | "sampled" | "limited"
 >;
 export interface WebAnalyticsAdapter {
-  sites(account: WebAnalyticsAccount): Promise<SeoWebAnalyticsSite[]>;
-  read(
-    account: WebAnalyticsAccount,
-    query: WebAnalyticsQuery,
-  ): Promise<WebAnalyticsData>;
+  /** `key` is the person's API key. An adapter only passes it to `providerRequest`. */
+  sites(key: string): Promise<SeoWebAnalyticsSite[]>;
+  read(key: string, query: WebAnalyticsQuery): Promise<WebAnalyticsData>;
 }
 
 /** A provider refusal the owner can act on. It never holds the provider's own text. */
@@ -44,46 +44,72 @@ export class WebAnalyticsError extends Error {
   }
 }
 
-const proxySchema = z.object({ status: z.number(), data: z.unknown() });
+const REQUEST_TIMEOUT_MS = 30_000;
+const MAX_ANSWER_BYTES = 20 * 1024 * 1024;
 
-/** One provider request. Composio adds the stored key, so Core never holds it. */
+/** One provider request with the person's key. The key and the provider's text stay out of every error. */
 export async function providerRequest(
-  account: WebAnalyticsAccount,
+  key: string,
   /** A fixed https address. Callers put only checked ids in its path. */
   endpoint: `https://${string}`,
   request: { query?: Record<string, string>; body?: unknown } = {},
 ): Promise<unknown> {
-  const response = await projectComposioFetch("/api/v3/tools/execute/proxy", {
-    method: "POST",
-    jsonBody: {
-      connected_account_id: account.composioAccountId,
-      user_id: account.entityId,
-      endpoint,
-      method: request.body === undefined ? "GET" : "POST",
-      ...(request.body !== undefined && { body: request.body }),
-      ...(request.query && {
-        parameters: Object.entries(request.query).map(([name, value]) => ({
-          name,
-          value,
-          type: "query",
-        })),
-      }),
+  const url = new URL(endpoint);
+  for (const [name, value] of Object.entries(request.query ?? {}))
+    url.searchParams.set(name, value);
+  const response = await ssrfSafeFetch(url, {
+    method: request.body === undefined ? "GET" : "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${key}`,
+      ...(request.body !== undefined && { "Content-Type": "application/json" }),
     },
+    ...(request.body !== undefined && { body: JSON.stringify(request.body) }),
+    // The key goes to this address only.
+    redirect: "manual",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    maxResponseBytes: MAX_ANSWER_BYTES,
   });
-  const proxied = proxySchema.safeParse(
-    await projectComposioResponse<unknown>(response, "read web analytics"),
-  );
-  if (!proxied.success)
-    throw new WebAnalyticsError("failed", "The proxy answer is malformed");
-  const { status, data } = proxied.data;
+  const { status } = response;
   if (status === 401 || status === 402 || status === 403)
     throw new WebAnalyticsError("refused", `The provider refused (${status})`);
   if (status === 429)
     throw new WebAnalyticsError("rate_limited", "The provider is rate limited");
-  if (status < 200 || status >= 300)
+  if (!response.ok)
     throw new WebAnalyticsError("failed", `The provider failed (${status})`);
-  return data;
+  return response.json().catch(() => {
+    throw new WebAnalyticsError("failed", "The provider answer is not JSON");
+  });
 }
+
+/**
+ * Events and funnels depend on the provider's plan and setup. Their failure
+ * reads as not measured and never costs the person the traffic numbers.
+ */
+export function optional<T>(part: string, read: Promise<T>): Promise<T | null> {
+  return read.catch((error: unknown) => {
+    recordCoreWarning(
+      { operation: "seo_web_analytics" },
+      {
+        message: "Events or a funnel could not be read.",
+        why: "The provider refused them, failed or answered in an unknown format.",
+      },
+      { part, failure: messageSafeErrorFields(error) },
+    );
+    return null;
+  });
+}
+
+/** The asked steps with the counted people, in the asked order. */
+export const countedSteps = (
+  steps: FunnelStep[],
+  visitors: (number | null)[],
+): SeoWebAnalyticsFunnelStep[] =>
+  steps.map((step, index) => ({
+    type: step.type,
+    value: step.type === "page" ? step.url : step.name,
+    visitors: visitors[index] ?? null,
+  }));
 
 export function parseAnswer<T>(schema: z.ZodType<T>, data: unknown): T {
   const parsed = schema.safeParse(data);

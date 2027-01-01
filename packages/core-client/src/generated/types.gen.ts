@@ -17852,7 +17852,7 @@ export type SavedSeoWebAnalytics = {
 };
 
 export type SeoWebAnalyticsReport = {
-    provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+    provider: 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
     siteId: string;
     siteName: string;
     from: string;
@@ -17875,6 +17875,20 @@ export type SeoWebAnalyticsReport = {
         pageviews: number | null;
         source: string | null;
     }>;
+    events?: Array<{
+        name: string;
+        visitors: number | null;
+        count: number | null;
+    }> | null;
+    funnels?: Array<{
+        name: string | null;
+        ordered: boolean;
+        steps: Array<{
+            type: 'page' | 'event';
+            value: string;
+            visitors: number | null;
+        }>;
+    }> | null;
     sampled: boolean;
     limited: boolean;
 };
@@ -18183,7 +18197,7 @@ export type SetSeoAuditArchivedRequest = {
 };
 
 export type SeoConnectionStatus = {
-    provider: 'ga4' | 'search_console' | 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+    provider: 'ga4' | 'search_console' | 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
     name: string;
     status: 'not_connected' | 'pending' | 'connected' | 'needs_reconnect' | 'unavailable';
     source: 'native' | 'personal' | 'none';
@@ -18195,6 +18209,17 @@ export type SeoConnectionStatus = {
         pictureUrl: string | null;
     } | null;
     connectionVersion?: string;
+};
+
+export type SaveSeoConnectionKeyRequest = {
+    /**
+     * The API key or token. No route returns it.
+     */
+    key: string;
+    /**
+     * The https address of the Umami installation. Umami needs it, no other provider takes it.
+     */
+    address?: string;
 };
 
 export type ConnectSeoConnectionResponse = {
@@ -24405,7 +24430,7 @@ export type SeoTaskGoogleAnalyticsStatus = {
 export type SeoTaskGoogleAnalyticsReply = {
     status: number;
     /**
-     * GA4's native runReport JSON: dimensionHeaders, metricHeaders, rows, rowCount and metadata
+     * For runReport, GA4's native JSON: dimensionHeaders, metricHeaders, rows, rowCount and metadata. For runFunnelReport, `steps` of type, value and visitors in the asked order, and `sampled`.
      */
     body: {
         [key: string]: unknown;
@@ -24414,8 +24439,14 @@ export type SeoTaskGoogleAnalyticsReply = {
 
 export type SeoTaskGoogleAnalyticsRead = {
     operation: 'runReport';
-    propertyId: string;
     report: SeoTaskGoogleAnalyticsReport;
+    propertyId: string;
+    expectedOwnerId: string;
+    expectedOrganizationId: string | null;
+} | {
+    operation: 'runFunnelReport';
+    funnel: SeoTaskGoogleAnalyticsFunnel;
+    propertyId: string;
     expectedOwnerId: string;
     expectedOrganizationId: string | null;
 };
@@ -24426,7 +24457,7 @@ export type SeoTaskGoogleAnalyticsReport = {
         endDate: string;
     }>;
     dimensions: Array<{
-        name: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+        name: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country' | 'eventName' | 'isKeyEvent';
     }>;
     metrics: Array<{
         name: 'sessions' | 'engagedSessions' | 'engagementRate' | 'averageSessionDuration' | 'bounceRate' | 'totalUsers' | 'newUsers' | 'screenPageViews' | 'keyEvents' | 'sessionKeyEventRate' | 'eventCount';
@@ -24435,14 +24466,14 @@ export type SeoTaskGoogleAnalyticsReport = {
         andGroup: {
             expressions: Array<{
                 filter: {
-                    fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+                    fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country' | 'eventName' | 'isKeyEvent';
                     stringFilter: {
                         matchType: 'EXACT' | 'BEGINS_WITH' | 'CONTAINS';
                         value: string;
                         caseSensitive?: boolean;
                     };
                 } | {
-                    fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+                    fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country' | 'eventName' | 'isKeyEvent';
                     inListFilter: {
                         values: Array<string>;
                         caseSensitive?: boolean;
@@ -24452,14 +24483,14 @@ export type SeoTaskGoogleAnalyticsReport = {
         };
     } | {
         filter: {
-            fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+            fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country' | 'eventName' | 'isKeyEvent';
             stringFilter: {
                 matchType: 'EXACT' | 'BEGINS_WITH' | 'CONTAINS';
                 value: string;
                 caseSensitive?: boolean;
             };
         } | {
-            fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+            fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country' | 'eventName' | 'isKeyEvent';
             inListFilter: {
                 values: Array<string>;
                 caseSensitive?: boolean;
@@ -24473,7 +24504,7 @@ export type SeoTaskGoogleAnalyticsReport = {
         desc?: boolean;
     } | {
         dimension: {
-            dimensionName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+            dimensionName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country' | 'eventName' | 'isKeyEvent';
         };
         desc?: boolean;
     }>;
@@ -24481,9 +24512,23 @@ export type SeoTaskGoogleAnalyticsReport = {
     offset: number;
 };
 
+export type SeoTaskGoogleAnalyticsFunnel = {
+    dateRange: {
+        startDate: string;
+        endDate: string;
+    };
+    steps: Array<{
+        type: 'page';
+        url: string;
+    } | {
+        type: 'event';
+        name: string;
+    }>;
+};
+
 export type SeoTaskWebAnalyticsStatus = {
     sources: Array<{
-        provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+        provider: 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
         name: string;
         siteName: string;
         status: 'CONNECTED' | 'RECONNECT' | 'UNAVAILABLE';
@@ -24493,13 +24538,23 @@ export type SeoTaskWebAnalyticsStatus = {
 export type SeoTaskWebAnalyticsRead = {
     expectedOwnerId: string;
     expectedOrganizationId: string | null;
-    provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+    provider: 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
     from: string;
     to: string;
     /**
      * Pages of this audit. Any other URL is refused.
      */
     pageUrls: Array<string>;
+    /**
+     * Count one funnel too. It needs a page step, and each page step must be in `pageUrls`.
+     */
+    funnelSteps?: Array<{
+        type: 'page';
+        url: string;
+    } | {
+        type: 'event';
+        name: string;
+    }>;
 };
 
 export type SendTaskToChatRequest = {
@@ -102072,7 +102127,7 @@ export type ListProjectWebAnalyticsSitesData = {
     };
     path: {
         id: string;
-        provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+        provider: 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
     };
     query?: never;
     url: '/projects/{id}/seo/web-analytics/{provider}/sites';
@@ -102214,7 +102269,7 @@ export type ReadProjectWebAnalyticsData = {
     };
     path: {
         id: string;
-        provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+        provider: 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
     };
     query?: never;
     url: '/projects/{id}/seo/web-analytics/{provider}';
@@ -106051,7 +106106,7 @@ export type ListAuditWebAnalyticsSitesData = {
     };
     path: {
         id: string;
-        provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+        provider: 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
     };
     query?: never;
     url: '/seo/audits/{id}/web-analytics/{provider}/sites';
@@ -106193,7 +106248,7 @@ export type ReadAuditWebAnalyticsData = {
     };
     path: {
         id: string;
-        provider: 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+        provider: 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
     };
     query?: never;
     url: '/seo/audits/{id}/web-analytics/{provider}';
@@ -107002,7 +107057,7 @@ export type DisconnectSeoConnectionData = {
         'X-Organization-Slug'?: string;
     };
     path: {
-        provider: 'ga4' | 'search_console' | 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+        provider: 'ga4' | 'search_console' | 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
     };
     query?: never;
     url: '/seo/connections/{provider}';
@@ -107143,7 +107198,7 @@ export type GetSeoConnectionData = {
         'X-Organization-Slug'?: string;
     };
     path: {
-        provider: 'ga4' | 'search_console' | 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+        provider: 'ga4' | 'search_console' | 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
     };
     query?: never;
     url: '/seo/connections/{provider}';
@@ -107284,7 +107339,7 @@ export type ConnectSeoConnectionData = {
         'X-Organization-Slug'?: string;
     };
     path: {
-        provider: 'ga4' | 'search_console' | 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+        provider: 'ga4' | 'search_console';
     };
     query?: never;
     url: '/seo/connections/{provider}';
@@ -107416,6 +107471,162 @@ export type ConnectSeoConnectionResponses = {
 
 export type ConnectSeoConnectionResponse2 = ConnectSeoConnectionResponses[keyof ConnectSeoConnectionResponses];
 
+export type SaveSeoConnectionKeyData = {
+    body: SaveSeoConnectionKeyRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        provider: 'plausible' | 'umami' | 'vercel_analytics' | 'cloudflare_analytics';
+    };
+    query?: never;
+    url: '/seo/connections/{provider}/key';
+};
+
+export type SaveSeoConnectionKeyErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SaveSeoConnectionKeyError = SaveSeoConnectionKeyErrors[keyof SaveSeoConnectionKeyErrors];
+
+export type SaveSeoConnectionKeyResponses = {
+    /**
+     * The connection of the saved key, without the key
+     */
+    200: {
+        data: SeoConnectionStatus;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SaveSeoConnectionKeyResponse = SaveSeoConnectionKeyResponses[keyof SaveSeoConnectionKeyResponses];
+
 export type FinalizeSeoConnectionData = {
     body: FinalizeSeoConnectionRequest;
     headers?: {
@@ -107425,7 +107636,7 @@ export type FinalizeSeoConnectionData = {
         'X-Organization-Slug'?: string;
     };
     path: {
-        provider: 'ga4' | 'search_console' | 'plausible' | 'vercel_analytics' | 'cloudflare_analytics';
+        provider: 'ga4' | 'search_console';
     };
     query?: never;
     url: '/seo/connections/{provider}/finalize';
@@ -137713,7 +137924,7 @@ export type PostTasksByIdIntegrationsGoogleAnalyticsReadsError = PostTasksByIdIn
 
 export type PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses = {
     /**
-     * Google's HTTP status and native runReport JSON
+     * Google's HTTP status with its native runReport JSON or the counted funnel steps
      */
     200: {
         data: SeoTaskGoogleAnalyticsReply;

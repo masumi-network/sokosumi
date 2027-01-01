@@ -15,15 +15,22 @@ import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
-import { requireFirstPartyUserAuthContext } from "@/middleware/auth";
+import {
+  requireFirstPartyUserAuthContext,
+  requireInteractiveUserAuthContext,
+} from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import {
   connectSeoConnectionResponseSchema,
   connectSeoConnectionSchema,
   disconnectSeoConnectionSchema,
   finalizeSeoConnectionSchema,
+  isApiKeySeoProvider,
+  saveSeoConnectionKeySchema,
   seoConnectionParamsSchema,
   seoConnectionStatusSchema,
+  seoGoogleConnectionParamsSchema,
+  seoKeyConnectionParamsSchema,
 } from "@/schemas/seo-connection.schema";
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 import {
@@ -32,6 +39,10 @@ import {
   finalizeSeoConnection,
 } from "@/services/seo-connection-oauth.service";
 import { getSeoConnection } from "@/services/seo-connections.service";
+import {
+  getSeoKeyConnection,
+  saveSeoConnectionKey,
+} from "@/services/seo-key-connections.service";
 
 function mapSeoConnectionError(error: unknown): never {
   if (
@@ -82,7 +93,7 @@ export function mountSeoConnectionRoutes(app: OpenAPIHonoWithAuth) {
       operationId: "connectSeoConnection",
       tags: ["SEO"],
       request: {
-        params: seoConnectionParamsSchema,
+        params: seoGoogleConnectionParamsSchema,
         body: {
           required: true,
           content: {
@@ -106,7 +117,7 @@ export function mountSeoConnectionRoutes(app: OpenAPIHonoWithAuth) {
       operationId: "finalizeSeoConnection",
       tags: ["SEO"],
       request: {
-        params: seoConnectionParamsSchema,
+        params: seoGoogleConnectionParamsSchema,
         body: {
           required: true,
           content: {
@@ -119,6 +130,31 @@ export function mountSeoConnectionRoutes(app: OpenAPIHonoWithAuth) {
         200: jsonSuccessResponse(
           seoConnectionStatusSchema,
           "Verified SEO provider connection",
+        ),
+      },
+    }),
+  );
+  const saveKeyRoute = withOrganizationSlugHeaderParameter(
+    createRoute({
+      method: "put",
+      path: "/connections/{provider}/key",
+      operationId: "saveSeoConnectionKey",
+      tags: ["SEO"],
+      request: {
+        params: seoKeyConnectionParamsSchema,
+        body: {
+          required: true,
+          content: {
+            "application/json": { schema: saveSeoConnectionKeySchema },
+          },
+        },
+      },
+      responses: {
+        ...errors,
+        429: jsonErrorResponse("Too Many Requests"),
+        200: jsonSuccessResponse(
+          seoConnectionStatusSchema,
+          "The connection of the saved key, without the key",
         ),
       },
     }),
@@ -142,11 +178,25 @@ export function mountSeoConnectionRoutes(app: OpenAPIHonoWithAuth) {
   app.openapi(getRoute, async (c) => {
     const user = requireFirstPartyUserAuthContext(c.var.authContext);
     const workspace = requireWorkspaceContext(c.var.workspaceContext);
+    const owner = { userId: user.userId, workspaceId: workspace.workspaceId };
+    const { provider } = c.req.valid("param");
     return ok(
       c,
-      await getSeoConnection(
+      await (isApiKeySeoProvider(provider)
+        ? getSeoKeyConnection(owner, provider)
+        : getSeoConnection(owner, provider)),
+    );
+  });
+  app.openapi(saveKeyRoute, async (c) => {
+    // At the keyboard only, as for every stored credential (ADR 0074).
+    const user = requireInteractiveUserAuthContext(c.var.authContext);
+    const workspace = requireWorkspaceContext(c.var.workspaceContext);
+    return ok(
+      c,
+      await saveSeoConnectionKey(
         { userId: user.userId, workspaceId: workspace.workspaceId },
         c.req.valid("param").provider,
+        c.req.valid("json"),
       ),
     );
   });

@@ -17145,6 +17145,7 @@
         },
         "propertyNotMatching": "No Search Console property covers all selected pages on {sites}. Check this Google account’s property access or select pages from one property.",
         "plausible": "Plausible",
+        "umami": "Umami",
         "vercel_analytics": "Vercel Web Analytics",
         "cloudflare_analytics": "Cloudflare Web Analytics"
       },
@@ -17441,17 +17442,9 @@
         "notConnected": "Not connected",
         "connectedNoData": "Connected, but this account has no property for these pages",
         "keySource": {
-          "activationPending": "The key is not ready yet. Retry the verification in a moment.",
-          "approvalEnded": "This connection can no longer finish. Start a new one.",
-          "callbackDone": "The source is connected. Return to the audit and choose a site.",
-          "callbackWorking": "Verifying your key",
           "checking": "Checking the connection…",
-          "consentFailed": "The key was not saved. Return to the audit and try again.",
-          "needsReconnect": "{provider} no longer accepts the saved key. Reconnect with a new key.",
-          "notReadyYet": "The key is still being saved. Retry in a moment.",
-          "pending": "The connection is not finished yet. If you entered the key, retry the verification.",
-          "signInRequired": "Sign in again, then connect the source again.",
-          "waiting": "Enter the key in the window that opened. If you closed that window, start a new connection."
+          "needsReconnect": "{provider} needs a new key. Connect it again to read its numbers.",
+          "signInRequired": "Sign in again, then connect the source again."
         },
         "sourceOptions": "{provider} options"
       },
@@ -18990,23 +18983,26 @@
       "webAnalytics": {
         "measures": {
           "plausible": "Visitors, visits and page views",
+          "umami": "Visitors, visits, page views and events, also self-hosted",
           "vercel_analytics": "Visitors and page views of a Vercel project",
           "cloudflare_analytics": "Visits and page views, estimated from a sample"
         },
         "key": {
           "plausible": "Needs a Stats API key from your Plausible account settings.",
+          "umami": "Needs an API key from your Umami settings. A self-hosted Umami needs version 3.4 or later.",
           "vercel_analytics": "Needs an access token for the team that owns the project.",
           "cloudflare_analytics": "Needs an API token with Account Analytics Read and Account Settings Read."
         },
         "refused": {
           "plausible": "Plausible refused this key. Check that it is a Stats API key and that your plan includes the Stats API.",
+          "umami": "Umami did not accept this address and key. Check both. A self-hosted Umami needs version 3.4 or later and an https address.",
           "vercel_analytics": "Vercel refused this token. Check that it covers the team and that Web Analytics is on for the project.",
           "cloudflare_analytics": "Cloudflare refused this token. Check that it has Account Analytics Read and Account Settings Read."
         },
         "site": "Site",
         "chooseSite": "Choose a site",
         "sitesLoading": "Loading your sites…",
-        "noSites": "This key can read no site. Disconnect the source, then connect it with another key.",
+        "noSites": "This key can read no site. Replace the key from the menu of this source.",
         "reading": "Reading the last 90 days…",
         "failed": "Could not read this source. Try again.",
         "visitors": "Visitors",
@@ -19014,14 +19010,25 @@
         "pageviews": "Page views",
         "notMeasured": "Not measured",
         "sampled": "Estimated from a sample",
-        "details": "Top pages and sources",
+        "details": "Pages, sources, events and funnels",
         "pages": "Page views by page",
         "sources": "Traffic by source",
+        "events": "Custom events and goals",
+        "funnel": "Funnel: {name}",
+        "funnelUnnamed": "Unnamed",
         "direct": "Direct or unknown",
         "disconnectBody": "This removes the connection and its key. New audits no longer read this source. Audits that are finished keep their numbers.",
         "connect": "See all analytics sources",
-        "keyEntry": "You enter keys and tokens in a Composio window. Sokosumi does not store them.",
-        "audits": "New full audits read the site you choose for Plausible, Vercel or Cloudflare. The report can show those numbers to everyone who can open it."
+        "keyEntry": "Sokosumi checks each key with its provider, stores it encrypted and never shows it again.",
+        "form": {
+          "label": "Key for {provider}",
+          "key": "API key or token",
+          "address": "Umami address",
+          "addressHelp": "The https address where you open Umami. For Umami Cloud enter cloud.umami.is.",
+          "save": "Save key",
+          "replace": "Replace key"
+        },
+        "audits": "New full audits read the site you choose for Plausible, Umami, Vercel or Cloudflare. The report can show those numbers to everyone who can open it."
       }
     },
     "AdDataConsent": {

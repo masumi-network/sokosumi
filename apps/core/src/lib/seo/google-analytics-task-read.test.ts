@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Ga4TaskReport } from "@/schemas/seo-task-google-analytics.schema";
-import { ga4TaskToolArguments } from "./google-analytics-task-read";
+import {
+  ga4TaskFunnelArguments,
+  ga4TaskFunnelReplyBody,
+  ga4TaskToolArguments,
+} from "./google-analytics-task-read";
 
 const property = "properties/123";
 const report: Ga4TaskReport = {
@@ -151,5 +155,96 @@ describe("GA4 Task report scope", () => {
     expect(ga4TaskToolArguments(totals, property, null)).not.toHaveProperty(
       "dimensionFilter",
     );
+  });
+});
+
+describe("GA4 Task funnel", () => {
+  const page = "https://www.example.com/signup";
+  const steps = [
+    { type: "page" as const, url: page },
+    { type: "event" as const, name: "sign_up" },
+  ];
+  const dateRange = { startDate: "2026-10-01", endDate: "2026-10-28" };
+  const args = (asked: typeof steps | [(typeof steps)[1]], wide = false) =>
+    ga4TaskFunnelArguments({ dateRange, steps: asked }, property, [page], wide);
+  const reply = (names: string[], users: string[]) => ({
+    funnelTable: {
+      dimensionHeaders: [{ name: "funnelStepName" }],
+      metricHeaders: [
+        { name: "activeUsers" },
+        { name: "funnelStepAbandonments" },
+      ],
+      rows: names.map((value, index) => ({
+        dimensionValues: [{ value }],
+        metricValues: [{ value: users[index] }, { value: "1" }],
+      })),
+    },
+  });
+
+  it("limits each page step to its audit host and path", () => {
+    expect(args(steps)).toMatchObject({
+      property,
+      dateRanges: [dateRange],
+      funnel: {
+        steps: [
+          {
+            filterExpression: {
+              andGroup: {
+                expressions: [
+                  {
+                    funnelFieldFilter: {
+                      fieldName: "hostName",
+                      inListFilter: { values: ["www.example.com"] },
+                    },
+                  },
+                  {
+                    funnelFieldFilter: {
+                      fieldName: "unifiedPagePathScreen",
+                      inListFilter: { values: ["/signup", "/signup/"] },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+          {
+            filterExpression: { funnelEventFilter: { eventName: "sign_up" } },
+          },
+        ],
+      },
+    });
+  });
+
+  it("refuses a page outside the audit always, and events alone without the property grant", () => {
+    const foreign = [
+      { type: "page" as const, url: "https://www.example.com/private" },
+      steps[1]!,
+    ] as typeof steps;
+    expect(() => args(foreign)).toThrow();
+    expect(() => args(foreign, true)).toThrow();
+    const eventsOnly = [steps[1], steps[1]] as unknown as typeof steps;
+    expect(() => args(eventsOnly)).toThrow();
+    expect(() => args(eventsOnly, true)).not.toThrow();
+  });
+
+  it("matches rows to steps by number, and never reads a missing step as zero", () => {
+    expect(
+      ga4TaskFunnelReplyBody(
+        reply(["2. Step 2", "1. Step 1"], ["3", "40"]),
+        steps,
+      ).body,
+    ).toEqual({
+      steps: [
+        { type: "page", value: page, visitors: 40 },
+        { type: "event", value: "sign_up", visitors: 3 },
+      ],
+      sampled: false,
+    });
+    expect(
+      ga4TaskFunnelReplyBody(reply(["1. Step 1"], ["40"]), steps).body,
+    ).toMatchObject({ steps: [{ visitors: 40 }, { visitors: null }] });
+    expect(() =>
+      ga4TaskFunnelReplyBody(reply(["Step 1"], ["40"]), steps),
+    ).toThrow();
   });
 });

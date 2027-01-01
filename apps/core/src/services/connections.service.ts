@@ -9,7 +9,12 @@ import {
 } from "@/config/social-providers";
 import prisma from "@/lib/db/prisma";
 import { readGoogleAccountIdentity } from "@/lib/seo/google-account-identity";
-import { SEO_CONNECTION_PROVIDERS } from "@/schemas/seo-connection.schema";
+import {
+  isApiKeySeoProvider,
+  SEO_CONNECTION_PROVIDERS,
+  type SeoConnectionProvider,
+  type SeoWebAnalyticsProvider,
+} from "@/schemas/seo-connection.schema";
 import { managesCompany } from "@/services/company.service";
 import { composioEntityId } from "@/services/composio-integration-tools.service";
 import { projectConnectorUserId } from "@/services/project-social-connections.service";
@@ -118,6 +123,13 @@ const DESCRIPTIONS: Record<string, string> = {
   meta_ads: "Run Meta ads",
 };
 
+/** Logos of the SEO sources that connect with their own key. Composio only serves the picture. */
+const SEO_KEY_LOGOS: Record<SeoWebAnalyticsProvider, string> = {
+  plausible: "plausible_analytics",
+  umami: "umami",
+  vercel_analytics: "vercel",
+  cloudflare_analytics: "cloudflare_api_key",
+};
 const composioLogo = (slug: string) =>
   `https://logos.composio.dev/api/${encodeURIComponent(slug)}`;
 
@@ -333,6 +345,8 @@ export async function listConnections(
       where: manage
         ? { workspaceId, OR: [{ userId }, { status: "ACTIVE" }] }
         : { workspaceId, userId },
+      // The list needs to know that a key exists, never the key.
+      omit: { keyCiphertext: true },
     }),
     prisma.projectSocialConnection.findMany({
       where: {
@@ -508,7 +522,13 @@ export async function listConnections(
   }
 
   // SEO: a workspace-level account per person.
-  for (const [id, p] of Object.entries(SEO_CONNECTION_PROVIDERS)) {
+  for (const id of Object.keys(
+    SEO_CONNECTION_PROVIDERS,
+  ) as SeoConnectionProvider[]) {
+    const ownKey = isApiKeySeoProvider(id);
+    const logo = ownKey
+      ? SEO_KEY_LOGOS[id]
+      : SEO_CONNECTION_PROVIDERS[id].toolkit;
     const mine = seo.find((s) => s.provider === id && s.userId === userId);
     const entries = [
       mine ?? null,
@@ -517,20 +537,22 @@ export async function listConnections(
     for (const row of entries.length ? entries : [null]) {
       const own = row === null || row.userId === userId;
       const status: Status =
-        row?.status === "ACTIVE" && row.composioAccountId
+        row?.status === "ACTIVE" && (ownKey ? row.keyId : row.composioAccountId)
           ? "connected"
-          : row?.status === "NEEDS_RECONNECT"
+          : row?.status === "NEEDS_RECONNECT" ||
+              // Composio holds that key, from before ADR 0100.
+              (ownKey && row?.status === "ACTIVE")
             ? "needs_reconnect"
             : "not_connected";
       if (!own && status !== "connected") continue;
       rows.push(
         view({
           provider: id,
-          name: p.name,
+          name: SEO_CONNECTION_PROVIDERS[id].name,
           category: "marketing-data",
           categoryName: GROUP_NAMES["marketing-data"] as string,
           source: "seo",
-          logoUrl: composioLogo(p.toolkit),
+          logoUrl: composioLogo(logo),
           status,
           owner: own ? "you" : "team",
           ownerName: own ? null : who(row?.userId ?? null),

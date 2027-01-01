@@ -124,7 +124,16 @@ function Report({ report }: { report: SeoWebAnalyticsReport }) {
         value: source.visitors ?? source.visits ?? source.pageviews,
       })),
     },
+    {
+      key: "events" as const,
+      // Reports from before custom events have none.
+      rows: (report.events ?? []).map((event) => ({
+        label: event.name,
+        value: event.count ?? event.visitors,
+      })),
+    },
   ].filter((list) => list.rows.length > 0);
+  const funnels = (report.funnels ?? []).slice(0, VISIBLE_ROWS);
   return (
     <div className="space-y-2">
       <dl className="flex flex-wrap gap-x-6 gap-y-2">
@@ -143,7 +152,7 @@ function Report({ report }: { report: SeoWebAnalyticsReport }) {
         <SeoPeriod from={report.from} to={report.to} />
         {report.sampled ? <> · {t("webAnalytics.sampled")}</> : null}
       </p>
-      {lists.length ? (
+      {lists.length || funnels.length ? (
         <details>
           <SeoFoldSummary className="min-h-10 text-sm md:min-h-8">
             {t("webAnalytics.details")}
@@ -166,9 +175,53 @@ function Report({ report }: { report: SeoWebAnalyticsReport }) {
                 </ul>
               </div>
             ))}
+            {funnels.map((funnel, index) => (
+              // A report does not change, and two funnels can have the same name.
+              <div key={index}>
+                <h4 className="text-muted-foreground wrap-anywhere text-xs">
+                  {t("webAnalytics.funnel", {
+                    name: funnel.name ?? t("webAnalytics.funnelUnnamed"),
+                  })}
+                </h4>
+                <ol className="mt-1 space-y-1 text-sm">
+                  {funnel.steps.map((step, position) => (
+                    <li key={position} className="flex justify-between gap-4">
+                      <span className="wrap-anywhere min-w-0">
+                        {step.value}
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {number(step.visitors)}
+                        <StepShare
+                          first={funnel.steps[0]?.visitors}
+                          step={position ? step.visitors : null}
+                        />
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
           </div>
         </details>
       ) : null}
     </div>
+  );
+}
+
+/** The share of the first step's people who reached this step. */
+function StepShare({
+  first,
+  step,
+}: {
+  first: number | null | undefined;
+  step: number | null;
+}) {
+  const format = useFormatter();
+  if (!first || step === null) return null;
+  return (
+    <span className="text-muted-foreground">
+      {" "}
+      ({format.number(step / first, { style: "percent" })})
+    </span>
   );
 }

@@ -151,6 +151,11 @@
       "mcp": false,
       "reason": "Connecting a Search Console account is the person's step in the browser (ADR 0077); the route answers the first-party app only."
     },
+    "PUT /seo/connections/{provider}/key": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Stores a credential; the route needs the person's interactive session."
+    },
     "DELETE /seo/connections/{provider}": {
       "cli": false,
       "mcp": false,

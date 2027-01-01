@@ -28,6 +28,30 @@ const metrics = z.object({
 });
 export type SeoWebAnalyticsMetrics = z.infer<typeof metrics>;
 
+/** The most steps a funnel can have at every provider. */
+export const SEO_FUNNEL_MAX_STEPS = 8;
+const eventName = z.string().min(1).max(500);
+const funnelStep = z.object({
+  type: z.enum(["page", "event"]),
+  /** The event name, or the page as the funnel names it: a URL or a path. */
+  value: z.string().max(4096),
+  /** The people who reached this step and every step before it. */
+  visitors: z.number().nonnegative().nullable(),
+});
+export type SeoWebAnalyticsFunnelStep = z.infer<typeof funnelStep>;
+
+/** The steps of a funnel the SEO worker asks for. */
+export const seoFunnelStepsSchema = z
+  .array(
+    z.discriminatedUnion("type", [
+      z.strictObject({ type: z.literal("page"), url: seoUrlSchema }),
+      z.strictObject({ type: z.literal("event"), name: eventName }),
+    ]),
+  )
+  .min(2)
+  .max(SEO_FUNNEL_MAX_STEPS);
+export type SeoFunnelSteps = z.infer<typeof seoFunnelStepsSchema>;
+
 export const seoWebAnalyticsReportSchema = z
   .object({
     provider: seoWebAnalyticsProviderSchema,
@@ -52,6 +76,32 @@ export const seoWebAnalyticsReportSchema = z
         metrics.extend({ source: z.string().max(500).nullable() }),
       )
       .max(SEO_WEB_ANALYTICS_MAX_ROWS),
+    /** Custom events or goals. Null when the provider has none to offer or did not answer. Never zero events. */
+    events: z
+      .array(
+        z.object({
+          name: eventName,
+          visitors: z.number().nonnegative().nullable(),
+          count: z.number().nonnegative().nullable(),
+        }),
+      )
+      .max(SEO_WEB_ANALYTICS_MAX_ROWS)
+      .nullable()
+      .default(null),
+    /** The owner's saved funnels and the one a Task asked for. Null like `events`. */
+    funnels: z
+      .array(
+        z.object({
+          /** Null for the funnel a Task asked for. */
+          name: z.string().max(300).nullable(),
+          /** False when the provider counts the steps in any order. */
+          ordered: z.boolean(),
+          steps: z.array(funnelStep).min(1).max(SEO_FUNNEL_MAX_STEPS),
+        }),
+      )
+      .max(SEO_WEB_ANALYTICS_MAX_ROWS)
+      .nullable()
+      .default(null),
     /** True when the provider estimated the numbers from a sample. */
     sampled: z.boolean(),
     /** True when a list reached its row limit, so smaller rows are missing. */
@@ -141,6 +191,10 @@ export const seoTaskWebAnalyticsReadSchema = z
     to: seoDateSchema,
     pageUrls: z.array(seoUrlSchema).min(1).max(SEO_MAX_PAGES).openapi({
       description: "Pages of this audit. Any other URL is refused.",
+    }),
+    funnelSteps: seoFunnelStepsSchema.optional().openapi({
+      description:
+        "Count one funnel too. It needs a page step, and each page step must be in `pageUrls`.",
     }),
   })
   .refine(validPeriod, "Invalid reporting period")

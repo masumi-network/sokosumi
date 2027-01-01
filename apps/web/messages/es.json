@@ -17145,6 +17145,7 @@
         },
         "propertyNotMatching": "Ninguna propiedad de Search Console cubre todas las páginas seleccionadas de {sites}. Comprueba los permisos de esta cuenta de Google o selecciona páginas de una sola propiedad.",
         "plausible": "Plausible",
+        "umami": "Umami",
         "vercel_analytics": "Vercel Web Analytics",
         "cloudflare_analytics": "Cloudflare Web Analytics"
       },
@@ -17441,17 +17442,9 @@
         "notConnected": "No conectado",
         "connectedNoData": "Conectado, pero esta cuenta no tiene ninguna propiedad para estas páginas",
         "keySource": {
-          "activationPending": "La clave aún no está lista. Reintenta la verificación en un momento.",
-          "approvalEnded": "Esta conexión ya no puede completarse. Inicia una nueva.",
-          "callbackDone": "La fuente está conectada. Vuelve a la auditoría y elige un sitio.",
-          "callbackWorking": "Verificando tu clave",
           "checking": "Comprobando la conexión…",
-          "consentFailed": "La clave no se guardó. Vuelve a la auditoría e inténtalo de nuevo.",
-          "needsReconnect": "{provider} ya no acepta la clave guardada. Vuelve a conectar con una clave nueva.",
-          "notReadyYet": "La clave aún se está guardando. Vuelve a intentarlo en un momento.",
-          "pending": "La conexión aún no ha terminado. Si introdujiste la clave, reintenta la verificación.",
-          "signInRequired": "Inicia sesión de nuevo y vuelve a conectar la fuente.",
-          "waiting": "Introduce la clave en la ventana que se abrió. Si cerraste esa ventana, inicia una nueva conexión."
+          "needsReconnect": "{provider} necesita una clave nueva. Vuelve a conectarlo para leer sus cifras.",
+          "signInRequired": "Inicia sesión de nuevo y vuelve a conectar la fuente."
         },
         "sourceOptions": "Opciones de {provider}"
       },
@@ -18990,23 +18983,26 @@
       "webAnalytics": {
         "measures": {
           "plausible": "Visitantes, visitas y páginas vistas",
+          "umami": "Visitantes, visitas, páginas vistas y eventos, también autoalojado",
           "vercel_analytics": "Visitantes y páginas vistas de un proyecto de Vercel",
           "cloudflare_analytics": "Visitas y páginas vistas, estimadas a partir de una muestra"
         },
         "key": {
           "plausible": "Necesita una clave de la Stats API de los ajustes de tu cuenta de Plausible.",
+          "umami": "Necesita una clave de API de los ajustes de Umami. Un Umami autoalojado necesita la versión 3.4 o posterior.",
           "vercel_analytics": "Necesita un token de acceso para el equipo propietario del proyecto.",
           "cloudflare_analytics": "Necesita un token de API con Account Analytics Read y Account Settings Read."
         },
         "refused": {
           "plausible": "Plausible rechazó esta clave. Comprueba que sea una clave de la Stats API y que tu plan incluya la Stats API.",
+          "umami": "Umami no aceptó esta dirección y esta clave. Comprueba ambas. Un Umami autoalojado necesita la versión 3.4 o posterior y una dirección https.",
           "vercel_analytics": "Vercel rechazó este token. Comprueba que incluya el equipo y que Web Analytics esté activo en el proyecto.",
           "cloudflare_analytics": "Cloudflare rechazó este token. Comprueba que tenga Account Analytics Read y Account Settings Read."
         },
         "site": "Sitio",
         "chooseSite": "Elige un sitio",
         "sitesLoading": "Cargando tus sitios…",
-        "noSites": "Esta clave no puede leer ningún sitio. Desconecta la fuente y conéctala con otra clave.",
+        "noSites": "Esta clave no puede leer ningún sitio. Sustituye la clave en el menú de esta fuente.",
         "reading": "Leyendo los últimos 90 días…",
         "failed": "No se pudo leer esta fuente. Inténtalo de nuevo.",
         "visitors": "Visitantes",
@@ -19014,14 +19010,25 @@
         "pageviews": "Páginas vistas",
         "notMeasured": "No medido",
         "sampled": "Estimado a partir de una muestra",
-        "details": "Páginas y fuentes principales",
+        "details": "Páginas, fuentes, eventos y embudos",
         "pages": "Páginas vistas por página",
         "sources": "Tráfico por fuente",
+        "events": "Eventos personalizados y objetivos",
+        "funnel": "Embudo: {name}",
+        "funnelUnnamed": "Sin nombre",
         "direct": "Directo o desconocido",
         "disconnectBody": "Se eliminan la conexión y su clave. Las nuevas auditorías dejan de leer esta fuente. Las auditorías terminadas conservan sus cifras.",
         "connect": "Ver todas las fuentes de analítica",
-        "keyEntry": "Introduces las claves y los tokens en una ventana de Composio. Sokosumi no los guarda.",
-        "audits": "Las nuevas auditorías completas leen el sitio que elijas para Plausible, Vercel o Cloudflare. El informe puede mostrar esas cifras a todas las personas que puedan abrirlo."
+        "keyEntry": "Sokosumi comprueba cada clave con su proveedor, la guarda cifrada y no vuelve a mostrarla.",
+        "form": {
+          "label": "Clave de {provider}",
+          "key": "Clave de API o token",
+          "address": "Dirección de Umami",
+          "addressHelp": "La dirección https donde abres Umami. Para Umami Cloud escribe cloud.umami.is.",
+          "save": "Guardar clave",
+          "replace": "Sustituir clave"
+        },
+        "audits": "Las nuevas auditorías completas leen el sitio que elijas para Plausible, Umami, Vercel o Cloudflare. El informe puede mostrar esas cifras a todas las personas que puedan abrirlo."
       }
     },
     "AdDataConsent": {

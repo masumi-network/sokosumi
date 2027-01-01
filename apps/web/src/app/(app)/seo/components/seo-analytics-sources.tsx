@@ -4,6 +4,7 @@ import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import {
   ArrowLeftRight,
   Check,
+  KeyRound,
   MoreHorizontal,
   TriangleAlert,
   Unplug,
@@ -38,6 +39,7 @@ import {
 } from "@/lib/seo/connection-provider";
 import { cn } from "@/lib/utils";
 import { SeoConnectionButton } from "./seo-connection-button";
+import { SeoKeyForm } from "./seo-key-form";
 import {
   type SeoStatisticsForm,
   SeoStatisticsSource,
@@ -100,8 +102,7 @@ export function SeoAnalyticsSources({
           key={provider}
           provider={provider}
           measures={t(`webAnalytics.measures.${provider}`)}
-          // The window asks for the key at once, so the reader has to know it before the press.
-          needs={t(`webAnalytics.key.${provider}`)}
+          keyProvider={provider}
           disconnectBody={t("webAnalytics.disconnectBody")}
         >
           {(version) => (
@@ -120,7 +121,7 @@ export function SeoAnalyticsSources({
 function SourceRow({
   provider,
   measures,
-  needs,
+  keyProvider,
   disconnectBody,
   switchable = false,
   focused = false,
@@ -129,8 +130,8 @@ function SourceRow({
 }: {
   provider: SeoConnectionProvider;
   measures: string;
-  /** What the reader needs at hand to connect this source. */
-  needs?: string;
+  /** Set for a source that a key connects: its form opens in the row. */
+  keyProvider?: SeoKeyProvider;
   disconnectBody: string;
   /** The source has an account the reader can switch. */
   switchable?: boolean;
@@ -145,6 +146,7 @@ function SourceRow({
   const model = useSeoConnection(provider);
   const [menu, setMenu] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [entering, setEntering] = useState(false);
   const row = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const confirmed = useRef(false);
@@ -165,6 +167,11 @@ function SourceRow({
       : connection?.status === "not_connected"
         ? "connections.notConnected"
         : null;
+  const openForm = () => {
+    model.clearError();
+    setMenu(false);
+    setEntering(true);
+  };
   return (
     <section
       ref={row}
@@ -204,20 +211,27 @@ function SourceRow({
             <p className="text-muted-foreground wrap-anywhere text-xs">
               {seoConnectionAccount(connection)?.email ?? measures}
             </p>
-            {needs && !connected && connection?.status !== "unavailable" ? (
-              <p className="text-muted-foreground mt-0.5 text-xs">{needs}</p>
+            {/* The reader has to know the key before the press. The form repeats it at the field. */}
+            {keyProvider &&
+            !entering &&
+            !connected &&
+            connection?.status !== "unavailable" ? (
+              <p className="text-muted-foreground mt-0.5 text-xs">
+                {t(`webAnalytics.key.${keyProvider}`)}
+              </p>
             ) : null}
           </div>
           {/* A switch of a connected account waits in a window: the row offers to start again. */}
-          {connected && !connecting ? null : (
+          {entering || (connected && !connecting) ? null : (
             <SeoConnectionButton
               provider={provider}
               connectLabel={t("connections.connectShort")}
               compact
               model={model}
+              onConnect={keyProvider && openForm}
             />
           )}
-          {saved && !connecting ? (
+          {saved && !connecting && !entering ? (
             <DropdownMenu
               open={menu && !busy}
               // A press during a change must not open the menu when the change ends.
@@ -238,7 +252,20 @@ function SourceRow({
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuContent
+                align="end"
+                className="w-56"
+                // The form that opens takes the focus itself.
+                onCloseAutoFocus={(event) => {
+                  if (entering) event.preventDefault();
+                }}
+              >
+                {keyProvider && connected ? (
+                  <DropdownMenuItem onSelect={openForm}>
+                    <KeyRound />
+                    {t("webAnalytics.form.replace")}
+                  </DropdownMenuItem>
+                ) : null}
                 {switchable && connected ? (
                   <DropdownMenuItem
                     onSelect={() => {
@@ -263,7 +290,18 @@ function SourceRow({
             </DropdownMenu>
           ) : null}
         </div>
-        {model.error ? (
+        {keyProvider && entering ? (
+          <SeoKeyForm
+            provider={keyProvider}
+            model={model}
+            onClose={() => {
+              model.clearError();
+              setEntering(false);
+              // The form leaves with its focus: the row stays.
+              row.current?.focus();
+            }}
+          />
+        ) : model.error ? (
           <p role="alert" className="text-destructive text-sm">
             {model.error}
           </p>
