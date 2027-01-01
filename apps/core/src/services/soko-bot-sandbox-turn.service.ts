@@ -354,7 +354,6 @@ export async function startSandboxTurn(
   };
 }
 
-/** A Sokosumi tool call from the runner, executed and receipted by Core. */
 /**
  * A Core tool for the sandbox: the model's call, or a script's when there is
  * no `toolCallId`. A script's call gets its own id and the bare result.

@@ -2364,7 +2364,6 @@ export function assignCmoHookOpeners<
   return result;
 }
 
-/** Concise one-line format directive for Step 3B calendar planning or Step 5A/5B prompts. */
 /**
  * cmo-v45: recipes whose labels writers printed as the post. Every writer in
  * a 30-post test printed "You decide:" and "We handle:" verbatim.
@@ -2382,6 +2381,7 @@ export function cmoPlainLabelBlueprint(
   return recipe ? { ...blueprint, recipe } : blueprint;
 }
 
+/** Concise one-line format directive for Step 3B calendar planning or Step 5A/5B prompts. */
 export function formatBlueprintDirective(
   blueprint: CmoPostFormatBlueprint,
   options?: {

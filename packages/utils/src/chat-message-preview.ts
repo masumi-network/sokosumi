@@ -610,14 +610,6 @@ function previewOfReadable(
   return capPreview(named);
 }
 
-/**
- * The name a mention token stands for: `@` and the name, or nothing at all.
- *
- * A token carries a key and a slug. The slug is a lowercased, hyphenated,
- * ascii-only rewrite of a name, so it is a second spelling of the name the
- * room prints and stands in when the lookup finds none. A token left with
- * neither says nothing, because the id it carries means nothing to a reader.
- */
 /** Two spellings of one word, read without the dashes either one carries. */
 function sameSpelling(one: string, other: string): boolean {
   return (
@@ -649,6 +641,14 @@ export function canonicalUuidSpelling(key: string): string | null {
   return `${lower.slice(0, 8)}-${lower.slice(8, 12)}-${lower.slice(12, 16)}-${lower.slice(16, 20)}-${lower.slice(20)}`;
 }
 
+/**
+ * The name a mention token stands for: `@` and the name, or nothing at all.
+ *
+ * A token carries a key and a slug. The slug is a lowercased, hyphenated,
+ * ascii-only rewrite of a name, so it is a second spelling of the name the
+ * room prints and stands in when the lookup finds none. A token left with
+ * neither says nothing, because the id it carries means nothing to a reader.
+ */
 function whoAMentionNames(
   key: string,
   slug: string,

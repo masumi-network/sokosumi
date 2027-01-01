@@ -654,12 +654,6 @@ export function buildTalkingVideoInput(input: {
   };
 }
 
-/**
- * Bold white words, two at a time, the spoken one in yellow. On this endpoint a
- * positive `y_offset` lifts bottom captions and 200 is its most: about three
- * quarters of the frame's height, which is still below TikTok's safe area.
- * Core's own edit places them inside it; this is the fallback's best.
- */
 /** A five-second vertical clip with nothing written in it. */
 export function buildTalkingVideoBrollInput(input: {
   prompt: string;
@@ -690,6 +684,12 @@ export function buildTalkingVideoCutoutInput(input: {
   return { video_url: input.videoUrl, output_codec: "h264" };
 }
 
+/**
+ * Bold white words, two at a time, the spoken one in yellow. On this endpoint a
+ * positive `y_offset` lifts bottom captions and 200 is its most: about three
+ * quarters of the frame's height, which is still below TikTok's safe area.
+ * Core's own edit places them inside it; this is the fallback's best.
+ */
 export function buildTalkingVideoCaptionInput(input: {
   videoUrl: string;
   languageCode: string;

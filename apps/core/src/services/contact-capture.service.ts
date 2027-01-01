@@ -190,12 +190,12 @@ export interface CaptureLimits {
   xIntervalMs: number;
   /** Followers change slowly: read from the newest once a day. */
   xFollowsIntervalMs: number;
-  /** DM events the first, cheap read asks for. */
   /**
    * DM calls per run, of `xCallsPerRun`: a busy account's walk goes on next
    * run, and the rest stays for the follower walk.
    */
   xDmCallsPerRun: number;
+  /** DM events the first, cheap read asks for. */
   xDmProbeSize: number;
   /** DM events per page once the newest one is new. */
   xDmPageSize: number;
@@ -2377,7 +2377,6 @@ async function recordXFollows(
 export const X_DM_ACCESS_ERROR =
   "X does not let your assistant read your direct messages. Reconnect X and allow messages.";
 
-/** X answered a DM read with a permission error, not a passing failure. */
 /** How long a DM walk may go on from a saved page token. */
 const X_WALK_MAX_AGE_MS = DAY_MS;
 
@@ -2390,6 +2389,7 @@ function isXPageTokenRefusal(error: unknown): boolean {
   );
 }
 
+/** X answered a DM read with a permission error, not a passing failure. */
 function isXDmRefusal(error: unknown): boolean {
   return (
     error instanceof SokoBotIntegrationError &&

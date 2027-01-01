@@ -8,7 +8,6 @@ import {
 import { ownerDirectReader, ownerDirectWhere } from "./acting-scope";
 import { type RuntimeOperations } from "./operations";
 
-/** Everything a project manager needs to act on a Task without opening it. */
 /**
  * Rooms the bot itself belongs to. Membership is the whole authorization
  * boundary here: the bot is a Soko Bot in chat, so it sees exactly the

@@ -158,11 +158,6 @@ function extractionReasonForTreatment(
 }
 
 /**
- * Normalize decoded text: strip a BOM, unify newlines, drop control
- * characters that would poison a tsvector, and collapse runs of blank lines.
- * Content is data — nothing here is interpreted, executed or followed.
- */
-/**
  * C0 controls and DEL become spaces. Done by code point rather than by a
  * regular expression so the literal control bytes never enter this source.
  */
@@ -176,6 +171,11 @@ function stripControlCharacters(value: string): string {
   return out;
 }
 
+/**
+ * Normalize decoded text: strip a BOM, unify newlines, drop control
+ * characters that would poison a tsvector, and collapse runs of blank lines.
+ * Content is data — nothing here is interpreted, executed or followed.
+ */
 export function normalizeExtractedText(raw: string): string {
   const withoutBom = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
   return stripControlCharacters(withoutBom.replace(/\r\n?/gu, "\n"))

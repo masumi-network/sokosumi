@@ -11,6 +11,9 @@ export const TOOL_CALL_STALE_MS = 2 * 60 * 1_000;
 
 export const TOOL_CALLS_PER_FIFTEEN_MINUTES = 64;
 
+/** Exa searches one turn may run: a full research uses about twenty-five. */
+export const EXA_SEARCHES_PER_TURN = 30;
+
 /**
  * Core tools that only read. They get their own, larger budget: a script
  * paging three years of mail reads thousands of times, and a six-hour CRM run
@@ -18,9 +21,6 @@ export const TOOL_CALLS_PER_FIFTEEN_MINUTES = 64;
  * background run, a provider refresh) counts against the turn's limit; sandbox
  * tools are recorded but not counted.
  */
-/** Exa searches one turn may run: a full research uses about twenty-five. */
-export const EXA_SEARCHES_PER_TURN = 30;
-
 export const CORE_READ_CAPABILITIES: readonly SokoBotCapability[] =
   SOKO_BOT_CAPABILITIES.filter(
     (capability) =>

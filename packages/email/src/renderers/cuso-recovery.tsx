@@ -12,13 +12,6 @@ import type {
 
 const SCOPE = "cusoRecovery";
 
-/**
- * A recovery email (docs/features/cmo-recovery-emails.md): Cuso's own subject
- * and words to the founder who hired him, about a step of hiring that waits.
- * Core checked the words; this adds the one button to the step and the way
- * to turn the reminders off. It starts an Email thread, so a reply reaches
- * Cuso. Nothing in it names or links Sokosumi.
- */
 /** The footer of every recovery email: the way to turn them off. */
 export function RecoveryOffNote({
   href,
@@ -37,6 +30,13 @@ export function RecoveryOffNote({
   );
 }
 
+/**
+ * A recovery email (docs/features/cmo-recovery-emails.md): Cuso's own subject
+ * and words to the founder who hired him, about a step of hiring that waits.
+ * Core checked the words; this adds the one button to the step and the way
+ * to turn the reminders off. It starts an Email thread, so a reply reaches
+ * Cuso. Nothing in it names or links Sokosumi.
+ */
 export async function renderCusoRecoveryEmail(
   props: CusoRecoveryEmailProps,
 ): Promise<RenderedEmailWithText> {

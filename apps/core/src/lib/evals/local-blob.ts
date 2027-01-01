@@ -361,7 +361,6 @@ export async function presignUrl(
   return { presignedUrl: `${urlOf(pathname)}?grant=${id}` };
 }
 
-/** The bytes of a stand-in URL, for the outbound guard; null when absent. */
 /**
  * A signed upload to a stand-in URL (Core's upload grant hands the runner a
  * PUT URL): stores the bytes at that URL's pathname, as Blob would.
@@ -401,6 +400,7 @@ export async function writeLocalBlob(
   return stored;
 }
 
+/** The bytes of a stand-in URL, for the outbound guard; null when absent. */
 export async function readLocalBlob(
   url: string,
 ): Promise<{ bytes: Buffer; contentType: string } | null> {

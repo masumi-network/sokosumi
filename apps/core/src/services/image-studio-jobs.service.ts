@@ -653,12 +653,12 @@ export interface CreateImageJobInput {
   settings: ImageJobSettings;
   /** Assets whose bytes become references. Empty means text-to-image. */
   referenceAssetIds: string[];
+  /** Number of leading file references selected from the brand kit. */
+  brandReferenceCount?: number;
   /**
    * Files in this workspace sent as references after the assets: a brand's
    * product photos. The caller checks the person may open them.
    */
-  /** Number of leading file references selected from the brand kit. */
-  brandReferenceCount?: number;
   referenceFileIds?: string[];
   /** The REST caller, whose file access must be checked for new requests. */
   referenceFileActor?: FileActor;
@@ -3588,13 +3588,6 @@ export async function talkingVideoShowsSite(
 }
 
 /**
- * Create (or replay) a talking video job and, when this caller owns the lease,
- * send it. The same row, lease, quote and settlement as every studio job.
- *
- * The quote comes from the script, because the video is as long as the voice
- * and the voice is not made until the job is sent.
- */
-/**
  * The shapes a new video is made in: the first is the job itself, the rest
  * are cut from its parts once it is delivered. Vertical when none are named.
  */
@@ -3618,6 +3611,13 @@ function wantedShapes(
   };
 }
 
+/**
+ * Create (or replay) a talking video job and, when this caller owns the lease,
+ * send it. The same row, lease, quote and settlement as every studio job.
+ *
+ * The quote comes from the script, because the video is as long as the voice
+ * and the voice is not made until the job is sent.
+ */
 export async function createTalkingVideoJob(input: CreateTalkingVideoJobInput) {
   const access = await requireProjectAccess({
     projectId: input.projectId,

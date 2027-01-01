@@ -119,15 +119,6 @@ export async function ensureEvidenceScope(
  */
 
 /**
- * The authorization predicate, as SQL, over `file_resource fr` joined to its
- * `file_evidence_scope fes`. Retrieval applies this *before* any limit, so a
- * budget can only ever return fewer authorized rows — never a wider scope.
- *
- * Each arm restates the canonical gate rather than trusting a catalog column:
- * a personal store belongs to its owner, an organization store to a member of
- * the active organization, and a task output follows current task visibility.
- */
-/**
  * A uuid as Postgres will accept it, for guarding a cast on a text column.
  */
 const UUID_TEXT_PATTERN =
@@ -168,6 +159,15 @@ function hiddenDataRoomSql(
   )`;
 }
 
+/**
+ * The authorization predicate, as SQL, over `file_resource fr` joined to its
+ * `file_evidence_scope fes`. Retrieval applies this *before* any limit, so a
+ * budget can only ever return fewer authorized rows — never a wider scope.
+ *
+ * Each arm restates the canonical gate rather than trusting a catalog column:
+ * a personal store belongs to its owner, an organization store to a member of
+ * the active organization, and a task output follows current task visibility.
+ */
 export function buildAuthorizedResourceSql(input: {
   workspaceId: string;
   actor: FileActor;

@@ -408,12 +408,6 @@ export async function postChat(
 }
 
 /**
- * Everything that can refuse an image before anything is sent: an owner
- * chat turn, a Project the owner can open, and a price within maxCredits.
- * `executeTool` runs it before the external-effect reservation, so a
- * refusal is recorded as rejected rather than as an unknown outcome.
- */
-/**
  * Spending credits on media and replying in the brand's name need a person
  * asking in chat. Cuso's own routines are the exception once the owner
  * approved his plan: it lists the media, and the daily run makes it and
