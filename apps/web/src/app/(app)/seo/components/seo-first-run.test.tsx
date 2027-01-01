@@ -834,7 +834,6 @@ describe("SEO audit first run", () => {
     expect(
       screen.getAllByRole("button", { name: "Connect Google" }),
     ).toHaveLength(1);
-    expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
   });
 
   it("keeps the Google step current while the free first check waits to start", async () => {
@@ -902,7 +901,6 @@ describe("SEO audit first run", () => {
     expect(primaryButtons(setup)).toEqual(["Run full audit"]);
     // The connected account is a completed step; the check is the primary action.
 
-    expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
     expect(
       screen.queryByRole("heading", { name: copy.agent.nextTitle }),
     ).toBeNull();
@@ -945,7 +943,6 @@ describe("SEO audit first run", () => {
     });
     await renderWorkspace(workspace);
     // The check needs no more input, so the wait is the time for the statistics.
-    expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
     const setup = screen.getByTestId("seo-setup");
     // The settings are in the account card's menu: no second button stands under the card.
     expect(
@@ -1072,7 +1069,6 @@ describe("SEO audit first run", () => {
       expect(
         screen.queryByRole("button", { name: "Ask the SEO agent" }),
       ).toBeNull();
-      expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
       expect(screen.queryByTestId("seo-agent-statistics")).toBeNull();
     },
   );
@@ -1154,7 +1150,6 @@ describe("SEO audit first run", () => {
     expect(
       await screen.findByText(copy.agent.analyticsNotice.title),
     ).toBeVisible();
-    expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
   });
 
   it("asks for the account on the Traffic tab while no account is connected", async () => {
@@ -1168,7 +1163,7 @@ describe("SEO audit first run", () => {
       }),
     });
     await renderWorkspace(workspace, "?tab=traffic");
-    // The sentence names the button under it ("Set up statistics"), not the button of the Agent banner.
+    // The sentence names the button under it ("Set up statistics").
     expect(
       await screen.findByText(copy.overview.trafficSetupBody),
     ).toBeVisible();

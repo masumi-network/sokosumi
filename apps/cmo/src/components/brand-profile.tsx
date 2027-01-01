@@ -25,7 +25,6 @@ interface OffersProps {
   onSave: (brain: BrandBrain) => Promise<void>;
 }
 
-/** One idea: its name on the left, the answer on the right. */
 /**
  * What the business sells and what it costs, the main offer first: every
  * plan is built on it. Older Brand Brains only name their products.
@@ -635,23 +634,17 @@ export function ownerFinding(
 export function AskForm({
   cta,
   placeholder,
-  optional = false,
-  autoFocus = false,
   inputId,
   sentNote = `Sent. ${AGENT_NAME} updates the Brand Brain in about half a minute.`,
   onAsk,
-  onCancel,
 }: {
   cta: string;
   placeholder: string;
-  optional?: boolean;
-  autoFocus?: boolean;
   /** Ties the input to a visible label, which then names it. */
   inputId?: string;
   sentNote?: string;
   /** Returns a refusal message when the server declined the note, else null/void. */
   onAsk: (text: string) => Promise<string | null | void>;
-  onCancel?: () => void;
 }) {
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
@@ -672,7 +665,7 @@ export function AskForm({
         // there without an input event reaching the state.
         const value = String(form.get("ask") ?? "").trim();
         setText(value);
-        if (!value && !optional) return;
+        if (!value) return;
         setError(null);
         try {
           const refused = await onAsk(value);
@@ -693,20 +686,10 @@ export function AskForm({
         id={inputId}
         placeholder={placeholder}
         aria-label={inputId ? undefined : placeholder}
-        autoFocus={autoFocus}
       />
       <SubmitButton className="button button-secondary button-small">
         {cta}
       </SubmitButton>
-      {onCancel ? (
-        <button
-          type="button"
-          className="button button-ghost button-small"
-          onClick={onCancel}
-        >
-          Cancel
-        </button>
-      ) : null}
       {error ? (
         <p className="alert" role="alert">
           {error}

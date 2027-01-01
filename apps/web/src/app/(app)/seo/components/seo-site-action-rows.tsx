@@ -42,13 +42,11 @@ const MAX_RESEARCH_URLS = 3;
 function SeoSiteActionRow({
   rail,
   title,
-  titleLang,
   meta,
   onOpen,
 }: {
   rail: string;
   title: string;
-  titleLang?: string;
   meta: string;
   onOpen: () => void;
 }) {
@@ -71,9 +69,7 @@ function SeoSiteActionRow({
           )}
         />
         <span className="min-w-0 flex-1 space-y-0.5">
-          <span lang={titleLang} className="block font-medium break-words">
-            {title}
-          </span>
+          <span className="block font-medium break-words">{title}</span>
           <span className="text-muted-foreground block text-xs tabular-nums break-words">
             {meta}
           </span>

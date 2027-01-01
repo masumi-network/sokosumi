@@ -14,7 +14,6 @@ export type ShareStrategyResult = {
 interface ShareStrategyButtonProps {
   onShare: () => Promise<ShareStrategyResult>;
   disabled?: boolean;
-  small?: boolean;
 }
 
 /**
@@ -24,7 +23,6 @@ interface ShareStrategyButtonProps {
 export function ShareStrategyButton({
   onShare,
   disabled = false,
-  small = false,
 }: ShareStrategyButtonProps) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -63,7 +61,7 @@ export function ShareStrategyButton({
     <span className="share-strategy-wrap">
       <button
         type="button"
-        className={`button button-ghost${small ? " button-small" : ""}`}
+        className="button button-ghost"
         disabled={disabled || busy}
         onClick={() => void handleShare()}
       >

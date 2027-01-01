@@ -811,7 +811,7 @@ export function SokoBotConsole({
                 >
                   {usage ? (
                     <HolderPanel>
-                      <UsageSummary usage={usage} detailed />
+                      <UsageSummary usage={usage} />
                     </HolderPanel>
                   ) : (
                     loadError("Usage")

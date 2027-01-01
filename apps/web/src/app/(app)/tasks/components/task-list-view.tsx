@@ -139,8 +139,6 @@ function TaskListRow({
               tags={task.tags}
               showManualTopics={!compact}
               workspaceTags={task.workspaceTags}
-              compact
-              quiet
               inLink
             />
           </span>

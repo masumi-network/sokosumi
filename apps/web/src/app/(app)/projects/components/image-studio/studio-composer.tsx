@@ -77,20 +77,18 @@ function chipClass(active: boolean, disabled = false): string {
   );
 }
 
+/** Share of the prompt limit at which the character count shows. */
+const COUNT_VISIBLE_FROM = 0.9;
+
 /**
  * The composer's disclosure triggers.
  *
  * `h-8` and `text-sm` are what `size="sm"` on this app's Button already means,
  * so a summary is the same height and the same type size as any other small
  * control in the product; the override is only the muted colour and the width
- * cap. They used to be `text-xs`, which made the row that describes the
- * purchase a step smaller than every other control on the page for no reason
- * anyone could name. Emphasis is still carried where it belongs — these are
+ * cap. Emphasis is still carried where it belongs — these are
  * `ghost` and Generate is `primary`.
  */
-/** Share of the prompt limit at which the character count shows. */
-const COUNT_VISIBLE_FROM = 0.9;
-
 const TRIGGER_CLASS =
   "text-muted-foreground hover:text-foreground h-8 max-w-[min(16rem,100%)] min-w-0 gap-1.5 px-2 text-sm font-medium";
 
@@ -1186,7 +1184,6 @@ export function StudioComposer({
           </div>
         }
         className={STUDIO_COMPOSER_GUTTER_CLASS}
-        withOuterPadding={false}
         withSafeAreaPadding
       >
         <Textarea

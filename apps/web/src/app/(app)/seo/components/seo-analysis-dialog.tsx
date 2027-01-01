@@ -294,7 +294,6 @@ export function SeoAnalysisDialog({
                 model.filters.scopeId ? form.workspace.scope.name : null
               }
               allPageCount={form.allPageCount}
-              market={null}
               devices={[]}
               keywords={null}
               className={
@@ -404,8 +403,6 @@ export function SeoAnalysisDialog({
                   model.filters.scopeId ? form.workspace.scope.name : null
                 }
                 allPageCount={form.allPageCount}
-                // Its fields are right below.
-                market={null}
                 pageUrl={monitor ? auditedPage?.url : undefined}
                 devices={picksDevices ? form.devices : []}
                 keywords={form.wantsKeywords && !full ? market.keywords : null}

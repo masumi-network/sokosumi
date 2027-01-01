@@ -61,13 +61,11 @@ export function MobileStackedMenuAction({
   label,
   testId,
   onClick,
-  chevron = true,
 }: {
   icon: ReactElement;
   label: string;
   testId: string;
   onClick: () => void;
-  chevron?: boolean;
 }): ReactElement {
   return (
     <Button
@@ -82,9 +80,6 @@ export function MobileStackedMenuAction({
         {icon}
         <span className="truncate">{label}</span>
       </span>
-      {chevron ? (
-        <ChevronRight className="size-4 shrink-0 opacity-60" aria-hidden />
-      ) : null}
     </Button>
   );
 }

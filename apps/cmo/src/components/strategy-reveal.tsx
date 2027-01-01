@@ -321,7 +321,6 @@ export function ChannelPlan({ strategy, seoHref }: ChannelPlanProps) {
   );
 }
 
-/** "Qualified intro calls" becomes "More qualified intro calls"; a verb stays. */
 /**
  * The plan's business outcome in words. Older plans named a metric instead,
  * and the oldest only goals.
@@ -333,6 +332,7 @@ export function outcomeLine(strategy: Strategy): string {
   return strategy.goals[0] ?? "";
 }
 
+/** "Qualified intro calls" becomes "More qualified intro calls"; a verb stays. */
 export function goalLine(metric: string): string {
   return /^(more|increase|grow|get|win|reach|raise|boost)\b/i.test(metric)
     ? metric

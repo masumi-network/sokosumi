@@ -9,16 +9,14 @@ interface LocalDayProps {
   at: Date | string;
   /** The zone the server writes the day in; it cannot know the reader's. */
   serverZone: string | null;
-  /** A run's start: the day with its time, "Monday 23 November at 09:00". */
-  time?: boolean;
 }
 
-/** A day as the reader's own clock has it: "Monday 23 November". */
-export function LocalDay({ at, serverZone, time = false }: LocalDayProps) {
+/** A run's start on the reader's own clock: "Monday 23 November at 09:00". */
+export function LocalDay({ at, serverZone }: LocalDayProps) {
   const text = useSyncExternalStore(
     never,
-    () => runDay(at, undefined, { time }),
-    () => runDay(at, serverZone ?? "UTC", { time }),
+    () => runDay(at, undefined, { time: true }),
+    () => runDay(at, serverZone ?? "UTC", { time: true }),
   );
   return <time dateTime={new Date(at).toISOString()}>{text}</time>;
 }

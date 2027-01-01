@@ -150,9 +150,9 @@ interface TodayPageProps {
     channel: string,
     mode: "manual" | "dismissed" | "parked",
   ) => Promise<string | null>;
-  /** Marks a post the owner put up himself as posted, or takes it back. */
   /** Starts making posts by hand again after a quiet week. */
   onResumeByHand?: () => Promise<string | null>;
+  /** Marks a post the owner put up himself as posted, or takes it back. */
   onMarkPosted?: MarkPosted;
   /** A post to open first, from the link on the owner's phone. */
   initialPostId?: string | null;

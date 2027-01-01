@@ -20,7 +20,7 @@ const usage: SokoBotUsage = {
   totalCredits: 147,
 };
 
-function renderUsage(detailed: boolean) {
+function renderUsage() {
   return render(
     <NextIntlClientProvider
       locale="en"
@@ -28,30 +28,22 @@ function renderUsage(detailed: boolean) {
       messages={messages}
       formats={createFormats("h12")}
     >
-      <UsageSummary usage={usage} detailed={detailed} />
+      <UsageSummary usage={usage} />
     </NextIntlClientProvider>,
   );
 }
 
 describe("UsageSummary", () => {
-  it("shows one total with its split, and tokens, without model cost", () => {
-    renderUsage(false);
+  it("shows one total with its split, tokens, model cost and turns", () => {
+    renderUsage();
 
     expect(screen.getByText("147")).toBeTruthy();
     expect(
       screen.getByText(
-        "31 by the assistant itself · 116 on Coworkers and Agents",
+        /31 by the assistant itself · 116 on Coworkers and Agents · .*12 turns/,
       ),
     ).toBeTruthy();
     expect(screen.getByText("40,000 in · 2,000 out")).toBeTruthy();
-    expect(screen.queryByText("Model cost")).toBeNull();
-    expect(screen.queryByText(/12 turns/)).toBeNull();
-  });
-
-  it("adds the model cost and turn count when detailed", () => {
-    renderUsage(true);
-
     expect(screen.getByText("Model cost")).toBeTruthy();
-    expect(screen.getByText(/over 12 turns/)).toBeTruthy();
   });
 });

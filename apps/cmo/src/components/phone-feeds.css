@@ -354,11 +354,6 @@
   overflow-wrap: anywhere;
 }
 
-.mw-text.big {
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
 img.mw-img {
   width: 100%;
   object-fit: cover;

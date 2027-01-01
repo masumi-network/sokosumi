@@ -97,7 +97,7 @@ function auditSchedule(audit: CmoSeo["audit"], timeZone: string) {
     "Running now. Results show here in a few minutes."
   ) : audit.nextRunAt ? (
     <>
-      Next audit: <LocalDay at={audit.nextRunAt} serverZone={timeZone} time />.
+      Next audit: <LocalDay at={audit.nextRunAt} serverZone={timeZone} />.
     </>
   ) : (
     "Runs once a week."
@@ -135,7 +135,7 @@ function AuditCard({ seo, timeZone }: { seo: CmoSeo; timeZone: string }) {
           {audit.retryAt ? (
             <>
               It runs again on{" "}
-              <LocalDay at={audit.retryAt} serverZone={timeZone} time />.
+              <LocalDay at={audit.retryAt} serverZone={timeZone} />.
             </>
           ) : audit.failedTries > 1 ? (
             `It failed ${audit.failedTries} times in a row, so the next try is the weekly audit.`

@@ -245,24 +245,6 @@ function ChannelExplainer({
 }
 
 /**
- * The columns, named at the top of an open group and once over the rows that
- * answer on the card.
- *
- * Every row right-aligns its cells into the same three columns, so one line of
- * names over them names every cell under it. The names are where the
- * explanation belongs: a channel means the same thing on every kind under it.
- *
- * Each name holds the width of the column it sits over, so the word and the
- * cells under it share both edges. Under the line is the rule the rows are
- * divided by, which is what makes it read as a head rather than as a gap.
- *
- * The left column is named too, over the names rather than over cells. Three
- * words crowded against the right edge of an otherwise empty band read as
- * something that fell off the row above; named on both sides, the band is a
- * head. A phone has no width to spare for the word, and the names of the
- * columns need what there is, so there it is left out.
- */
-/**
  * The one name on the page whose explanation is up.
  *
  * Held over every legend rather than inside one, because the page draws a
@@ -316,6 +298,24 @@ export function ChannelLegendScope({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * The columns, named at the top of an open group and once over the rows that
+ * answer on the card.
+ *
+ * Every row right-aligns its cells into the same three columns, so one line of
+ * names over them names every cell under it. The names are where the
+ * explanation belongs: a channel means the same thing on every kind under it.
+ *
+ * Each name holds the width of the column it sits over, so the word and the
+ * cells under it share both edges. Under the line is the rule the rows are
+ * divided by, which is what makes it read as a head rather than as a gap.
+ *
+ * The left column is named too, over the names rather than over cells. Three
+ * words crowded against the right edge of an otherwise empty band read as
+ * something that fell off the row above; named on both sides, the band is a
+ * head. A phone has no width to spare for the word, and the names of the
+ * columns need what there is, so there it is left out.
+ */
 export function ChannelLegend({
   pushBlock,
   named,

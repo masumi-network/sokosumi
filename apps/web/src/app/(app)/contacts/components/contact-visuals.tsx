@@ -113,13 +113,10 @@ export const CONTACT_AVATAR_FILL_CLASS =
   "[&_[data-slot=avatar-fallback]]:bg-quaternary [&_[data-slot=avatar-fallback]]:text-foreground";
 
 /**
- * A contact's initials in a neutral circle; an organization or shared inbox
- * gets a building in a rounded square instead, so it never passes for a person.
- */
-/**
  * A person's photo: the one saved on the contact, else their Gravatar, else
  * their initials. Gravatar answers 404 for an address it does not know, so
- * the initials show instead of a generic face.
+ * the initials show instead of a generic face. An organization or shared inbox
+ * gets a building in a rounded square, so it never passes for a person.
  */
 export function ContactAvatar({
   name,

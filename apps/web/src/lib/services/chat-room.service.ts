@@ -583,12 +583,12 @@ export const chatRoomService = (() => {
     },
   );
 
-  /** One page of the reader's unread Threads across rooms (SOK-1159). */
   /** The reader's important unread messages, one per room, last 24 hours. */
   async function listImportantMessages(): Promise<ChatCatchUpItem[]> {
     return (await coreClient.getChatImportantMessages()).data;
   }
 
+  /** One page of the reader's unread Threads across rooms (SOK-1159). */
   async function listUnreadThreads(options?: {
     cursor?: string;
   }): Promise<ChatUnreadThreadsPage> {
