@@ -46,7 +46,7 @@ export interface RefundInput {
    * type, which also refuses a second refund of the same record.
    */
   referenceId: string;
-  /** Names the record in the error for a charge with no member, e.g. `Task payment claim <id>`. */
+  /** Names the record in the error for a charge with no payer, e.g. `Task payment claim <id>`. */
   record?: string;
 }
 
@@ -70,8 +70,8 @@ export async function refund(input: RefundInput): Promise<string | null> {
   const { tx, charge, referenceId, record } = input;
   // A refusing scope throws here, before anything is written.
   if (!chargesCredits(input.scope.network)) return null;
-  const actorUserId = charge.userId;
-  if (actorUserId === null) {
+  // An Organization charge can have no member (ADR 0057); a personal one cannot.
+  if (charge.userId === null && charge.organizationId === null) {
     throw new Error(
       record
         ? `${record} spend transaction is missing userId`
@@ -80,7 +80,7 @@ export async function refund(input: RefundInput): Promise<string | null> {
   }
   return await createCompensatingRefund(tx, {
     amount: charge.amount * -1n,
-    actorUserId,
+    actorUserId: charge.userId,
     organizationId: charge.organizationId,
     referenceId,
     consumptions: charge.creditConsumptions,

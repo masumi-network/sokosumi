@@ -1278,7 +1278,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       );
 
       it(
-        "refuses an Organization pool charge with no member",
+        "gives an Organization pool charge with no member back, except through x402",
         () =>
           withWorld(async (world) => {
             const payer = await world.organization("Organization", "none");
@@ -1289,10 +1289,27 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
               { userId: null },
             );
             const id = await world.record(kind, "record", payer, chargeId);
-            expectCase(
-              name("a pool charge with no member"),
-              await observe(loaded, world, refundOf(kind, id)),
-            );
+            // The x402 action audit needs a charged user, so it still refuses.
+            if (kind === "x402") {
+              expectCase(
+                name("a pool charge with no member"),
+                await observe(loaded, world, refundOf(kind, id)),
+              );
+              return;
+            }
+            const before = await world.rows();
+            const known = new Set(before.transactions.map((row) => row.id));
+            await refundOf(kind, id)();
+            const { transactions } = await world.rows();
+            expect(
+              transactions.filter((row) => !known.has(row.id)),
+            ).toMatchObject([
+              {
+                amount: CREDIT,
+                userId: null,
+                organizationId: payer.organizationId,
+              },
+            ]);
           }),
         CASE_TIMEOUT,
       );
