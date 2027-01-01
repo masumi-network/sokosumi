@@ -146,6 +146,36 @@ describe("runExaAgent", () => {
     expect(body.userIdentifier).toBe("fundraising-03d70dc0-f302");
   });
 
+  it.each([
+    [400, "ExaNotStartedError"],
+    [402, "ExaNotStartedError"],
+    [429, "ExaNotStartedError"],
+    [408, "ExaUnavailableError"],
+    [500, "ExaUnavailableError"],
+    [504, "ExaUnavailableError"],
+  ])("after a %i to the start request, throws %s", async (status, name) => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(response(status, {}));
+    const error = await runExaAgent(
+      { query: "x", effort: "low", outputSchema: {} },
+      { fetchImpl },
+    ).catch((caught: unknown) => caught);
+    expect((error as Error).constructor.name).toBe(name);
+  });
+
+  it("does not read a missing cost as free", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(response(200, { id: "r", status: "completed" }));
+    await expect(
+      runExaAgent(
+        { query: "x", effort: "low", outputSchema: {} },
+        { fetchImpl },
+      ),
+    ).resolves.toMatchObject({ costUsd: null });
+  });
+
   it("refuses without a key", async () => {
     env.EXA_API_KEY = undefined;
     await expect(

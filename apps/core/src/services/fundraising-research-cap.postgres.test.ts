@@ -26,7 +26,12 @@ vi.mock("@/config/env", async (importOriginal) => {
 });
 
 import prisma from "@/lib/db/prisma";
-import { type ExaAgentRunResult, ExaRunStartedError } from "@/lib/exa-agent";
+import {
+  type ExaAgentRunResult,
+  ExaNotStartedError,
+  ExaRunFailedError,
+  runExaAgent,
+} from "@/lib/exa-agent";
 import { ExaUnavailableError } from "@/lib/soko-bot/exa";
 import {
   createContactList,
@@ -68,7 +73,7 @@ async function spentUsd() {
   return (sum._sum.costUsdMicros ?? 0) / 1_000_000;
 }
 
-async function spend(usd: number) {
+async function spend(usd: number, createdAt?: Date) {
   await prisma.contactPeopleSearch.create({
     data: {
       workspaceId,
@@ -77,6 +82,7 @@ async function spend(usd: number) {
       found: 0,
       costUsdMicros: usd * 1_000_000,
       createdByUserId: userId,
+      ...(createdAt && { createdAt }),
     },
   });
 }
@@ -173,10 +179,11 @@ describe.runIf(enabled)("the research cap on PostgreSQL", () => {
   });
 
   it.each([
-    ["no run started", new ExaUnavailableError("refused"), 0],
-    ["the run cost nothing", new ExaRunStartedError("failed", 0), 0],
-    ["the run says its cost", new ExaRunStartedError("failed", 0.2), 0.2],
-    ["the cost is unknown", new ExaRunStartedError("took too long"), 0.5],
+    ["no run started", new ExaNotStartedError("refused"), 0],
+    ["the run cost nothing", new ExaRunFailedError("failed", 0), 0],
+    ["the run says its cost", new ExaRunFailedError("failed", 0.2), 0.2],
+    ["a failed run says no cost", new ExaRunFailedError("failed", null), 0.5],
+    ["the outcome is unknown", new ExaUnavailableError("took too long"), 0.5],
     ["the request broke off", new Error("socket closed"), 0.5],
   ])("when %s, counts what may have been billed", async (_, error, counted) => {
     const run = vi.fn().mockRejectedValue(error);
@@ -184,5 +191,53 @@ describe.runIf(enabled)("the research cap on PostgreSQL", () => {
     await expect(findInvestors(actor, search, { run })).rejects.toThrow();
 
     expect(await spentUsd()).toBe(counted);
+  });
+
+  it.each([
+    ["a completed run has no cost", 200, { id: "r", status: "completed" }],
+    ["the start request gets a 504", 504, {}],
+  ])("keeps the price when %s", async (_, status, body) => {
+    await spend(24.5);
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify(body), { status }),
+    );
+    const deps = {
+      run: (input: Parameters<typeof runExaAgent>[0]) =>
+        runExaAgent(input, { fetchImpl }),
+    };
+
+    await findInvestors(actor, search, deps).catch(() => {});
+    await expect(findInvestors(actor, search, deps)).rejects.toMatchObject({
+      status: 422,
+    });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(await spentUsd()).toBe(25);
+  });
+
+  it("records a search that waited across month end in the new month", async () => {
+    const newMonth = new Date("2031-02-01T00:00:01.000Z");
+    await spend(24.5, newMonth);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2031-01-31T23:59:59.000Z"));
+      let waiting: ReturnType<typeof findInvestors> | undefined;
+      const run = vi.fn(async () => answer(0.5));
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`fundraising-research:${workspaceId}`}::TEXT, 0))`;
+        waiting = findInvestors(actor, search, { run });
+        waiting.catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        vi.setSystemTime(newMonth);
+      });
+
+      await waiting;
+      await expect(findInvestors(actor, search, { run })).rejects.toMatchObject(
+        { status: 422 },
+      );
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

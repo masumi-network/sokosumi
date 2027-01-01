@@ -8,7 +8,7 @@ const prismaMock = vi.hoisted(() => ({
     update: vi.fn(),
     delete: vi.fn(),
   },
-  $executeRaw: vi.fn(),
+  $queryRaw: vi.fn(),
   $transaction: vi.fn(),
   contactSuggestion: { findMany: vi.fn(), createMany: vi.fn() },
   contact: { findMany: vi.fn() },
@@ -21,7 +21,7 @@ vi.mock("@/lib/db/prisma", () => ({ default: prismaMock }));
 vi.mock("@/config/env", () => ({ getEnv: () => env }));
 vi.mock("@/services/contacts.service", () => ({ CONTACT_INCLUDE: {} }));
 
-import { ExaUnavailableError } from "@/lib/soko-bot/exa";
+import { ExaNotStartedError } from "@/lib/exa-agent";
 import {
   findInvestors,
   investorProfileUrl,
@@ -92,6 +92,7 @@ describe("findInvestors", () => {
     vi.clearAllMocks();
     env.EXA_API_KEY = "exa-test";
     prismaMock.$transaction.mockImplementation((write) => write(prismaMock));
+    prismaMock.$queryRaw.mockResolvedValue([{ locked: true }]);
     prismaMock.contactList.findFirst.mockResolvedValue({
       id: "22222222-2222-7222-8222-222222222222",
       name: "Investors",
@@ -170,7 +171,7 @@ describe("findInvestors", () => {
     const run = vi
       .fn()
       .mockRejectedValue(
-        new ExaUnavailableError("Exa agent run failed: budget"),
+        new ExaNotStartedError("Exa agent run could not start (402)"),
       );
     await expect(
       findInvestors(

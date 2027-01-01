@@ -17,7 +17,8 @@ import prisma from "@/lib/db/prisma";
 import {
   EXA_AGENT_EFFORT_USD,
   type ExaAgentRunResult,
-  ExaRunStartedError,
+  ExaNotStartedError,
+  ExaRunFailedError,
   runExaAgent,
 } from "@/lib/exa-agent";
 import { ExaUnavailableError } from "@/lib/soko-bot/exa";
@@ -38,6 +39,10 @@ import {
 const SEARCH_EFFORT = "high";
 export const INVESTOR_SEARCH_USD = EXA_AGENT_EFFORT_USD[SEARCH_EFFORT];
 export const FOUND_WITH_EXA = "Found with Exa";
+
+/** About two seconds of waiting for another search to record its price. */
+const LOCK_ATTEMPTS = 40;
+const LOCK_RETRY_MS = 50;
 
 const SEARCH_SYSTEM = `You find investors for a startup's fundraise.
 Only real people who invest today: partners, principals or associates at venture funds, or angels who write cheques. Each one must come from a page you read: a fund's team page, a portfolio or deal announcement, an interview. Never invent a person, a fund, a deal or a URL.
@@ -145,8 +150,8 @@ export async function researchStatus(
 /**
  * Runs one paid search within the month's cap. Its price is recorded first,
  * under a per-workspace lock, so parallel searches see each other's; then the
- * row takes what the run cost. The price is released only when no run
- * started. After a crash or an unknown outcome it stays counted that month.
+ * row takes what Exa says the run cost. The price is released only when no run
+ * started. With no reported cost (or after a crash) it stays counted that month.
  */
 export async function runWithinResearchCap(
   search: Omit<
@@ -155,26 +160,52 @@ export async function runWithinResearchCap(
   >,
   priceUsd: number,
   run: () => Promise<ExaAgentRunResult>,
-): Promise<{ searchId: string; result: ExaAgentRunResult }> {
+): Promise<{
+  searchId: string;
+  costUsd: number;
+  result: ExaAgentRunResult;
+}> {
   const { workspaceId } = search;
   const capUsd = getEnv().FUNDRAISING_EXA_MONTHLY_CAP_USD;
   const priceMicros = Math.round(priceUsd * 1_000_000);
-  const { id } = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`fundraising-research:${workspaceId}`}::TEXT, 0))`;
-    const spent = await tx.contactPeopleSearch.aggregate({
-      where: { workspaceId, createdAt: { gte: monthStart() } },
-      _sum: { costUsdMicros: true },
+  const reserve = () =>
+    prisma.$transaction(async (tx) => {
+      // Try, never block: a waiter would hold a pool connection.
+      const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${`fundraising-research:${workspaceId}`}::TEXT, 0)) AS "locked"`;
+      if (!lock?.locked) return null;
+      // One clock reading after the lock, so the month checked is the month
+      // recorded.
+      const now = new Date();
+      const spent = await tx.contactPeopleSearch.aggregate({
+        where: { workspaceId, createdAt: { gte: monthStart(now) } },
+        _sum: { costUsdMicros: true },
+      });
+      const spentMicros = spent._sum.costUsdMicros ?? 0;
+      if (spentMicros + priceMicros > capUsd * 1_000_000)
+        throw unprocessableEntity(
+          `This month's research budget of $${capUsd} is used up ($${(spentMicros / 1_000_000).toFixed(2)} spent). Raise FUNDRAISING_EXA_MONTHLY_CAP_USD to keep searching.`,
+        );
+      return tx.contactPeopleSearch.create({
+        data: {
+          ...search,
+          found: 0,
+          costUsdMicros: priceMicros,
+          createdAt: now,
+        },
+        select: { id: true },
+      });
     });
-    const spentMicros = spent._sum.costUsdMicros ?? 0;
-    if (spentMicros + priceMicros > capUsd * 1_000_000)
-      throw unprocessableEntity(
-        `This month's research budget of $${capUsd} is used up ($${(spentMicros / 1_000_000).toFixed(2)} spent). Raise FUNDRAISING_EXA_MONTHLY_CAP_USD to keep searching.`,
-      );
-    return tx.contactPeopleSearch.create({
-      data: { ...search, found: 0, costUsdMicros: priceMicros },
-      select: { id: true },
-    });
-  });
+  let reserved = await reserve();
+  for (let attempt = 1; !reserved && attempt < LOCK_ATTEMPTS; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+    reserved = await reserve();
+  }
+  if (!reserved)
+    throw serviceUnavailable(
+      "Other searches are starting in this workspace. Try again; nothing was charged.",
+    );
+  const { id } = reserved;
   const settle = (costUsd: number) =>
     prisma.contactPeopleSearch.update({
       where: { id },
@@ -186,16 +217,18 @@ export async function runWithinResearchCap(
     result = await run();
   } catch (error) {
     if (!(error instanceof ExaUnavailableError)) throw error;
-    const billedUsd = error instanceof ExaRunStartedError ? error.billedUsd : 0;
-    if (billedUsd === 0)
-      await prisma.contactPeopleSearch.delete({ where: { id } });
+    const notStarted = error instanceof ExaNotStartedError;
+    const billedUsd =
+      error instanceof ExaRunFailedError ? error.billedUsd : null;
+    if (notStarted) await prisma.contactPeopleSearch.delete({ where: { id } });
     else if (billedUsd !== null) await settle(billedUsd);
     throw serviceUnavailable(
-      `The search did not finish: ${error.message}. ${billedUsd === 0 ? "Nothing was charged." : "Its cost counts against this month's budget."}`,
+      `The search did not finish: ${error.message}. ${notStarted || billedUsd === 0 ? "Nothing was charged." : "Its cost counts against this month's budget."}`,
     );
   }
-  await settle(result.costUsd);
-  return { searchId: id, result };
+  const costUsd = result.costUsd ?? priceUsd;
+  await settle(costUsd);
+  return { searchId: id, costUsd, result };
 }
 
 async function requireInvestorsList(actor: FundraisingActor) {
@@ -274,7 +307,7 @@ export async function findInvestors(
       row.organization ? `${row.name} (${row.organization})` : row.name,
     );
 
-  const { searchId, result } = await runWithinResearchCap(
+  const { searchId, costUsd, result } = await runWithinResearchCap(
     {
       workspaceId: actor.workspaceId,
       listId: list.id,
@@ -324,7 +357,7 @@ export async function findInvestors(
     });
   return {
     found: fresh.length,
-    costUsd: result.costUsd,
+    costUsd,
     research: await researchStatus(actor),
   };
 }

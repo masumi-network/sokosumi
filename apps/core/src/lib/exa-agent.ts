@@ -21,16 +21,22 @@ export const EXA_AGENT_EFFORT_USD: Record<ExaAgentEffort, number> = {
   high: 0.5,
 };
 
-/** A failure after Exa started the run, which it may have billed. */
-export class ExaRunStartedError extends ExaUnavailableError {
+/** No run exists, so nothing was billed. Any other failure may have been. */
+export class ExaNotStartedError extends ExaUnavailableError {}
+
+/** A run that ended without completing. */
+export class ExaRunFailedError extends ExaUnavailableError {
   constructor(
     message: string,
     /** What Exa said the run cost; null when it did not say. */
-    readonly billedUsd: number | null = null,
+    readonly billedUsd: number | null,
   ) {
     super(message);
   }
 }
+
+/** Answers that refuse a run. Others, such as a 504, can follow its start. */
+const REFUSED_STATUSES = new Set([400, 401, 402, 403, 422, 429]);
 
 export interface ExaAgentRunInput {
   query: string;
@@ -52,7 +58,8 @@ export interface ExaAgentRunResult {
   runId: string;
   structured: unknown;
   text: string | null;
-  costUsd: number;
+  /** Null when Exa did not say. */
+  costUsd: number | null;
   citations: ExaAgentCitation[];
 }
 
@@ -94,7 +101,7 @@ async function errorDetail(res: Response): Promise<string> {
 function toResult(run: AgentRun): ExaAgentRunResult {
   const total = run.costDollars?.total;
   if (run.status !== "completed")
-    throw new ExaRunStartedError(
+    throw new ExaRunFailedError(
       `Exa agent run ${run.status ?? "unknown"}: ${run.error?.message ?? run.stopReason ?? "no reason"}`,
       typeof total === "number" ? total : null,
     );
@@ -102,7 +109,7 @@ function toResult(run: AgentRun): ExaAgentRunResult {
     runId: run.id ?? "",
     structured: run.output?.structured ?? null,
     text: run.output?.text ?? null,
-    costUsd: typeof total === "number" ? total : 0,
+    costUsd: typeof total === "number" ? total : null,
     citations: (run.output?.grounding ?? []).map((item) => ({
       field: item.field ?? "",
       urls: (item.citations ?? []).flatMap((citation) =>
@@ -129,7 +136,7 @@ export async function runExaAgent(
   // An eval lane's turn has no paid research run: the same answer as an
   // environment without Exa, which its callers already report plainly.
   if (!key || evalWorldWorkspace())
-    throw new ExaUnavailableError("Exa is not configured");
+    throw new ExaNotStartedError("Exa is not configured");
   const fetchImpl = options.fetchImpl ?? fetch;
   const headers = { "x-api-key": key, "content-type": "application/json" };
   const started = await fetchImpl(EXA_AGENT_RUNS_URL, {
@@ -147,17 +154,20 @@ export async function runExaAgent(
   });
   if (!started.ok) {
     const detail = await errorDetail(started);
-    throw new ExaUnavailableError(
+    const Failure = REFUSED_STATUSES.has(started.status)
+      ? ExaNotStartedError
+      : ExaUnavailableError;
+    throw new Failure(
       `Exa agent run could not start (${started.status}${detail ? `, ${detail}` : ""})`,
     );
   }
   let run = (await started.json()) as AgentRun;
   const runId = run.id;
-  if (!runId) throw new ExaRunStartedError("Exa agent run has no id");
+  if (!runId) throw new ExaUnavailableError("Exa agent run has no id");
   const deadline = Date.now() + (options.timeoutMs ?? TIMEOUT_MS);
   while (!FINISHED.has(run.status ?? "")) {
     if (Date.now() > deadline)
-      throw new ExaRunStartedError(`Exa agent run ${runId} took too long`);
+      throw new ExaUnavailableError(`Exa agent run ${runId} took too long`);
     await new Promise((resolve) =>
       setTimeout(resolve, options.pollMs ?? POLL_MS),
     );
@@ -166,7 +176,7 @@ export async function runExaAgent(
       { headers, signal: AbortSignal.timeout(30_000) },
     );
     if (!polled.ok)
-      throw new ExaRunStartedError(
+      throw new ExaUnavailableError(
         `Exa agent run ${runId} could not be read (${polled.status})`,
       );
     run = (await polled.json()) as AgentRun;
