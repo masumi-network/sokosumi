@@ -10,6 +10,7 @@ const blob = vi.hoisted(() => ({ head: vi.fn(), list: vi.fn() }));
 vi.mock("@vercel/blob", () => blob);
 const db = vi.hoisted(() => ({
   driveShare: { findUnique: vi.fn(), update: vi.fn() },
+  $executeRaw: vi.fn(),
   dataRoom: { findMany: vi.fn() },
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
@@ -66,28 +67,24 @@ describe("unlock proofs", () => {
 describe("unlockDriveShare", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("counts wrong passwords and locks the link after ten", async () => {
-    const passwordHash = await hashSharePassword("right");
+  it("checks no password when the try cannot be counted", async () => {
     db.driveShare.findUnique.mockResolvedValue({
       id: "s1",
-      passwordHash,
-      failedUnlocks: 9,
+      passwordHash: await hashSharePassword("right"),
       unlockLockedAt: null,
     });
-    await expect(unlockDriveShare("tok", "wrong", 5_000)).resolves.toEqual({
-      kind: "wrong",
+    db.$executeRaw.mockResolvedValue(0);
+    await expect(unlockDriveShare("tok", "right", 5_000)).resolves.toEqual({
+      kind: "locked",
+      retryAfterSeconds: 900,
     });
-    expect(db.driveShare.update).toHaveBeenCalledWith({
-      where: { id: "s1" },
-      data: { failedUnlocks: 0, unlockLockedAt: new Date(5_000) },
-    });
+    expect(db.driveShare.update).not.toHaveBeenCalled();
   });
 
   it("refuses even the right password while locked", async () => {
     db.driveShare.findUnique.mockResolvedValue({
       id: "s1",
       passwordHash: await hashSharePassword("right"),
-      failedUnlocks: 0,
       unlockLockedAt: new Date(5_000),
     });
     const outcome = await unlockDriveShare("tok", "right", 6_000);
@@ -98,9 +95,9 @@ describe("unlockDriveShare", () => {
     db.driveShare.findUnique.mockResolvedValue({
       id: "s1",
       passwordHash: await hashSharePassword("right"),
-      failedUnlocks: 3,
       unlockLockedAt: null,
     });
+    db.$executeRaw.mockResolvedValue(1);
     const outcome = await unlockDriveShare("tok", "right");
     expect(outcome.kind).toBe("unlocked");
     expect(db.driveShare.update).toHaveBeenCalledWith({

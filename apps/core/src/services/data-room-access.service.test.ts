@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
     findUnique: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn(),
   },
   dataRoomEvent: { create: vi.fn() },
 }));
@@ -50,6 +51,7 @@ const member = {
 beforeEach(() => {
   vi.clearAllMocks();
   db.dataRoom.findUnique.mockResolvedValue(room);
+  db.dataRoomMember.updateMany.mockResolvedValue({ count: 1 });
   db.dataRoomMember.update.mockImplementation(async ({ data }) => ({
     ...member,
     ...data,
@@ -177,14 +179,19 @@ describe("verifyDataRoomCode", () => {
         now: NOW,
       }),
     ).resolves.toEqual({ kind: "wrong" });
-    expect(db.dataRoomMember.update).toHaveBeenCalledWith({
-      where: { id: "m-1" },
+    expect(db.dataRoomMember.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "m-1",
+        codeHash: expect.any(String),
+        codeAttempts: { lt: 5 },
+      },
       data: { codeAttempts: { increment: 1 } },
     });
   });
 
   it("refuses even the right code after five wrong ones", async () => {
     await withCode("123456", { codeAttempts: 5 });
+    db.dataRoomMember.updateMany.mockResolvedValue({ count: 0 });
     await expect(
       verifyDataRoomCode({
         token: "tok",

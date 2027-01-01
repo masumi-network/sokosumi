@@ -148,18 +148,23 @@ export async function verifyDataRoomCode(input: {
     !memberActive(member, now) ||
     !member.codeHash ||
     !member.codeExpiresAt ||
-    member.codeExpiresAt <= now ||
-    member.codeAttempts >= MAX_CODE_ATTEMPTS
+    member.codeExpiresAt <= now
   )
     return { kind: "wrong" };
 
-  if (!(await verifySharePassword(member.codeHash, input.code.trim()))) {
-    await prisma.dataRoomMember.update({
-      where: { id: member.id },
-      data: { codeAttempts: { increment: 1 } },
-    });
+  // Count the try before the slow check, so parallel tries cannot all pass
+  // the limit.
+  const claimed = await prisma.dataRoomMember.updateMany({
+    where: {
+      id: member.id,
+      codeHash: member.codeHash,
+      codeAttempts: { lt: MAX_CODE_ATTEMPTS },
+    },
+    data: { codeAttempts: { increment: 1 } },
+  });
+  if (claimed.count === 0) return { kind: "wrong" };
+  if (!(await verifySharePassword(member.codeHash, input.code.trim())))
     return { kind: "wrong" };
-  }
 
   const firstVisit = !member.firstVisitAt;
   const signedIn = await prisma.dataRoomMember.update({
