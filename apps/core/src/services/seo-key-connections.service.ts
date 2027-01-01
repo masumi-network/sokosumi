@@ -169,6 +169,7 @@ export async function saveSeoConnectionKey(
     // A disconnect or another key during the check wins.
     if (current?.revision !== before?.revision) throw conflict(CHANGED);
     const data = {
+      revision: (current?.revision ?? 0) + 1,
       status: "ACTIVE",
       keyCiphertext: sealed.ciphertext,
       keyId: sealed.keyId,
@@ -179,8 +180,8 @@ export async function saveSeoConnectionKey(
     };
     await tx.seoConnection.upsert({
       where,
-      create: { ...id, revision: 1, ...data },
-      update: { revision: { increment: 1 }, ...data },
+      create: { ...id, ...data },
+      update: data,
     });
     return current?.composioAccountId;
   }, CHANGED);

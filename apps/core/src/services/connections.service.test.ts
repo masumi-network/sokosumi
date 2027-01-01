@@ -323,10 +323,10 @@ describe("listConnections", () => {
       connectorUserId: MINE,
       project: { workspaceId: "w1" },
     });
-    expect(m.seo).toHaveBeenCalledWith({
-      where: { workspaceId: "w1", userId: "u1" },
-      omit: { keyCiphertext: true },
-    });
+    const [read] = m.seo.mock.calls[0]!;
+    expect(read.where).toEqual({ workspaceId: "w1", userId: "u1" });
+    expect(read.select).toMatchObject({ keyId: true });
+    expect(read.select).not.toHaveProperty("keyCiphertext");
   });
 
   it("calls a source connected by its own stored key, and a key Composio held due for a new one", async () => {

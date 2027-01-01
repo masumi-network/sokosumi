@@ -348,7 +348,17 @@ export async function listConnections(
         ? { workspaceId, OR: [{ userId }, { status: "ACTIVE" }] }
         : { workspaceId, userId },
       // The list needs to know that a key exists, never the key.
-      omit: { keyCiphertext: true },
+      select: {
+        id: true,
+        userId: true,
+        provider: true,
+        status: true,
+        keyId: true,
+        composioAccountId: true,
+        accountEmail: true,
+        accountPictureUrl: true,
+        connectedAt: true,
+      },
     }),
     prisma.projectSocialConnection.findMany({
       where: {
