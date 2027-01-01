@@ -83,6 +83,7 @@ const TABLE = {
 beforeEach(() => {
   vi.clearAllMocks();
   prismaMock.dataTable.findUnique.mockResolvedValue(TABLE);
+  prismaMock.$transaction.mockImplementation((run) => run(prismaMock));
 });
 
 describe("CMO in-app referrals", () => {

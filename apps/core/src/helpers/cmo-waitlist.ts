@@ -9,12 +9,16 @@ import {
 import { getEnv } from "@/config/env";
 import { badRequest, conflict, notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import {
   ADMIN_CMO_WAITLIST_STATUSES,
   type AdminCmoWaitlistEntry,
   type AdminCmoWaitlistList,
   type AdminCmoWaitlistStatus,
 } from "@/schemas/admin-cmo-waitlist.schema";
+
+const CONFLICT_MESSAGE =
+  "The CMO waitlist is being changed by another request. Try again.";
 
 const SHARE_X_BOOST = 50;
 const REFERRAL_BOOST = 25;
@@ -275,6 +279,24 @@ function parseRows(
   });
 }
 
+/**
+ * The person's own row: the one they claimed, else an unclaimed one for their
+ * verified email. A row another account claimed is never theirs.
+ */
+function findOwnRow(
+  rows: ParsedRow[],
+  userId: string,
+  user: { email: string; emailVerified: boolean } | null,
+): ParsedRow | undefined {
+  const active = rows.filter((row) => row.status !== "archived");
+  const claimed = active.find((row) => row.claimedUserId === userId);
+  if (claimed || !user?.emailVerified) return claimed;
+  const email = user.email.trim().toLowerCase();
+  return active.find(
+    (row) => !row.claimedUserId && row.email.toLowerCase() === email,
+  );
+}
+
 function buildRankedList(
   tableId: string,
   parsedRows: ParsedRow[],
@@ -487,68 +509,70 @@ export async function updateAdminCmoWaitlistEntry(
   },
 ): Promise<AdminCmoWaitlistEntry> {
   const { tableId, cols } = await loadTableAndEnsureColumns(true);
-  const row = await prisma.tableRow.findFirst({
-    where: { id: rowId, tableId, archivedAt: null },
-    select: { id: true, values: true, createdAt: true, updatedAt: true },
-  });
-  if (!row) {
-    throw notFound("Waitlist entry not found");
-  }
+  await serializableTransaction(async (tx) => {
+    const row = await tx.tableRow.findFirst({
+      where: { id: rowId, tableId, archivedAt: null },
+      select: { id: true, values: true, createdAt: true, updatedAt: true },
+    });
+    if (!row) {
+      throw notFound("Waitlist entry not found");
+    }
 
-  const nextValues: Record<string, Prisma.InputJsonValue | null> = {
-    ...(valuesObject(row.values) as Record<
-      string,
-      Prisma.InputJsonValue | null
-    >),
-  };
+    const nextValues: Record<string, Prisma.InputJsonValue | null> = {
+      ...(valuesObject(row.values) as Record<
+        string,
+        Prisma.InputJsonValue | null
+      >),
+    };
 
-  if (input.name !== undefined && cols.Name) {
-    nextValues[cols.Name] = input.name || null;
-  }
-  if (input.website !== undefined && cols.URL) {
-    nextValues[cols.URL] = normalizeWebsiteInput(input.website);
-  }
-  if (input.status !== undefined && cols.Status) {
-    nextValues[cols.Status] = input.status;
-  }
-  if (input.bonusSpots !== undefined && cols["Bonus Spots"]) {
-    nextValues[cols["Bonus Spots"]] = input.bonusSpots;
-  }
-  if (input.invitedBy !== undefined && cols["Invited By"]) {
-    nextValues[cols["Invited By"]] = input.invitedBy || null;
-  }
-  if (input.inviterRole !== undefined && cols["Inviter Role"]) {
-    nextValues[cols["Inviter Role"]] = input.inviterRole || null;
-  }
-  if (input.inviterAvatar !== undefined && cols["Inviter Avatar"]) {
-    nextValues[cols["Inviter Avatar"]] = input.inviterAvatar || null;
-  }
-  if (input.vipNote !== undefined && cols["VIP Note"]) {
-    nextValues[cols["VIP Note"]] = input.vipNote || null;
-  }
+    if (input.name !== undefined && cols.Name) {
+      nextValues[cols.Name] = input.name || null;
+    }
+    if (input.website !== undefined && cols.URL) {
+      nextValues[cols.URL] = normalizeWebsiteInput(input.website);
+    }
+    if (input.status !== undefined && cols.Status) {
+      nextValues[cols.Status] = input.status;
+    }
+    if (input.bonusSpots !== undefined && cols["Bonus Spots"]) {
+      nextValues[cols["Bonus Spots"]] = input.bonusSpots;
+    }
+    if (input.invitedBy !== undefined && cols["Invited By"]) {
+      nextValues[cols["Invited By"]] = input.invitedBy || null;
+    }
+    if (input.inviterRole !== undefined && cols["Inviter Role"]) {
+      nextValues[cols["Inviter Role"]] = input.inviterRole || null;
+    }
+    if (input.inviterAvatar !== undefined && cols["Inviter Avatar"]) {
+      nextValues[cols["Inviter Avatar"]] = input.inviterAvatar || null;
+    }
+    if (input.vipNote !== undefined && cols["VIP Note"]) {
+      nextValues[cols["VIP Note"]] = input.vipNote || null;
+    }
 
-  const currentVipToken = readStr(
-    nextValues as Record<string, unknown>,
-    cols["VIP Token"],
-  );
-  if (
-    cols["VIP Token"] &&
-    (input.generateVipToken ||
-      (input.status === "vip_invited" && !currentVipToken))
-  ) {
-    nextValues[cols["VIP Token"]] = generateVipToken();
-  }
+    const currentVipToken = readStr(
+      nextValues as Record<string, unknown>,
+      cols["VIP Token"],
+    );
+    if (
+      cols["VIP Token"] &&
+      (input.generateVipToken ||
+        (input.status === "vip_invited" && !currentVipToken))
+    ) {
+      nextValues[cols["VIP Token"]] = generateVipToken();
+    }
 
-  await prisma.tableRow.update({
-    where: { id: row.id },
-    data: {
-      values: nextValues as Prisma.InputJsonObject,
-      version: { increment: 1 },
-    },
-  });
+    await tx.tableRow.update({
+      where: { id: row.id },
+      data: {
+        values: nextValues as Prisma.InputJsonObject,
+        version: { increment: 1 },
+      },
+    });
+  }, CONFLICT_MESSAGE);
 
   const fullList = await listAdminCmoWaitlist();
-  const updated = fullList.entries.find((e) => e.id === row.id);
+  const updated = fullList.entries.find((e) => e.id === rowId);
   if (!updated) {
     throw notFound("Updated waitlist entry not found");
   }
@@ -615,7 +639,8 @@ export async function redeemCmoVipInvite(
   }
 
   return prisma.$transaction(async (tx) => {
-    // Lock the row and read the claim again: another account may have taken it.
+    // Lock the row and read it again: another account may have claimed it, or an
+    // admin may have replaced the link.
     await tx.$queryRaw`SELECT "id" FROM ${sharedTable("table_row")} WHERE "id" = ${match.id}::uuid FOR NO KEY UPDATE`;
     const row = await tx.tableRow.findUnique({
       where: { id: match.id },
@@ -625,7 +650,13 @@ export async function redeemCmoVipInvite(
       string,
       Prisma.InputJsonValue | null
     >;
-    if (!row || row.archivedAt) {
+    if (
+      !row ||
+      row.archivedAt ||
+      readStr(values, cols["VIP Token"])?.toLowerCase() !==
+        token.toLowerCase() ||
+      parseStatus(readStr(values, cols.Status)) === "archived"
+    ) {
       throw notFound("This invitation link is not valid");
     }
     const claimedBy = readStr(values, cols["Claimed User ID"]);
@@ -773,64 +804,67 @@ export async function getOrCreateCmoReferral(
   userId: string,
 ): Promise<CmoReferralSummary> {
   const { tableId, cols } = await loadTableAndEnsureColumns(true);
-  const [rows, user] = await Promise.all([
-    prisma.tableRow.findMany({
-      where: { tableId, archivedAt: null },
-      select: { id: true, values: true, createdAt: true, updatedAt: true },
-    }),
-    prisma.user.findUnique({
-      where: { id: userId },
-      select: { email: true, emailVerified: true, name: true },
-    }),
-  ]);
-  const parsed = parseRows(rows, cols);
-  const verifiedEmail =
-    user?.emailVerified === true ? user.email.trim().toLowerCase() : null;
-
-  let ownRow = parsed.find(
-    (row) => row.status !== "archived" && row.claimedUserId === userId,
+  const select = { id: true, values: true, createdAt: true, updatedAt: true };
+  const where = { tableId, archivedAt: null };
+  let parsed = parseRows(
+    await prisma.tableRow.findMany({ where, select }),
+    cols,
   );
-  if (!ownRow && verifiedEmail) {
-    ownRow = parsed.find(
-      (row) =>
-        row.status !== "archived" && row.email.toLowerCase() === verifiedEmail,
-    );
-  }
+  let referralCode = findOwnRow(parsed, userId, null)?.referralCode;
 
-  let referralCode = ownRow?.referralCode ?? null;
-  if (!ownRow) {
-    referralCode = `cmo_${generateShortCode(5, 8)}`;
-    const values: Record<string, Prisma.InputJsonValue> = {};
-    if (cols.Email && user?.email) {
-      values[cols.Email] = user.email.trim().toLowerCase();
-    }
-    if (cols.Name && user?.name) values[cols.Name] = user.name.trim();
-    if (cols.Status) values[cols.Status] = "registered";
-    if (cols["Referral Code"]) values[cols["Referral Code"]] = referralCode;
-    if (cols["Claimed User ID"]) values[cols["Claimed User ID"]] = userId;
-    await prisma.tableRow.create({
-      data: { tableId, values },
-    });
-  } else if (!referralCode || ownRow.claimedUserId !== userId) {
-    referralCode = referralCode ?? `cmo_${generateShortCode(5, 8)}`;
-    const rawRow = rows.find((r) => r.id === ownRow.id);
-    const nextValues: Record<string, Prisma.InputJsonValue | null> = {
-      ...(valuesObject(rawRow?.values) as Record<
-        string,
-        Prisma.InputJsonValue | null
-      >),
-    };
-    if (cols["Referral Code"]) nextValues[cols["Referral Code"]] = referralCode;
-    if (cols["Claimed User ID"] && !ownRow.claimedUserId) {
-      nextValues[cols["Claimed User ID"]] = userId;
-    }
-    await prisma.tableRow.update({
-      where: { id: ownRow.id },
-      data: {
-        values: nextValues as Prisma.InputJsonObject,
-        version: { increment: 1 },
-      },
-    });
+  // Only the first read writes. It reads again inside the transaction, so
+  // parallel first reads share one row and a claim made meanwhile is kept.
+  if (!referralCode) {
+    ({ parsed, referralCode } = await serializableTransaction(async (tx) => {
+      const rows = await tx.tableRow.findMany({ where, select });
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { email: true, emailVerified: true, name: true },
+      });
+      const parsed = parseRows(rows, cols);
+      const ownRow = findOwnRow(parsed, userId, user);
+      if (!ownRow) {
+        const referralCode = `cmo_${generateShortCode(5, 8)}`;
+        const values: Record<string, Prisma.InputJsonValue> = {};
+        if (cols.Email && user?.email) {
+          values[cols.Email] = user.email.trim().toLowerCase();
+        }
+        if (cols.Name && user?.name) values[cols.Name] = user.name.trim();
+        if (cols.Status) values[cols.Status] = "registered";
+        if (cols["Referral Code"]) values[cols["Referral Code"]] = referralCode;
+        if (cols["Claimed User ID"]) values[cols["Claimed User ID"]] = userId;
+        await tx.tableRow.create({
+          data: { tableId, values },
+        });
+        return { parsed, referralCode };
+      }
+      if (ownRow.claimedUserId === userId && ownRow.referralCode) {
+        return { parsed, referralCode: ownRow.referralCode };
+      }
+      const referralCode =
+        ownRow.referralCode ?? `cmo_${generateShortCode(5, 8)}`;
+      const rawRow = rows.find((r) => r.id === ownRow.id);
+      const nextValues: Record<string, Prisma.InputJsonValue | null> = {
+        ...(valuesObject(rawRow?.values) as Record<
+          string,
+          Prisma.InputJsonValue | null
+        >),
+      };
+      if (cols["Referral Code"]) {
+        nextValues[cols["Referral Code"]] = referralCode;
+      }
+      if (cols["Claimed User ID"]) {
+        nextValues[cols["Claimed User ID"]] = userId;
+      }
+      await tx.tableRow.update({
+        where: { id: ownRow.id },
+        data: {
+          values: nextValues as Prisma.InputJsonObject,
+          version: { increment: 1 },
+        },
+      });
+      return { parsed, referralCode };
+    }, CONFLICT_MESSAGE));
   }
 
   const codeLower = referralCode.toLowerCase();
@@ -869,107 +903,110 @@ export async function claimCmoReferral(
   }
 
   const { tableId, cols } = await loadTableAndEnsureColumns(true);
-  const [rows, user] = await Promise.all([
-    prisma.tableRow.findMany({
+  return serializableTransaction(async (tx) => {
+    const rows = await tx.tableRow.findMany({
       where: { tableId, archivedAt: null },
       select: { id: true, values: true, createdAt: true, updatedAt: true },
-    }),
-    prisma.user.findUnique({
+    });
+    const user = await tx.user.findUnique({
       where: { id: userId },
       select: { email: true, emailVerified: true, name: true },
-    }),
-  ]);
-  const parsed = parseRows(rows, cols);
-  const referrerRow = parsed.find(
-    (row) =>
-      row.status !== "archived" &&
-      row.referralCode &&
-      row.referralCode.toLowerCase() === code.toLowerCase(),
-  );
-  if (!referrerRow) {
-    throw notFound("This referral link is not valid");
-  }
-
-  const normalizedEmail = user?.email ? user.email.trim().toLowerCase() : null;
-  if (
-    referrerRow.claimedUserId === userId ||
-    (normalizedEmail &&
-      referrerRow.email &&
-      referrerRow.email.toLowerCase() === normalizedEmail)
-  ) {
-    throw conflict("You cannot use your own referral link");
-  }
-
-  const existingOwn = parsed.find(
-    (row) =>
-      row.status !== "archived" &&
-      (row.claimedUserId === userId ||
-        (normalizedEmail &&
-          row.email &&
-          row.email.toLowerCase() === normalizedEmail)),
-  );
-  if (existingOwn?.referrerUserId) {
-    return { claimed: true, alreadyClaimed: true };
-  }
-
-  // Resolve the referrer's user ID either directly from Claimed User ID or by email.
-  let referrerUserId = referrerRow.claimedUserId;
-  if (!referrerUserId && referrerRow.email) {
-    const referrerUser = await prisma.user.findUnique({
-      where: { email: referrerRow.email.toLowerCase() },
-      select: { id: true },
     });
-    referrerUserId = referrerUser?.id ?? null;
-  }
+    const parsed = parseRows(rows, cols);
+    const referrerRow = parsed.find(
+      (row) =>
+        row.status !== "archived" &&
+        row.referralCode &&
+        row.referralCode.toLowerCase() === code.toLowerCase(),
+    );
+    if (!referrerRow) {
+      throw notFound("This referral link is not valid");
+    }
 
-  if (existingOwn) {
-    const rawRow = rows.find((r) => r.id === existingOwn.id);
-    const nextValues: Record<string, Prisma.InputJsonValue | null> = {
-      ...(valuesObject(rawRow?.values) as Record<
-        string,
-        Prisma.InputJsonValue | null
-      >),
-    };
-    if (cols["Claimed User ID"]) nextValues[cols["Claimed User ID"]] = userId;
-    if (cols.Status) nextValues[cols.Status] = "registered";
-    if (cols["Referred By"]) {
-      nextValues[cols["Referred By"]] = referrerRow.referralCode;
+    const normalizedEmail = user?.email
+      ? user.email.trim().toLowerCase()
+      : null;
+    if (
+      referrerRow.claimedUserId === userId ||
+      (normalizedEmail &&
+        referrerRow.email &&
+        referrerRow.email.toLowerCase() === normalizedEmail)
+    ) {
+      throw conflict("You cannot use your own referral link");
     }
-    if (cols["Referrer User ID"] && referrerUserId) {
-      nextValues[cols["Referrer User ID"]] = referrerUserId;
-    }
-    if (cols["VIP Token"] && !existingOwn.vipToken) {
-      nextValues[cols["VIP Token"]] = generateVipToken();
-    }
-    await prisma.tableRow.update({
-      where: { id: existingOwn.id },
-      data: {
-        values: nextValues as Prisma.InputJsonObject,
-        version: { increment: 1 },
-      },
-    });
-  } else {
-    const values: Record<string, Prisma.InputJsonValue> = {};
-    if (cols.Email && normalizedEmail) values[cols.Email] = normalizedEmail;
-    if (cols.Name && user?.name) values[cols.Name] = user.name.trim();
-    if (cols.Status) values[cols.Status] = "registered";
-    if (cols["Referral Code"]) {
-      values[cols["Referral Code"]] = `cmo_${generateShortCode(5, 8)}`;
-    }
-    if (cols["Referred By"] && referrerRow.referralCode) {
-      values[cols["Referred By"]] = referrerRow.referralCode;
-    }
-    if (cols["Referrer User ID"] && referrerUserId) {
-      values[cols["Referrer User ID"]] = referrerUserId;
-    }
-    if (cols["Claimed User ID"]) values[cols["Claimed User ID"]] = userId;
-    if (cols["VIP Token"]) values[cols["VIP Token"]] = generateVipToken();
-    await prisma.tableRow.create({
-      data: { tableId, values },
-    });
-  }
 
-  return { claimed: true, alreadyClaimed: false };
+    // Accounts from before this ran in a transaction can hold several rows.
+    if (
+      parsed.some(
+        (row) =>
+          row.status !== "archived" &&
+          row.claimedUserId === userId &&
+          row.referrerUserId,
+      )
+    ) {
+      return { claimed: true, alreadyClaimed: true } as const;
+    }
+    const existingOwn = findOwnRow(parsed, userId, user);
+
+    // Resolve the referrer's user ID either directly from Claimed User ID or by email.
+    let referrerUserId = referrerRow.claimedUserId;
+    if (!referrerUserId && referrerRow.email) {
+      const referrerUser = await tx.user.findUnique({
+        where: { email: referrerRow.email.toLowerCase() },
+        select: { id: true },
+      });
+      referrerUserId = referrerUser?.id ?? null;
+    }
+
+    if (existingOwn) {
+      const rawRow = rows.find((r) => r.id === existingOwn.id);
+      const nextValues: Record<string, Prisma.InputJsonValue | null> = {
+        ...(valuesObject(rawRow?.values) as Record<
+          string,
+          Prisma.InputJsonValue | null
+        >),
+      };
+      if (cols["Claimed User ID"]) nextValues[cols["Claimed User ID"]] = userId;
+      if (cols.Status) nextValues[cols.Status] = "registered";
+      if (cols["Referred By"]) {
+        nextValues[cols["Referred By"]] = referrerRow.referralCode;
+      }
+      if (cols["Referrer User ID"] && referrerUserId) {
+        nextValues[cols["Referrer User ID"]] = referrerUserId;
+      }
+      if (cols["VIP Token"] && !existingOwn.vipToken) {
+        nextValues[cols["VIP Token"]] = generateVipToken();
+      }
+      await tx.tableRow.update({
+        where: { id: existingOwn.id },
+        data: {
+          values: nextValues as Prisma.InputJsonObject,
+          version: { increment: 1 },
+        },
+      });
+    } else {
+      const values: Record<string, Prisma.InputJsonValue> = {};
+      if (cols.Email && normalizedEmail) values[cols.Email] = normalizedEmail;
+      if (cols.Name && user?.name) values[cols.Name] = user.name.trim();
+      if (cols.Status) values[cols.Status] = "registered";
+      if (cols["Referral Code"]) {
+        values[cols["Referral Code"]] = `cmo_${generateShortCode(5, 8)}`;
+      }
+      if (cols["Referred By"] && referrerRow.referralCode) {
+        values[cols["Referred By"]] = referrerRow.referralCode;
+      }
+      if (cols["Referrer User ID"] && referrerUserId) {
+        values[cols["Referrer User ID"]] = referrerUserId;
+      }
+      if (cols["Claimed User ID"]) values[cols["Claimed User ID"]] = userId;
+      if (cols["VIP Token"]) values[cols["VIP Token"]] = generateVipToken();
+      await tx.tableRow.create({
+        data: { tableId, values },
+      });
+    }
+
+    return { claimed: true, alreadyClaimed: false } as const;
+  }, CONFLICT_MESSAGE);
 }
 
 /**
@@ -1005,41 +1042,44 @@ export async function rewardCmoReferrerForPaidOrder(input: {
     return { rewarded: false };
   }
 
-  const rows = await prisma.tableRow.findMany({
-    where: { tableId: table.id, archivedAt: null },
-    select: { id: true, values: true, createdAt: true, updatedAt: true },
-  });
-  const parsed = parseRows(rows, cols);
-  const recipientRow = parsed.find(
-    (row) =>
-      row.status !== "archived" &&
-      row.claimedUserId === input.recipientUserId &&
-      Boolean(row.referrerUserId) &&
-      row.referrerUserId !== input.recipientUserId &&
-      !row.referralRewardedOrderId,
-  );
-  if (!recipientRow || !recipientRow.referrerUserId) {
-    return { rewarded: false };
-  }
+  const referrerUserId = await serializableTransaction(async (tx) => {
+    const rows = await tx.tableRow.findMany({
+      where: { tableId: table.id, archivedAt: null },
+      select: { id: true, values: true, createdAt: true, updatedAt: true },
+    });
+    const parsed = parseRows(rows, cols);
+    const recipientRows = parsed.filter(
+      (row) => row.claimedUserId === input.recipientUserId,
+    );
+    // Once per recipient, also when they hold several rows.
+    if (recipientRows.some((row) => row.referralRewardedOrderId)) return null;
+    const recipientRow = recipientRows.find(
+      (row) =>
+        row.status !== "archived" &&
+        Boolean(row.referrerUserId) &&
+        row.referrerUserId !== input.recipientUserId,
+    );
+    if (!recipientRow) return null;
 
-  const referrerUserId = recipientRow.referrerUserId;
-
-  // Record the rewarded order ID first so webhook retries cannot double-grant.
-  const rawRecipient = rows.find((r) => r.id === recipientRow.id);
-  const updatedValues: Record<string, Prisma.InputJsonValue | null> = {
-    ...(valuesObject(rawRecipient?.values) as Record<
-      string,
-      Prisma.InputJsonValue | null
-    >),
-    [cols["Referral Rewarded Order ID"]]: input.polarOrderId,
-  };
-  await prisma.tableRow.update({
-    where: { id: recipientRow.id },
-    data: {
-      values: updatedValues as Prisma.InputJsonObject,
-      version: { increment: 1 },
-    },
-  });
+    // Record the rewarded order ID first so webhook retries cannot double-grant.
+    const rawRecipient = rows.find((r) => r.id === recipientRow.id);
+    const updatedValues: Record<string, Prisma.InputJsonValue | null> = {
+      ...(valuesObject(rawRecipient?.values) as Record<
+        string,
+        Prisma.InputJsonValue | null
+      >),
+      [cols["Referral Rewarded Order ID"]]: input.polarOrderId,
+    };
+    await tx.tableRow.update({
+      where: { id: recipientRow.id },
+      data: {
+        values: updatedValues as Prisma.InputJsonObject,
+        version: { increment: 1 },
+      },
+    });
+    return recipientRow.referrerUserId;
+  }, CONFLICT_MESSAGE);
+  if (!referrerUserId) return { rewarded: false };
 
   // Find the referrer's active CMO Polar subscription across their organizations.
   const memberships = await prisma.member.findMany({
@@ -1089,25 +1129,34 @@ export async function rewardCmoReferrerForPaidOrder(input: {
 
   // Referrer has no active paid subscription yet: ensure their row qualifies
   // for a free first month when they subscribe.
-  const referrerRow = parsed.find(
-    (row) => row.status !== "archived" && row.claimedUserId === referrerUserId,
-  );
-  if (referrerRow && cols["VIP Token"] && !referrerRow.vipToken) {
-    const rawReferrer = rows.find((r) => r.id === referrerRow.id);
-    const nextRefValues: Record<string, Prisma.InputJsonValue | null> = {
-      ...(valuesObject(rawReferrer?.values) as Record<
-        string,
-        Prisma.InputJsonValue | null
-      >),
-      [cols["VIP Token"]]: generateVipToken(),
-    };
-    await prisma.tableRow.update({
-      where: { id: referrerRow.id },
-      data: {
-        values: nextRefValues as Prisma.InputJsonObject,
-        version: { increment: 1 },
-      },
+  await serializableTransaction(async (tx) => {
+    // The Polar calls took time: read the row again so a newer change is kept.
+    const rows = await tx.tableRow.findMany({
+      where: { tableId: table.id, archivedAt: null },
+      select: { id: true, values: true, createdAt: true, updatedAt: true },
     });
-  }
+    const parsed = parseRows(rows, cols);
+    const referrerRow = parsed.find(
+      (row) =>
+        row.status !== "archived" && row.claimedUserId === referrerUserId,
+    );
+    if (referrerRow && cols["VIP Token"] && !referrerRow.vipToken) {
+      const rawReferrer = rows.find((r) => r.id === referrerRow.id);
+      const nextRefValues: Record<string, Prisma.InputJsonValue | null> = {
+        ...(valuesObject(rawReferrer?.values) as Record<
+          string,
+          Prisma.InputJsonValue | null
+        >),
+        [cols["VIP Token"]]: generateVipToken(),
+      };
+      await tx.tableRow.update({
+        where: { id: referrerRow.id },
+        data: {
+          values: nextRefValues as Prisma.InputJsonObject,
+          version: { increment: 1 },
+        },
+      });
+    }
+  }, CONFLICT_MESSAGE);
   return { rewarded: true, method: "signup_credit" };
 }

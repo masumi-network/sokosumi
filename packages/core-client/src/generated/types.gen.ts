@@ -29676,6 +29676,21 @@ export type UpdateAdminCmoWaitlistEntryErrors = {
         };
     };
     /**
+     * Changed by another request; try again
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Unprocessable Entity - validation failed
      */
     422: {
@@ -112753,6 +112768,21 @@ export type GetCmoReferralErrors = {
             method: string;
         };
     };
+    /**
+     * Changed by another request; try again
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type GetCmoReferralError = GetCmoReferralErrors[keyof GetCmoReferralErrors];
@@ -112842,7 +112872,7 @@ export type ClaimCmoReferralErrors = {
         };
     };
     /**
-     * Cannot use own referral link
+     * Cannot use own referral link, or changed by another request
      */
     409: {
         error: string;

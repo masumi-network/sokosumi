@@ -26,6 +26,7 @@ const route = createRoute({
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Waitlist table not found"),
+    409: jsonErrorResponse("Changed by another request; try again"),
   },
 });
 
