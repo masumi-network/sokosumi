@@ -2,7 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const prismaMock = vi.hoisted(() => ({
   contactList: { findFirst: vi.fn() },
-  contactPeopleSearch: { aggregate: vi.fn(), create: vi.fn() },
+  contactPeopleSearch: {
+    aggregate: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+  },
+  $executeRaw: vi.fn(),
+  $transaction: vi.fn(),
   contactSuggestion: { findMany: vi.fn(), createMany: vi.fn() },
   contact: { findMany: vi.fn() },
 }));
@@ -84,6 +91,7 @@ describe("findInvestors", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     env.EXA_API_KEY = "exa-test";
+    prismaMock.$transaction.mockImplementation((write) => write(prismaMock));
     prismaMock.contactList.findFirst.mockResolvedValue({
       id: "22222222-2222-7222-8222-222222222222",
       name: "Investors",
@@ -135,11 +143,15 @@ describe("findInvestors", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           requested: 10,
-          found: 1,
+          found: 0,
           costUsdMicros: 500_000,
         }),
       }),
     );
+    expect(prismaMock.contactPeopleSearch.update).toHaveBeenLastCalledWith({
+      where: { id: "run-1" },
+      data: { found: 1 },
+    });
     const rows =
       prismaMock.contactSuggestion.createMany.mock.calls[0]?.[0].data;
     expect(rows).toEqual([
@@ -170,7 +182,9 @@ describe("findInvestors", () => {
       status: 503,
       message: expect.stringContaining("Nothing was charged"),
     });
-    expect(prismaMock.contactPeopleSearch.create).not.toHaveBeenCalled();
+    expect(prismaMock.contactPeopleSearch.delete).toHaveBeenCalledWith({
+      where: { id: "run-1" },
+    });
   });
 
   it("refuses past the monthly cap and without Exa, before spending anything", async () => {

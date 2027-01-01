@@ -21,6 +21,17 @@ export const EXA_AGENT_EFFORT_USD: Record<ExaAgentEffort, number> = {
   high: 0.5,
 };
 
+/** A failure after Exa started the run, which it may have billed. */
+export class ExaRunStartedError extends ExaUnavailableError {
+  constructor(
+    message: string,
+    /** What Exa said the run cost; null when it did not say. */
+    readonly billedUsd: number | null = null,
+  ) {
+    super(message);
+  }
+}
+
 export interface ExaAgentRunInput {
   query: string;
   systemPrompt?: string;
@@ -81,11 +92,12 @@ async function errorDetail(res: Response): Promise<string> {
 }
 
 function toResult(run: AgentRun): ExaAgentRunResult {
-  if (run.status !== "completed")
-    throw new ExaUnavailableError(
-      `Exa agent run ${run.status ?? "unknown"}: ${run.error?.message ?? run.stopReason ?? "no reason"}`,
-    );
   const total = run.costDollars?.total;
+  if (run.status !== "completed")
+    throw new ExaRunStartedError(
+      `Exa agent run ${run.status ?? "unknown"}: ${run.error?.message ?? run.stopReason ?? "no reason"}`,
+      typeof total === "number" ? total : null,
+    );
   return {
     runId: run.id ?? "",
     structured: run.output?.structured ?? null,
@@ -141,11 +153,11 @@ export async function runExaAgent(
   }
   let run = (await started.json()) as AgentRun;
   const runId = run.id;
-  if (!runId) throw new ExaUnavailableError("Exa agent run has no id");
+  if (!runId) throw new ExaRunStartedError("Exa agent run has no id");
   const deadline = Date.now() + (options.timeoutMs ?? TIMEOUT_MS);
   while (!FINISHED.has(run.status ?? "")) {
     if (Date.now() > deadline)
-      throw new ExaUnavailableError(`Exa agent run ${runId} took too long`);
+      throw new ExaRunStartedError(`Exa agent run ${runId} took too long`);
     await new Promise((resolve) =>
       setTimeout(resolve, options.pollMs ?? POLL_MS),
     );
@@ -154,7 +166,7 @@ export async function runExaAgent(
       { headers, signal: AbortSignal.timeout(30_000) },
     );
     if (!polled.ok)
-      throw new ExaUnavailableError(
+      throw new ExaRunStartedError(
         `Exa agent run ${runId} could not be read (${polled.status})`,
       );
     run = (await polled.json()) as AgentRun;
