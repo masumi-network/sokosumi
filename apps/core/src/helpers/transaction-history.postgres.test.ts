@@ -817,6 +817,16 @@ describe.skipIf(!enabled)("Transactions ledger against PostgreSQL", () => {
     });
   });
 
+  it("reads % and _ in a search as plain text", async () => {
+    await withSeededLedger(async (tx) => {
+      // As wildcards, each would match "Research competitors".
+      for (const q of ["%", "co_petitors"]) {
+        const params = { ...personalScope, q };
+        await expect(countTransactionHistory(params, tx)).resolves.toBe(0);
+      }
+    });
+  });
+
   it("filters by source kind, project and search text", async () => {
     await withSeededLedger(async (tx) => {
       const unattributed = await findTransactionHistoryPage(

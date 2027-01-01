@@ -6,7 +6,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/services/drive-share.service", { spy: true });
 
 import prisma from "@/lib/db/prisma";
-import { verifyDataRoomCode } from "./data-room-access.service";
+import {
+  requestDataRoomCode,
+  verifyDataRoomCode,
+} from "./data-room-access.service";
 import { hashSharePassword, verifySharePassword } from "./drive-share.service";
 
 const enabled =
@@ -53,6 +56,42 @@ describe.runIf(enabled)("data room code attempts on PostgreSQL", () => {
   afterAll(async () => {
     await prisma.workspace.deleteMany({ where: { userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
+  });
+
+  async function addMember(data: { codeHash?: string; codeExpiresAt?: Date }) {
+    const address = `${randomUUID()}@example.com`;
+    const room = await prisma.dataRoom.findUniqueOrThrow({ where: { token } });
+    await prisma.dataRoomMember.create({
+      data: { roomId: room.id, email: address, ...data },
+    });
+    return address;
+  }
+
+  it("sends one code for parallel requests", async () => {
+    const address = await addMember({});
+
+    const outcomes = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        requestDataRoomCode({ token, email: address }),
+      ),
+    );
+
+    expect(outcomes.filter((o) => o.kind === "sent")).toHaveLength(1);
+  });
+
+  it("signs in once for parallel uses of one code", async () => {
+    const address = await addMember({
+      codeHash: await hashSharePassword("123456"),
+      codeExpiresAt: new Date(Date.now() + 5 * 60_000),
+    });
+
+    const outcomes = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        verifyDataRoomCode({ token, email: address, code: "123456" }),
+      ),
+    );
+
+    expect(outcomes.filter((o) => o.kind === "signedIn")).toHaveLength(1);
   });
 
   it("holds the five-try limit for concurrent attempts", async () => {

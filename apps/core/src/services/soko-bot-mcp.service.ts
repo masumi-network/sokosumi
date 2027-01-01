@@ -6,6 +6,7 @@ import {
   type McpServerTarget,
   type McpServerTool,
 } from "@/clients/mcp.client";
+import { lockSokoBot } from "@/helpers/soko-bot-lock";
 import prisma from "@/lib/db/prisma";
 import {
   openSokoBotSecret,
@@ -169,6 +170,24 @@ export async function listSokoBotMcpServers(sokoBotId: string) {
   return servers.map(present);
 }
 
+/** A new server needs a free place and a name the bot does not use yet. */
+async function requireServerRoom(
+  db: Prisma.TransactionClient,
+  sokoBotId: string,
+  name: string,
+) {
+  const taken = await db.sokoBotMcpServer.findMany({
+    where: { sokoBotId },
+    select: { name: true },
+  });
+  if (taken.length >= SOKO_BOT_MCP_SERVER_LIMIT)
+    throw new SokoBotMcpError(
+      `A Soko Bot connects to up to ${SOKO_BOT_MCP_SERVER_LIMIT} MCP servers; remove one first`,
+    );
+  if (taken.some((server) => server.name.toLowerCase() === name.toLowerCase()))
+    throw new SokoBotMcpError("This bot already has a server by that name");
+}
+
 /** Connects, reads the tools and stores the server with all of them on. */
 export async function addSokoBotMcpServer(
   input: {
@@ -181,33 +200,24 @@ export async function addSokoBotMcpServer(
   fetch?: Fetch,
 ) {
   const url = publicServerUrl(input.url);
-  const taken = await prisma.sokoBotMcpServer.findMany({
-    where: { sokoBotId: input.sokoBotId },
-    select: { name: true },
-  });
-  if (taken.length >= SOKO_BOT_MCP_SERVER_LIMIT)
-    throw new SokoBotMcpError(
-      `A Soko Bot connects to up to ${SOKO_BOT_MCP_SERVER_LIMIT} MCP servers; remove one first`,
-    );
-  if (
-    taken.some(
-      (server) => server.name.toLowerCase() === input.name.toLowerCase(),
-    )
-  )
-    throw new SokoBotMcpError("This bot already has a server by that name");
+  // Refuses early, before calling the server; the insert checks again.
+  await requireServerRoom(prisma, input.sokoBotId, input.name);
+  const store = (data: Prisma.SokoBotMcpServerUncheckedCreateInput) =>
+    prisma.$transaction(async (tx) => {
+      await lockSokoBot(tx, input.sokoBotId);
+      await requireServerRoom(tx, input.sokoBotId, input.name);
+      return tx.sokoBotMcpServer.create({ data, select: serverSelect });
+    });
 
   if (input.auth.type === "oauth") {
     // Stored first: the sign-in keeps its state on the row, and the tools
     // are read when the owner comes back from the server's sign-in page.
-    const created = await prisma.sokoBotMcpServer.create({
-      data: {
-        sokoBotId: input.sokoBotId,
-        createdByUserId: input.userId,
-        name: input.name,
-        url,
-        authKind: "oauth",
-      },
-      select: serverSelect,
+    const created = await store({
+      sokoBotId: input.sokoBotId,
+      createdByUserId: input.userId,
+      name: input.name,
+      url,
+      authKind: "oauth",
     });
     try {
       const authorizationUrl = await startMcpSignIn(created, fetch);
@@ -225,19 +235,16 @@ export async function addSokoBotMcpServer(
     input.auth.type === "none"
       ? null
       : await sealSokoBotSecret(JSON.stringify(headers));
-  const server = await prisma.sokoBotMcpServer.create({
-    data: {
-      sokoBotId: input.sokoBotId,
-      createdByUserId: input.userId,
-      name: input.name,
-      url,
-      authKind: input.auth.type === "none" ? "none" : "header",
-      credentialCiphertext: sealed?.ciphertext ?? null,
-      credentialKeyId: sealed?.keyId ?? null,
-      tools: sokoBotMcpToolsJson(tools),
-      toolsRefreshedAt: new Date(),
-    },
-    select: serverSelect,
+  const server = await store({
+    sokoBotId: input.sokoBotId,
+    createdByUserId: input.userId,
+    name: input.name,
+    url,
+    authKind: input.auth.type === "none" ? "none" : "header",
+    credentialCiphertext: sealed?.ciphertext ?? null,
+    credentialKeyId: sealed?.keyId ?? null,
+    tools: sokoBotMcpToolsJson(tools),
+    toolsRefreshedAt: new Date(),
   });
   return { ...present(server), authorizationUrl: null };
 }

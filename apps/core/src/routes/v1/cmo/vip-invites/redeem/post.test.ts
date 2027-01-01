@@ -34,6 +34,7 @@ const FULL_COLUMNS = [
 const {
   tableFindUniqueMock,
   rowFindManyMock,
+  rowFindUniqueMock,
   rowUpdateMock,
   userFindUniqueMock,
   authContextState,
@@ -41,19 +42,27 @@ const {
   authContextState: { current: null as AuthenticationContext | null },
   tableFindUniqueMock: vi.fn(),
   rowFindManyMock: vi.fn(),
+  rowFindUniqueMock: vi.fn(),
   rowUpdateMock: vi.fn(),
   userFindUniqueMock: vi.fn(),
 }));
 
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
-    $transaction: vi.fn(),
+vi.mock("@/lib/db/prisma", () => {
+  const db = {
+    // The claim's row lock; cmo-vip-invite.postgres.test.ts proves it.
+    $queryRaw: vi.fn(async () => []),
+    $transaction: vi.fn(async (run: (tx: unknown) => unknown) => run(db)),
     dataTable: { findUnique: tableFindUniqueMock, update: vi.fn() },
     tableColumn: { create: vi.fn(), findMany: vi.fn() },
-    tableRow: { findMany: rowFindManyMock, update: rowUpdateMock },
+    tableRow: {
+      findMany: rowFindManyMock,
+      findUnique: rowFindUniqueMock,
+      update: rowUpdateMock,
+    },
     user: { findUnique: userFindUniqueMock },
-  },
-}));
+  };
+  return { default: db };
+});
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
@@ -110,6 +119,7 @@ describe("POST /v1/cmo/vip-invites/redeem", () => {
       columns: FULL_COLUMNS,
     });
     rowFindManyMock.mockImplementation(async () => [storedRow]);
+    rowFindUniqueMock.mockImplementation(async () => storedRow);
     rowUpdateMock.mockImplementation(
       async ({ data }: { data: { values: Record<string, unknown> } }) => {
         storedRow.values = data.values;

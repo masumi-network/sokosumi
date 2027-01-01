@@ -5,6 +5,7 @@ import type {
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { convertCentsToCredits } from "@sokosumi/utils";
+import { escapeLikeText } from "@/helpers/query-params";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import type prisma from "@/lib/db/prisma";
 import type { UserContext } from "@/middleware/auth";
@@ -163,7 +164,10 @@ function buildFilterSql(
   }
 
   if (params.q) {
-    filters.push(PrismaRaw.sql`ledger."searchText" ILIKE ${`%${params.q}%`}`);
+    const pattern = `%${escapeLikeText(params.q)}%`;
+    filters.push(
+      PrismaRaw.sql`ledger."searchText" ILIKE ${pattern} ESCAPE '\\'`,
+    );
   }
 
   if (params.taskId) {

@@ -7,9 +7,11 @@
     "src/routes/v1/coworkers/me/usage/post-spend.postgres.test.ts",
     "src/services/soko-bot-usage-spend.postgres.test.ts",
     "src/services/polar-yearly-grant-sync.postgres.test.ts",
-    "src/services/contact-capture.postgres.test.ts"
+    "src/services/contact-capture.postgres.test.ts",
+    "src/services/soko-bot-limits.postgres.test.ts"
   ],
   "parallel": [
+    "src/helpers/cmo-vip-invite.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-payment-lock-holds.postgres.test.ts",
     "src/services/date-only-columns.postgres.test.ts",
     "src/services/json-column-nulls.postgres.test.ts",

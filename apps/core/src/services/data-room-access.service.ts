@@ -90,22 +90,30 @@ export async function requestDataRoomCode(input: {
     });
   if (!member || !memberActive(member, now)) return { kind: "quiet" };
 
+  // Refuses early, before the slow hash; the write below checks again.
   const sentAt = member.codeExpiresAt
     ? member.codeExpiresAt.getTime() - DATA_ROOM_CODE_MINUTES * 60 * 1000
     : 0;
   if (now.getTime() - sentAt < CODE_RESEND_MS) return { kind: "quiet" };
 
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  member = await prisma.dataRoomMember.update({
-    where: { id: member.id },
+  const expiresAt = now.getTime() + DATA_ROOM_CODE_MINUTES * 60 * 1000;
+  // The cooldown is part of the write, so parallel requests send one code.
+  [member] = await prisma.dataRoomMember.updateManyAndReturn({
+    where: {
+      id: member.id,
+      OR: [
+        { codeExpiresAt: null },
+        { codeExpiresAt: { lte: new Date(expiresAt - CODE_RESEND_MS) } },
+      ],
+    },
     data: {
       codeHash: await hashSharePassword(code),
-      codeExpiresAt: new Date(
-        now.getTime() + DATA_ROOM_CODE_MINUTES * 60 * 1000,
-      ),
+      codeExpiresAt: new Date(expiresAt),
       codeAttempts: 0,
     },
   });
+  if (!member) return { kind: "quiet" };
   return { kind: "sent", room, member, code };
 }
 
@@ -166,8 +174,9 @@ export async function verifyDataRoomCode(input: {
     return { kind: "wrong" };
 
   const firstVisit = !member.firstVisitAt;
-  const signedIn = await prisma.dataRoomMember.update({
-    where: { id: member.id },
+  // Only the code that was checked is used up, and only once.
+  const [signedIn] = await prisma.dataRoomMember.updateManyAndReturn({
+    where: { id: member.id, codeHash: member.codeHash },
     data: {
       codeHash: null,
       codeExpiresAt: null,
@@ -177,6 +186,7 @@ export async function verifyDataRoomCode(input: {
       lastVisitAt: now,
     },
   });
+  if (!signedIn) return { kind: "wrong" };
   await logDataRoomEvent({
     roomId: room.id,
     memberId: member.id,

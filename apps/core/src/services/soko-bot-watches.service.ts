@@ -1,3 +1,4 @@
+import type { Prisma } from "@sokosumi/database";
 import {
   isSokoBotSandboxCapability,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
@@ -386,6 +387,19 @@ export async function registerSeoCheckWatch(
   });
 }
 
+async function requireWatchRoom(
+  db: Prisma.TransactionClient,
+  sokoBotId: string,
+) {
+  const waiting = await db.sokoBotWatch.count({
+    where: { sokoBotId, status: "WAITING" },
+  });
+  if (waiting >= MAX_WAITING_PER_BOT)
+    throw new SokoBotRuntimeValidationError(
+      `${MAX_WAITING_PER_BOT} background checks are already waiting; let one finish first.`,
+    );
+}
+
 /**
  * wait_for: records what to wait on and what to do then, for any turn. The
  * follow-up runs for whoever asked, with their turn's tools and audience.
@@ -398,13 +412,8 @@ export async function registerWatch(
 ) {
   const originTurnId = await watchOriginTurnId(authorized.turn.id);
   const { sokoBotId, workspaceId } = authorized.turn;
-  const waiting = await prisma.sokoBotWatch.count({
-    where: { sokoBotId, status: "WAITING" },
-  });
-  if (waiting >= MAX_WAITING_PER_BOT)
-    throw new SokoBotRuntimeValidationError(
-      `${MAX_WAITING_PER_BOT} background checks are already waiting; let one finish first.`,
-    );
+  // Refuses early; the insert below counts again in its transaction.
+  await requireWatchRoom(prisma, sokoBotId);
 
   if (input.kind === "studio_job") {
     if (!input.projectId)
@@ -496,6 +505,9 @@ export async function registerWatch(
       { kind: input.kind, projectId: input.projectId ?? null },
       tx,
     );
+    // No bot lock: pause and deletion lock the bot before the turn, which this
+    // transaction already holds. Serializable keeps the count and insert true.
+    await requireWatchRoom(tx, sokoBotId);
     return tx.sokoBotWatch.create({
       data: {
         ...draft,
