@@ -35,6 +35,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.scrollTo = vi.fn();
+  window.localStorage.clear();
   assign.mockReset();
   vi.spyOn(window.location, "assign").mockImplementation(assign);
   container = document.createElement("div");
@@ -507,6 +508,59 @@ it("lets a founder launch without connecting by posting the first week himself",
   expect(text()).toContain("Each day's posts wait on your Today page");
   expect(text()).not.toContain("posts on your strategy's schedule");
 });
+
+it.each([
+  ["cuso", "Cuso posts for you"],
+  ["self", "Post them yourself"],
+])(
+  "keeps who posts (%s) when connecting Search Console reloads the page",
+  async (_mode, label) => {
+    const overview = paid();
+    const render = (value: CmoOverview) =>
+      act(async () =>
+        root.render(
+          <OnboardingFlow
+            overview={value}
+            messages={[]}
+            actions={actionsFor(value, {
+              setPostingMode: async () => ({ overview: value, error: null }),
+              connectMeasurement: async () => ({
+                url: "https://accounts.google.com/o/oauth2",
+                error: null,
+              }),
+            })}
+          />,
+        ),
+      );
+    const checked = () =>
+      container.querySelector('[role="radio"][aria-checked="true"]')
+        ?.textContent;
+    await render(overview);
+    expect(checked()).toBeUndefined();
+    await press(label);
+    expect(checked()).toContain(label);
+    await act(async () =>
+      container
+        .querySelector<HTMLElement>(
+          '[aria-label="Connect Google Search Console"]',
+        )
+        ?.click(),
+    );
+    expect(assign).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2");
+
+    // Google sends the founder back to a fresh page load.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(overview);
+    expect(checked()).toContain(label);
+
+    // Another project starts with nothing picked.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render({ ...overview, projectId: "another-project" });
+    expect(checked()).toBeUndefined();
+  },
+);
 
 it("skips checkout and opens Today straight away when approving strategy on an already-subscribed, already-connected restarted project", async () => {
   const restarting = draft({
