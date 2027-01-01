@@ -805,6 +805,8 @@ src/app/(app)/seo/components/seo-competitors-model.ts#competitorPageOptions|map|
 src/app/(app)/seo/components/seo-competitors-model.ts#mergeSiteKeywords|map|Map|1
 src/app/(app)/seo/components/seo-focus-pages-model.ts#seoPagesByHost|map|Map|1
 src/app/(app)/seo/components/seo-focus-pages.tsx#SeoFocusPages|map|Map|1
+src/app/(app)/seo/components/seo-github-dialog.tsx#SeoGithubDialog/onSuccess|query-client|setQueryData|1
+src/app/(app)/seo/components/seo-github-dialog.tsx#SeoGithubDialog|query|useQuery|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|2
 src/app/(app)/seo/components/seo-improve-model.ts#seoCustomerAuditGaps|map|Map|1

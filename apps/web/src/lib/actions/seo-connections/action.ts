@@ -3,6 +3,8 @@
 import type {
   ConnectSeoConnectionResponse,
   SeoConnectionStatus,
+  SeoGithubChange,
+  SeoGithubSettings,
 } from "@sokosumi/core-client";
 import { err, ok } from "neverthrow";
 import { z } from "zod";
@@ -33,7 +35,7 @@ interface ProviderRequest extends AuthenticatedRequest {
   organizationId: unknown;
 }
 function viewerChanged(
-  params: ProviderRequest & {
+  params: Omit<ProviderRequest, "provider"> & {
     session: NonNullable<AuthenticatedRequest["session"]>;
   },
 ) {
@@ -144,6 +146,25 @@ export const disconnectSeoStatisticsAction = withSession<
   try {
     return toActionResult(
       ok(await seoConnectionService.disconnect(parsed.data)),
+    );
+  } catch (error) {
+    return toActionResult(err(connectionActionError(error)));
+  }
+});
+
+export const seoGithubAction = withSession<
+  Omit<ProviderRequest, "provider"> & {
+    auditId: string;
+    change?: SeoGithubChange;
+  },
+  ActionResultDto<SeoGithubSettings, ActionError>
+>(async (params) => {
+  if (viewerChanged(params)) return toActionResult(err(changedViewer));
+  if (!z.uuid().safeParse(params.auditId).success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  try {
+    return toActionResult(
+      ok(await seoConnectionService.github(params.auditId, params.change)),
     );
   } catch (error) {
     return toActionResult(err(connectionActionError(error)));

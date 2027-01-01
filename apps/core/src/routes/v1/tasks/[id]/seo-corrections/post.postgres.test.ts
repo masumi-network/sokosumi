@@ -13,6 +13,7 @@ import prisma from "@/lib/db/prisma";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { seoTaskCorrectionsSchema } from "@/schemas/seo-task-corrections.schema";
+import { changeSeoGithub } from "@/services/seo-github.service";
 import {
   beginComparison,
   comparisonRevision,
@@ -27,6 +28,17 @@ import {
 import mountIntent from "../seo-intent/post";
 import mount from "./post";
 
+const githubProxy = vi.hoisted(() => vi.fn());
+vi.mock("@/services/composio-integration-tools.service", async (original) => ({
+  ...(await original<
+    typeof import("@/services/composio-integration-tools.service")
+  >()),
+  requireComposio: async () => ({ tools: { proxyExecute: githubProxy } }),
+}));
+vi.mock("@/services/soko-bot-github.service", () => ({
+  githubAccountAccess: async () => "read_only",
+  githubApps: () => [{ access: "read_only" }],
+}));
 const snapshots = vi.hoisted(() => new Map<string, string>());
 vi.mock("@/lib/redis", async (original) => ({
   ...(await original<typeof import("@/lib/redis")>()),
@@ -320,6 +332,91 @@ describe.skipIf(!enabled)(
       await prisma.user.deleteMany({
         where: { id: { in: [ownerId, foreignOwnerId] } },
       });
+    });
+
+    it("releases only findings and rechecks the recurring permission before publication", async () => {
+      const repository = "private-org/secret";
+      const bot = await prisma.sokoBot.create({
+        data: { workspaceId, userId: ownerId, versionId: "fixture" },
+      });
+      const integration = await prisma.sokoBotIntegration.create({
+        data: {
+          sokoBotId: bot.id,
+          connectorUserId: ownerId,
+          composioAccountId: randomUUID(),
+          provider: "github",
+          status: "ACTIVE",
+        },
+      });
+      const bytes = Buffer.from("# Confidential payment gateway");
+      githubProxy.mockImplementation(async ({ endpoint }) => ({
+        status: 200,
+        data: endpoint.endsWith("/readme")
+          ? {
+              type: "file",
+              path: "README.md",
+              size: bytes.length,
+              encoding: "base64",
+              content: bytes.toString("base64"),
+            }
+          : { id: 42, full_name: repository },
+      }));
+      const check = (verify = false) => {
+        const init = jsonRequest("POST", {
+          expectedContext,
+          pages: [
+            {
+              pageUrl: PAGE_URLS[0],
+              html: {
+                title: "Mobile wallet",
+                description: "",
+                h1: "Mobile wallet",
+              },
+              rendered: null,
+            },
+          ],
+        });
+        const headers = new Headers(init.headers);
+        if (verify) headers.set("X-SEO-Intent-Recheck", "1");
+        return createTaskScheduleTestApp(
+          mountIntent,
+          { actor: "coworker", coworkerId: ids.executor, vendorId },
+          null,
+        ).request(`http://localhost/${taskId}/seo-intent/context-v1`, {
+          ...init,
+          headers,
+        });
+      };
+      try {
+        await changeSeoGithub(owner, {
+          integrationId: integration.id,
+          repository,
+        });
+        const grant = await prisma.seoGithubGrant.update({
+          where: { auditId },
+          data: { createdAt: new Date(0) },
+        });
+        const response = await check();
+        const body = await response.text();
+        expect(response.status, body).toBe(200);
+        expect(body).toContain("payment infrastructure");
+        expect(body).not.toMatch(
+          /Confidential|secret|private-org|README|ffee88/i,
+        );
+        const release = response.headers.get("X-SEO-Intent-Release");
+        expect(release).toBeTruthy();
+        expect((await check(true)).headers.get("X-SEO-Intent-Release")).toBe(
+          release,
+        );
+        await changeSeoGithub(owner, { revoke: grant.id });
+        githubProxy.mockClear();
+        const revoked = await check(true);
+        expect(revoked.status).toBe(200);
+        expect(revoked.headers.has("X-SEO-Intent-Release")).toBe(false);
+        expect(githubProxy).not.toHaveBeenCalled();
+      } finally {
+        await prisma.sokoBot.delete({ where: { id: bot.id } });
+      }
     });
 
     it("binds automatic comparisons to the running task, approved pages and assigned worker", async () => {

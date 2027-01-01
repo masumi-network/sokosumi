@@ -20,6 +20,7 @@ import { composioEntityId } from "@/services/composio-integration-tools.service"
 import { projectConnectorUserId } from "@/services/project-social-connections.service";
 import {
   listOptionalSokoBotIntegrations,
+  type SokoBotIntegrationList,
   type SokoBotIntegrationView,
 } from "@/services/soko-bot-integration-list.service";
 import {
@@ -291,6 +292,7 @@ export async function listConnections(
   workspaceId: string,
 ): Promise<{
   configured: boolean;
+  githubApps: SokoBotIntegrationList["githubApps"];
   connections: ConnectionView[];
   hiddenToolkits: HiddenToolkit[];
 }> {
@@ -634,6 +636,7 @@ export async function listConnections(
 
   return {
     configured: bot.configured,
+    githubApps: bot.githubApps,
     connections: rows,
     hiddenToolkits: catalog.hidden,
   };

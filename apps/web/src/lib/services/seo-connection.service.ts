@@ -5,10 +5,13 @@ import type {
   SeoConnectionStatus,
 } from "@sokosumi/core-client";
 import {
+  changeSeoAuditGithub,
   connectSeoConnection,
   disconnectSeoConnection,
   finalizeSeoConnection,
+  getSeoAuditGithub,
   getSeoConnection,
+  type SeoGithubChange,
   saveSeoConnectionKey,
 } from "@sokosumi/core-client";
 import { createCoreGeneratedClient } from "@/lib/clients/core.client";
@@ -21,6 +24,18 @@ import type {
 export type SeoConnectionProvider = SeoConnectionStatus["provider"];
 
 export const seoConnectionService = {
+  async github(auditId: string, change?: SeoGithubChange) {
+    const path = { id: auditId };
+    const response = await executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        change
+          ? changeSeoAuditGithub({ client, path, body: change })
+          : getSeoAuditGithub({ client, path, cache: "no-store" }),
+      "Could not load GitHub access for the audit",
+    );
+    return response.data;
+  },
   async get(provider: SeoConnectionProvider) {
     const response = await executeCoreOperation(
       createCoreGeneratedClient,

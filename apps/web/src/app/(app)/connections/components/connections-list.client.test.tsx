@@ -231,6 +231,62 @@ describe("ConnectionsList", () => {
     expect(screen.getByText("No connections match.")).toBeTruthy();
   });
 
+  it("keeps the GitHub permission choice on Connections when arriving from SEO", async () => {
+    m.params = new URLSearchParams("provider=github");
+    ui({
+      ...(DATA as object),
+      githubApps: [
+        {
+          access: "read_only",
+          installUrl: "https://github.com/apps/reader/installations/new",
+        },
+      ],
+      connections: [row({ provider: "github", name: "GitHub" })],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
+    expect(
+      await screen.findByText(/your personal GitHub connection/),
+    ).toBeTruthy();
+    expect(m.startConnect).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue to authorization" }),
+    );
+    await waitFor(() =>
+      expect(m.startConnect).toHaveBeenCalledWith("github", {
+        githubAccess: "read_only",
+        returnTo: "/connections?connected=github",
+      }),
+    );
+  });
+
+  it("explains setup before a user tries to connect an unavailable GitHub App", () => {
+    ui({
+      ...(DATA as object),
+      githubApps: [],
+      connections: [row({ provider: "github", name: "GitHub" })],
+    });
+    expect(screen.getByText(/GitHub access is not configured/)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Connect GitHub" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("warns before removing a GitHub account when setup is unavailable", async () => {
+    ui({
+      ...(DATA as object),
+      githubApps: [],
+      connections: [
+        row({ provider: "github", name: "GitHub", status: "connected" }),
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Manage GitHub" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    expect(screen.getByText(/won’t be able to reconnect/)).toBeTruthy();
+    expect(m.disconnect).not.toHaveBeenCalled();
+  });
+
   it("starts connect and returns to /connections", async () => {
     ui();
     fireEvent.click(screen.getByRole("button", { name: "Connect Outlook" }));

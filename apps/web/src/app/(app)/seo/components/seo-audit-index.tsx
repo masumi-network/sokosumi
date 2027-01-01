@@ -207,6 +207,7 @@ export function SeoAuditIndex({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <SeoGithubMenuItem />
               <DropdownMenuItem asChild>
                 <Link href={seoIndexHref(projectId, { archived: !archived })}>
                   {archived ? (
@@ -217,7 +218,6 @@ export function SeoAuditIndex({
                   {t(archived ? "audits.showActive" : "audits.showArchived")}
                 </Link>
               </DropdownMenuItem>
-              <SeoGithubMenuItem />
             </DropdownMenuContent>
           </DropdownMenu>
         }

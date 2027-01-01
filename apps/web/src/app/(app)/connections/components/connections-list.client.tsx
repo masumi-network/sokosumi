@@ -23,6 +23,7 @@ import {
   parseCalendarPrefs,
   saveCalendarPrefs,
 } from "@/app/calendar/calendar-prefs";
+import { GithubAccessDialog } from "@/app/personal-assistant/components/github-access-dialog";
 import {
   AGENT_TILE_GRID_CLASS,
   AgentTile,
@@ -32,8 +33,6 @@ import { AGENTS_PAGE_CLASS } from "@/components/agents/directory/agents-page-cla
 import { PageEmpty } from "@/components/common/page-empty";
 import { PageHeader } from "@/components/page-header";
 import { PageSearchField } from "@/components/page-search-field";
-import { BotFace, botFaceSeed } from "@/components/soko-bot/bot-face";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -53,6 +52,7 @@ import {
 import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
 import { cn } from "@/lib/utils";
 import { CliCard } from "./cli-card.client";
+import { AccountFace, BotAvatar, BotsLine } from "./connection-avatars";
 import { ConnectionStatus } from "./connection-status.client";
 import { McpCard } from "./mcp-card.client";
 import { useProviderSearch } from "./use-provider-search.client";
@@ -71,8 +71,6 @@ const GROUP_SLUGS = [
   "people",
   "other",
 ] as const;
-type BotRef = Connection["bots"][number];
-type Account = Connection["accounts"][number];
 const GROUP_CAP = 8;
 
 const FEATURE_ICON: Record<string, ComponentType<{ className?: string }>> = {
@@ -112,6 +110,7 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
     () => setFilter("all"),
   );
   const [open, setOpen] = useState<Connection | null>(null);
+  const [github, setGithub] = useState<Connection | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [highlight, setHighlight] = useState<string | null>(null);
@@ -144,14 +143,19 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
     router.replace(pathname, { scroll: false });
   });
 
-  function connect(c: Connection) {
+  function connect(c: Connection, githubAccess?: "read_only" | "read_write") {
     if (c.source !== "composio") {
       router.push(c.manageHref ?? pathname);
+      return;
+    }
+    if (c.provider === "github" && !githubAccess) {
+      setGithub(c);
       return;
     }
     setBusy(c.provider);
     startTransition(async () => {
       const error = await startSokoBotConnect(c.provider, {
+        ...(githubAccess ? { githubAccess } : {}),
         returnTo: `/connections?connected=${encodeURIComponent(c.provider)}`,
       });
       if (error) {
@@ -336,6 +340,9 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
                       >
                         <ConnectionTile
                           c={c}
+                          missingGithubApp={
+                            c.provider === "github" && !data?.githubApps?.length
+                          }
                           busy={busy === c.provider}
                           onOpen={() => openDetail(c)}
                           onConnect={() => connect(c)}
@@ -374,6 +381,15 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
         </AgentsSection>
       </div>
 
+      {github && (
+        <GithubAccessDialog
+          apps={data?.githubApps}
+          busy={busy === "github"}
+          onClose={() => setGithub(null)}
+          onConnect={(access) => connect(github, access)}
+          personal
+        />
+      )}
       <Sheet
         open={!!open}
         onOpenChange={(o) => {
@@ -386,6 +402,9 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
         {open && (
           <Detail
             c={open}
+            missingGithubApp={
+              open.provider === "github" && !data?.githubApps?.length
+            }
             confirming={confirming}
             busy={busy === open.provider}
             showCalendar={
@@ -403,16 +422,19 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
 
 function ConnectionTile({
   c,
+  missingGithubApp,
   busy,
   onOpen,
   onConnect,
 }: {
   c: Connection;
+  missingGithubApp: boolean;
   busy: boolean;
   onOpen: () => void;
   onConnect: () => void;
 }) {
   const t = useTranslations("App.Connections.List");
+  const githubText = useTranslations("App.SokoBot.Integrations");
   const team = c.owner === "team";
   const connected = c.status === "connected" || team;
   const reconnect = c.status === "needs_reconnect" && !team;
@@ -454,7 +476,11 @@ function ConnectionTile({
         )
       }
       name={c.name}
-      purpose={c.description}
+      purpose={
+        missingGithubApp && !connected
+          ? githubText("githubUnavailable")
+          : c.description
+      }
       extra={accountLine ?? (c.via === "soko-bot" ? t("viaSokoBot") : null)}
       status={
         connected || reconnect ? <ConnectionStatus connection={c} /> : null
@@ -483,7 +509,7 @@ function ConnectionTile({
         ) : (
           <Button
             size="sm"
-            disabled={busy}
+            disabled={busy || missingGithubApp}
             onClick={onConnect}
             aria-label={`${t(`actions.${reconnect ? "reconnect" : "connect"}`)} ${c.name}`}
           >
@@ -497,6 +523,7 @@ function ConnectionTile({
 
 function Detail({
   c,
+  missingGithubApp,
   confirming,
   busy,
   showCalendar,
@@ -505,6 +532,7 @@ function Detail({
   onDisconnect,
 }: {
   c: Connection;
+  missingGithubApp: boolean;
   confirming: boolean;
   busy: boolean;
   showCalendar: boolean;
@@ -513,6 +541,7 @@ function Detail({
   onDisconnect: () => void;
 }) {
   const t = useTranslations("App.Connections.List");
+  const githubText = useTranslations("App.SokoBot.Integrations");
   const format = useFormatter();
   const connected = c.status !== "not_connected";
   const canDisconnect =
@@ -534,6 +563,14 @@ function Detail({
               })
             : c.description}
         </SheetDescription>
+        {missingGithubApp && !canDisconnect && (
+          <SheetDescription>{githubText("githubUnavailable")}</SheetDescription>
+        )}
+        {missingGithubApp && canDisconnect && (
+          <SheetDescription>
+            {githubText("githubDisconnectWarning")}
+          </SheetDescription>
+        )}
       </SheetHeader>
       {!confirming && (
         <div className="space-y-5 px-4 pb-4">
@@ -691,58 +728,5 @@ function Detail({
         )}
       </div>
     </SheetContent>
-  );
-}
-
-function BotAvatar({ bot, className }: { bot: BotRef; className?: string }) {
-  return (
-    <BotFace
-      imageUrl={bot.avatarImageUrl}
-      seed={botFaceSeed({ id: bot.id, avatarSeed: bot.avatarSeed })}
-      className={cn("shrink-0", className)}
-    />
-  );
-}
-
-/** Round faces, the first names and how many more. */
-function BotsLine({ bots, all = false }: { bots: BotRef[]; all?: boolean }) {
-  const t = useTranslations("App.Connections.List");
-  const shown = all ? bots : bots.slice(0, 2);
-  const rest = bots.length - shown.length;
-  return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span className="flex shrink-0 -space-x-1.5">
-        {shown.map((b) => (
-          <BotAvatar
-            key={b.id}
-            bot={b}
-            className="ring-background size-4 rounded-full ring-2"
-          />
-        ))}
-      </span>
-      <span className="truncate">
-        {shown.map((b) => b.name ?? t("sokoBotFallback")).join(", ")}
-        {rest > 0 ? ` +${rest}` : ""}
-      </span>
-    </span>
-  );
-}
-
-function AccountFace({
-  account,
-  className,
-}: {
-  account: Account;
-  className?: string;
-}) {
-  return (
-    <Avatar className={cn("shrink-0", className)}>
-      {account.avatarUrl ? (
-        <AvatarImage src={account.avatarUrl} alt="" />
-      ) : null}
-      <AvatarFallback className="bg-muted text-muted-foreground text-2xs">
-        {(account.label ?? "?").replace(/^@/, "").slice(0, 1).toUpperCase()}
-      </AvatarFallback>
-    </Avatar>
   );
 }

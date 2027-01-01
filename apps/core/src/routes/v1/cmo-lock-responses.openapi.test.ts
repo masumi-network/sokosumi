@@ -29,6 +29,7 @@ function concrete(path: string): string {
 
 /** Routes that call `requireNotCmoProject`, `requireNotCuso`, `requireNotLiveCuso` or `requireNotCmoDriveFile` themselves. */
 const DIRECT_LOCKED = new Set([
+  "POST /seo/audits/{id}/github",
   "POST /seo/audits/{id}/console-exports/{taskId}",
   "POST /seo/audits/{id}/crawl-continuations",
   "PATCH /drive/resources/{id}/metadata",

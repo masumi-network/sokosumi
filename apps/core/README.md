@@ -108,6 +108,10 @@ Use the slug from `https://github.com/apps/<slug>` and the matching custom confi
 2. GitHub grants the intersection of the user's access and the app's installations. Repository choices apply across bots using that user and app. Public content can remain readable. To change repositories, edit the installation on GitHub.
 3. Reconnect existing managed OAuth accounts. Soko Bot blocks their tools. A working scoped account stays selected until the replacement passes verification. To withdraw an old grant, revoke it in GitHub settings.
 
+In **Connections**, GitHub sets up a personal account in the current workspace. In a saved SEO audit, choose **GitHub connection** below **Analytics connections** to authorize one repository. Only the member who connected an eligible personal or workspace bot account can select it. Reusing an existing shared bot leaves its other permissions unchanged.
+
+Each subsequent full audit can compare the README with the approved pages until the connector or a workspace administrator removes the permission. Core checks membership, the selected account and the repository ID. The worker receives findings only. The audit stores no token or README content. Removing audit access leaves the connection intact. The one-time CMO file comparison remains separate.
+
 Before rollout, verify both access levels with a selected and an unselected private repository. Confirm that a read-only connection cannot create an issue, and that reconnecting with read-only access removes write tools.
 
 ### Project social accounts

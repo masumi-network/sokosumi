@@ -18,6 +18,7 @@ const signedIn = (activeOrganizationId: string | null) => ({
 });
 const integrations = (status?: string, configured = true) => ({
   configured,
+  githubApps: [{ access: "read_only" }],
   integrations: status ? [{ provider: "github", status }] : [],
 });
 
@@ -52,6 +53,8 @@ describe("SEO GitHub offer", () => {
     m.listIntegrations.mockResolvedValue(integrations("ACTIVE"));
     await expect(loadSeoGithubOffer()).resolves.toBeNull();
     m.listIntegrations.mockResolvedValue(integrations(undefined, false));
+    await expect(loadSeoGithubOffer()).resolves.toBeNull();
+    m.listIntegrations.mockResolvedValue({ ...integrations(), githubApps: [] });
     await expect(loadSeoGithubOffer()).resolves.toBeNull();
     // A member without a Soko Bot reads as an error here.
     m.listIntegrations.mockRejectedValue(new Error("Soko Bot not found"));
