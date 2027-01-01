@@ -60,6 +60,7 @@ const {
     findReviewRequiredClaim: vi.fn(),
     findPendingClaim: vi.fn(),
     deleteTerminalClaims: vi.fn(),
+    detachOrganizationLedger: vi.fn(),
     findUnresolvedX402Payment: vi.fn(),
     findLiveAuthorizationX402Payment: vi.fn(),
     findForeignChargeX402Payment: vi.fn(),

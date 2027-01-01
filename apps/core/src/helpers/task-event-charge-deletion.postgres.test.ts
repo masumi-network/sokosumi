@@ -329,6 +329,9 @@ interface Side {
 async function deletedTwice<T>(
   remove: (tx: Tx) => Promise<unknown>,
   read: (tx: Tx) => Promise<T>,
+  // A Task whose debit survives: History sums it through its link, so that one
+  // amount differs without links. It must keep the amount it had.
+  survivingTaskId?: string,
 ) {
   const rollback = new Error("Roll back the deletion");
   const sides: Side[] = [];
@@ -356,6 +359,14 @@ async function deletedTwice<T>(
                 );
               }
             }
+            const amount = async () =>
+              survivingTaskId
+                ? await tx.$queryRawUnsafe<{ amount: string | null }[]>(
+                    `SELECT amount::text FROM ${shared("history")} WHERE kind::text = 'TASK' AND "entityId" = $1`,
+                    survivingTaskId,
+                  )
+                : [];
+            const before = await amount();
             core.counts = {};
             core.tx = tx;
             let answer: unknown;
@@ -366,6 +377,16 @@ async function deletedTwice<T>(
               );
             } finally {
               core.tx = undefined;
+            }
+            if (survivingTaskId) {
+              if (side === "as charged") {
+                expect(before).toHaveLength(1);
+                expect(await amount()).toEqual(before);
+              }
+              await tx.$executeRawUnsafe(
+                `UPDATE ${shared("history")} SET amount = NULL WHERE kind::text = 'TASK' AND "entityId" = $1`,
+                survivingTaskId,
+              );
             }
             sides.push({
               answer,
@@ -477,7 +498,7 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
   }, SETUP_TIMEOUT);
 
   it(
-    "deletes the payer's account as without links: the personal Task's event and link go, an Organization Task's event stays with its tag and loses its link",
+    "deletes the payer's account as without links: the personal Task's event and link go, an Organization Task's event, debit and link stay",
     async () => {
       const payer = await owner(record);
       const personal = await charge(await task(record, payer, coworker.id));
@@ -508,6 +529,7 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
           ]),
           user: await tx.user.count({ where: { id: payer.id } }),
         }),
+        organization.taskId,
       );
       expect(answer).toHaveProperty("answered");
       expect(after).toEqual({
@@ -515,9 +537,6 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
           {
             id: pooled.taskEventId,
             network: "mainnet",
-            // Emptied by the column's own key. The split test layout has no
-            // such key, and the debit went with its payer before Core's rule
-            // looked for it: there the column keeps the id, as without links.
             transactionId: null,
           },
           ...(twin
@@ -530,8 +549,8 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
               ]
             : []),
         ].sort((a, b) => (a.id < b.id ? -1 : 1)),
-        links: { ...NO_LINKS, ...twinKept(twin) },
-        debits: [],
+        links: { ...NO_LINKS, ...twinKept(twin), mainnet: [pooled] },
+        debits: [pooled.transactionId],
         user: 0,
       });
     },

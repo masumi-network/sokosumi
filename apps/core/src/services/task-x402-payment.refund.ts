@@ -237,6 +237,12 @@ async function attachCompensatingRefund(
     throw new Error(`Task x402 payment ${payment.id} has no debit to refund`);
   }
 
+  // The action audit needs a charged user, so refuse an ownerless charge here.
+  requireSpendUserId(
+    payment.transaction.userId,
+    `Task x402 payment ${payment.id}`,
+  );
+
   const refundId = await refund({
     // Use the payment's transaction so the ledger refund and its row link commit together.
     scope,

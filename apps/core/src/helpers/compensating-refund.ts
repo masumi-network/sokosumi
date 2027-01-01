@@ -10,7 +10,8 @@ import {
 export interface CompensatingRefundInput {
   /** Positive cents. Callers already negated the debit. */
   amount: bigint;
-  actorUserId: string;
+  /** Null only for an Organization charge, whose refund names nobody. */
+  actorUserId: string | null;
   /** Null personal pot. Non-null org pot writes bucket.userId null. */
   organizationId: string | null;
   referenceId: string;

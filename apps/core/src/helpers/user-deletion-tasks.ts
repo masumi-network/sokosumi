@@ -40,6 +40,7 @@ import {
   deleteJobsOfUser,
   deleteSweepableX402Payments,
   deleteTerminalClaims,
+  detachOrganizationLedger,
   findForeignChargeX402Payment,
   findLiveAuthorizationX402Payment,
   findPendingClaim,
@@ -124,9 +125,11 @@ async function pausePublicTaskSchedules(
  *   database, on a Network's Jobs by `applyUserRules`. Public Task Schedules this
  *   user owned are paused, so nothing keeps running with nobody behind it;
  *   the member who resumes one becomes its Owner.
+ * - The Organization's transactions stay and lose this user's id; only
+ *   personal ones go with the account.
  * - Payment-claim blockers are previewed by `evaluateUserDeletion` and
- *   re-checked here under lock. Terminal claims are removed so their RESTRICT
- *   transaction relations do not block user cascade.
+ *   re-checked here under lock. Terminal claims on personal charges are removed
+ *   so their RESTRICT transaction relations do not block user cascade.
  * - Pending x402 payments block deletion: their debit must survive so support
  *   can compensate it. The admin resolve lever
  *   (`POST /v1/admin/task-x402-payments/{id}/resolve`) bounds the block by an
@@ -571,6 +574,10 @@ export async function prepareTasksForUserDeletion(
         // Better Auth's subsequent adapter delete is intentionally a not-found
         // no-op. Keeping this delete inside the lock/sweep transaction closes
         // the otherwise-unprotected gap after beforeDelete returns.
+        // Last, because the guards and sweeps above find charges by userId.
+        for (const network of networks) {
+          await detachOrganizationLedger(tx, network, userId);
+        }
         const deletedWithUser = await checkUser(tx, userId);
         await tx.user.deleteMany({ where: { id: userId } });
         await applyUserRules(tx, userId, deletedWithUser);
