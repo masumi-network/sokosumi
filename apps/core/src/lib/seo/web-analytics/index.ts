@@ -1,9 +1,12 @@
+import type { z } from "zod";
+
 import type { SeoWebAnalyticsProvider } from "@/schemas/seo-connection.schema";
 import {
   SEO_WEB_ANALYTICS_MAX_ROWS,
   type SeoWebAnalyticsSite,
   seoWebAnalyticsEventSchema,
   seoWebAnalyticsFunnelSchema,
+  seoWebAnalyticsReportSchema,
 } from "@/schemas/seo-web-analytics.schema";
 import { cloudflare } from "./cloudflare";
 import { plausible } from "./plausible";
@@ -29,9 +32,25 @@ export const WEB_ANALYTICS_ADAPTERS: Record<
   cloudflare_analytics: cloudflare,
 };
 
+/** Postgres cannot store a NUL or half a surrogate pair in JSON. */
+function storable(row: unknown): boolean {
+  let fits = true;
+  JSON.stringify(row, (_, value: unknown) => {
+    if (typeof value === "string")
+      fits &&= !value.includes("\0") && value.isWellFormed();
+    return value;
+  });
+  return fits;
+}
+
+const fitting = <T>(schema: z.ZodType<unknown>, rows: T[]): T[] =>
+  rows
+    .filter((row) => schema.safeParse(row).success && storable(row))
+    .slice(0, SEO_WEB_ANALYTICS_MAX_ROWS);
+
 /**
- * One report. Anyone who can load the site can send an event, so an event or a
- * funnel that does not fit the report is left out and costs nothing else.
+ * One report. Anyone who can load the site can send a page view or an event, so
+ * a row that does not fit the report is left out and costs nothing else.
  */
 export async function readWebAnalytics(
   provider: SeoWebAnalyticsProvider,
@@ -39,18 +58,23 @@ export async function readWebAnalytics(
   query: WebAnalyticsQuery,
 ): Promise<WebAnalyticsData> {
   const data = await WEB_ANALYTICS_ADAPTERS[provider].read(key, query);
-  const events = data.events
-    ?.filter((event) => seoWebAnalyticsEventSchema.safeParse(event).success)
-    .slice(0, SEO_WEB_ANALYTICS_MAX_ROWS);
-  const funnels = data.funnels
-    ?.filter((funnel) => seoWebAnalyticsFunnelSchema.safeParse(funnel).success)
-    .slice(0, SEO_WEB_ANALYTICS_MAX_ROWS);
+  const { shape } = seoWebAnalyticsReportSchema;
+  const pages = fitting(shape.pages.element, data.pages);
+  const sources = fitting(shape.sources.element, data.sources);
+  const events =
+    data.events && fitting(seoWebAnalyticsEventSchema, data.events);
+  const funnels =
+    data.funnels && fitting(seoWebAnalyticsFunnelSchema, data.funnels);
   return {
     ...data,
-    events: events ?? null,
-    funnels: funnels ?? null,
+    pages,
+    sources,
+    events,
+    funnels,
     limited:
       data.limited ||
+      pages.length !== data.pages.length ||
+      sources.length !== data.sources.length ||
       events?.length !== data.events?.length ||
       funnels?.length !== data.funnels?.length,
   };

@@ -104,7 +104,7 @@ export const seoWebAnalyticsReportSchema = z
       .default(null),
     /** True when the provider estimated the numbers from a sample. */
     sampled: z.boolean(),
-    /** True when rows are missing: a list reached its row limit, or an event or funnel did not fit. */
+    /** True when rows are missing: a list reached its row limit, or a row did not fit. */
     limited: z.boolean(),
   })
   .openapi("SeoWebAnalyticsReport");

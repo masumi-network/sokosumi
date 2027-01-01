@@ -226,6 +226,8 @@ async function askedFunnel(
       steps: JSON.stringify(asked),
     }),
   );
+  if (!sameSteps(answer, asked))
+    throw new WebAnalyticsError("failed", "Umami counted other steps");
   return {
     name: null,
     ordered: true,
@@ -242,10 +244,16 @@ const metricsOf = (row: z.infer<typeof statsSchema>) => ({
   pageviews: row.pageviews,
 });
 
-/** Umami has a name field for the domain, so it can hold any text. */
-function hostsOf(domain: string | null | undefined) {
+/**
+ * Umami has a name field for the domain, so it can hold any text. Parsing
+ * decodes and lowers it, which can spell out a key the raw answer hid.
+ */
+function hostsOf(domain: string | null | undefined, secret: string) {
   const host = domain && URL.parse(`https://${domain}`)?.hostname;
-  return host && host.length <= 253 ? [host] : [];
+  const { key } = secretSchema.parse(JSON.parse(secret));
+  return host && host.length <= 253 && !host.includes(key.toLowerCase())
+    ? [host]
+    : [];
 }
 
 export const umami: WebAnalyticsAdapter = {
@@ -261,7 +269,7 @@ export const umami: WebAnalyticsAdapter = {
       return data.map(({ id, name, domain }) => ({
         id,
         name,
-        hosts: hostsOf(domain),
+        hosts: hostsOf(domain, secret),
       }));
     } catch (error) {
       if (error instanceof WebAnalyticsError && error.reason !== "failed")

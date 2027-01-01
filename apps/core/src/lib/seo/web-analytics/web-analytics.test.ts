@@ -426,12 +426,65 @@ describe("Umami", () => {
     expect((await readPages(A)).funnels).toEqual([]);
   });
 
-  it("leaves out an event that does not fit, and keeps the others and the traffic", async () => {
-    umamiReplies([], [], { name: "x".repeat(501) });
-    expect(await readPages(A)).toMatchObject({
-      events: [{ name: "signup", visitors: 3, count: 4 }],
-      limited: true,
+  it.each(["x".repeat(501), "buy\u0000now", "\ud800"])(
+    "leaves out an event that does not fit, and keeps the others and the traffic (%#)",
+    async (name) => {
+      umamiReplies([], [], { name });
+      expect(await readPages(A)).toMatchObject({
+        events: [{ name: "signup", visitors: 3, count: 4 }],
+        limited: true,
+      });
+    },
+  );
+
+  it.each(["/\u0000", `/${"x".repeat(4096)}`])(
+    "leaves out a page and a source that do not fit (%#)",
+    async (name) => {
+      const row = { visits: 2, visitors: 3, pageviews: 4 };
+      respond(({ url }) => ({
+        data: url.pathname.endsWith("/expanded")
+          ? [
+              { name: "/a", ...row },
+              { name, ...row },
+            ]
+          : {},
+      }));
+      expectCoreLog("warn", "Events or a funnel could not be read.");
+      const report = await readPages(A);
+      expect(report.pages.map(({ path }) => path)).toEqual(["/a"]);
+      expect(report.sources.map(({ source }) => source)).toEqual(["/a"]);
+      expect(report.limited).toBe(true);
+    },
+  );
+
+  it("drops an asked funnel when the server counted other steps", async () => {
+    expectCoreLog("warn", "Events or a funnel could not be read.");
+    umamiReplies(
+      [],
+      [
+        { type: "path", value: "/other", visitors: 9 },
+        { type: "event", value: "purchase", visitors: 1 },
+      ],
+    );
+    const report = await readWebAnalytics("umami", secret, {
+      site,
+      ...period,
+      pages: [A],
+      funnelSteps: FUNNEL,
     });
+    expect(report.funnels).toEqual([]);
+  });
+
+  it("drops a host that spells out the key only after it is decoded", async () => {
+    const hidden = `%${KEY.charCodeAt(0).toString(16)}${KEY.slice(1)}.example`;
+    answer({
+      data: [
+        { id, name: "Shop", domain: hidden },
+        { id: other, name: "Blog", domain: "blog.test" },
+      ],
+    });
+    const sites = await WEB_ANALYTICS_ADAPTERS.umami.sites(secret);
+    expect(sites.map(({ hosts }) => hosts)).toEqual([[], ["blog.test"]]);
   });
 
   it.each([null, "", true])(
