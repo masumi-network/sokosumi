@@ -1,7 +1,7 @@
 "use client";
 
 import type { SeoBriefSuggestion } from "@sokosumi/core-client";
-import { Check, ChevronDown, Globe2, Languages } from "lucide-react";
+import { ChevronDown, Globe2, Languages } from "lucide-react";
 import { useLocale, useNow, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,7 +9,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { cn } from "@/lib/utils";
 import { SeoMarketFields } from "./seo-analysis-fields";
 import {
   initialSeoAnalysisMarket,
@@ -272,57 +271,5 @@ export function SeoMarketPreview({
         <SeoSetupStatus found>{t("mapDetected")}</SeoSetupStatus>
       )}
     </div>
-  );
-}
-
-/** Free choices of the main market, each with what speaks for it. */
-export function SeoMarketChoices({
-  options,
-  active,
-  choose,
-}: {
-  options: Markets["options"];
-  /** Marks the current market where the list keeps it, so a choice never takes its own button away. */
-  active?: SeoMarket;
-  choose: (market: SeoMarket) => void;
-}) {
-  const t = useTranslations("App.Seo.analysis");
-  const locale = useLocale();
-  return (
-    <ul>
-      {options.map((option) => {
-        const { countryCode, languageCode, clicks, ships } = option;
-        const chosen =
-          active?.countryCode === countryCode &&
-          active.languageCode === languageCode;
-        return (
-          <li key={countryCode + languageCode}>
-            <button
-              type="button"
-              aria-pressed={active ? chosen : undefined}
-              className={cn(
-                "flex w-full min-h-9 flex-wrap items-center justify-between gap-x-3 rounded-sm py-1 text-start hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-                active && "outline-hidden pointer-coarse:min-h-11",
-              )}
-              onClick={() => choose({ countryCode, languageCode })}
-            >
-              <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-                {seoMarketName(locale, countryCode, languageCode)}
-                {chosen && <Check aria-hidden className="size-4 shrink-0" />}
-              </span>
-              <span>
-                {option.completions
-                  ? t("countryGoals", { count: option.completions })
-                  : clicks
-                    ? t("countryClicks", { count: clicks })
-                    : ships
-                      ? t("shipsHere")
-                      : t("marketLanguage")}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
   );
 }

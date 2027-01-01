@@ -211,7 +211,7 @@ describe("SEO check defaults", () => {
     expect(
       within(dialog).getByText(/Tests up to 10 links between your pages/),
     ).toBeVisible();
-    expect(within(dialog).getByText("From 750 credits")).toBeVisible();
+    expect(within(dialog).getByText("Approximately 750 credits")).toBeVisible();
     // The line says the pages: no device and no typed keyword are defaults, and the market has its own fields.
     expect(summary).toHaveTextContent(/^All pages/);
     expect(summary).not.toHaveTextContent("Mobile");
@@ -434,8 +434,8 @@ describe("Search Console audit launch", () => {
         screen.getByRole("dialog", { name: "Search Console coverage" }),
       ).toHaveAccessibleDescription(
         monitor
-          ? /From 750 credits per run/
-          : /1 full audit · from 750 credits/,
+          ? /Approximately 750 credits per run/
+          : /1 full audit · about 750 credits/,
       );
       expect(screen.queryByText(/private account diagnostic/)).toBeNull();
       expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
@@ -631,14 +631,14 @@ describe("full-audit price terms", () => {
   it("shows one price estimate and sends no price terms from the browser", async () => {
     const user = userEvent.setup(),
       dialog = showDialog(workspace());
-    expect(within(dialog).getByText("From 750 credits")).toBeVisible();
+    expect(within(dialog).getByText("Approximately 750 credits")).toBeVisible();
     // How the price is made up is said once, and who pays.
     expect(
-      within(dialog).getByText("Actual cost + 50%, no upper limit"),
+      within(dialog).getByText("The final charge may be higher."),
     ).toBeVisible();
     expect(within(dialog).getByText(/^Uses .* credits$/)).toBeVisible();
     expect(dialog).not.toHaveTextContent(
-      /api costs|there is no maximum|for example, usd/i,
+      /50\s*%|markup|provider cost|actual cost|no upper limit|api costs|there is no maximum|for example, usd/i,
     );
     // A full audit has a minimum and no maximum: the line never says "up to".
     expect(within(dialog).queryByText(/up to [\d,.]+ credits/i)).toBeNull();
@@ -661,8 +661,10 @@ describe("full-audit price terms", () => {
     // The runs and the estimate of one run are the one line; the footer adds no price.
     expect(
       within(dialog).getByTestId("seo-schedule-commitment"),
-    ).toHaveTextContent("4 runs · From 750 credits per run");
-    expect(within(dialog).getAllByText(/From 750 credits/)).toHaveLength(1);
+    ).toHaveTextContent("4 runs · Approximately 750 credits per run");
+    expect(
+      within(dialog).getAllByText(/Approximately 750 credits/),
+    ).toHaveLength(1);
     expect(dialog).not.toHaveTextContent(
       /api costs|there is no maximum|for example, usd|AI Gateway/i,
     );
@@ -697,7 +699,9 @@ describe("full-audit price terms", () => {
     );
     await check("Full audit");
     expect(ends()).toBeVisible();
-    expect(runs()).toHaveTextContent("7 runs · From 750 credits per run");
+    expect(runs()).toHaveTextContent(
+      "7 runs · Approximately 750 credits per run",
+    );
     await check("Light audit");
     expect(ends()).toBeVisible();
     expect(runs()).toHaveTextContent(/^7 runs/);
@@ -941,7 +945,7 @@ describe("SEO check market selection", () => {
       name: /^Additional checks.*1 page \(free\)$/,
     });
     expect(dialog.getByText(otherPage.url)).not.toBeVisible();
-    expect(dialog.getByText("From 750 credits")).toBeVisible();
+    expect(dialog.getByText("Approximately 750 credits")).toBeVisible();
     expect(dialog.getByText("1 additional check free")).toBeVisible();
     expect(dialog.queryByRole("button", { name: /^Remove / })).toBeNull();
     await user.click(checks);
@@ -951,7 +955,7 @@ describe("SEO check market selection", () => {
     expect(
       dialog.getByRole("heading", { name: "Run 2 full audits" }),
     ).toBeVisible();
-    expect(dialog.getByText("From 1,500 credits")).toBeVisible();
+    expect(dialog.getByText("Approximately 1,500 credits")).toBeVisible();
     expect(dialog.getByText("2 full audits")).toBeVisible();
     expect(checks).not.toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Remove Blog" })).toBeVisible();
@@ -1389,7 +1393,7 @@ describe("SEO Light audit", () => {
     const dialog = within(showDialog(data, false, "audit_light"));
     expect(dialog.getByRole("heading", { name: "Light audit" })).toBeVisible();
     expect(dialog.getByText(messages.App.Seo.analysis.lightOnly)).toBeVisible();
-    expect(dialog.getByText("From 150 credits")).toBeVisible();
+    expect(dialog.getByText("Approximately 150 credits")).toBeVisible();
     expect(dialog.queryByText(/Free/)).toBeNull();
     expect(dialog.queryByRole("button", { name: "Change options" })).toBeNull();
     expect(dialog.queryByLabelText("Competitor URLs, one per line")).toBeNull();
@@ -1408,9 +1412,9 @@ describe("SEO Light audit", () => {
       dialog.getByRole("heading", { name: "Schedule light audit" }),
     ).toBeVisible();
     expect(dialog.getByTestId("seo-schedule-commitment")).toHaveTextContent(
-      "4 runs · From 150 credits per run",
+      "4 runs · Approximately 150 credits per run",
     );
-    expect(dialog.getAllByText(/From 150 credits/)).toHaveLength(1);
+    expect(dialog.getAllByText(/Approximately 150 credits/)).toHaveLength(1);
     await user.click(
       dialog.getByRole("button", { name: "Schedule light audit" }),
     );
@@ -1437,7 +1441,7 @@ describe("SEO Light audit", () => {
       dialog.getByRole("heading", { name: "Schedule full audit" }),
     ).toBeVisible();
     expect(dialog.getByTestId("seo-schedule-commitment")).toHaveTextContent(
-      "4 runs · From 750 credits per run",
+      "4 runs · Approximately 750 credits per run",
     );
     await user.click(
       dialog.getByRole("button", { name: "Schedule full audit" }),
@@ -1470,7 +1474,7 @@ describe("SEO Light audit", () => {
     await user.click(
       within(dialog).getByRole("checkbox", { name: "Backlink overview" }),
     );
-    expect(within(dialog).queryByText(/From 150 credits/)).toBeNull();
+    expect(within(dialog).queryByText(/Approximately 150 credits/)).toBeNull();
     await user.click(
       within(dialog).getByRole("button", { name: "Start custom check" }),
     );
@@ -1944,54 +1948,68 @@ describe("Run full audit UX follow-ups", () => {
     expect(search).toBeVisible();
     // The price, the limit and the free checks are said once, and the search field reads them.
     expect(search).toHaveAccessibleDescription(
-      "Each main page gets its own audit from 750 credits. Choose up to 3. Other sites get a free check.",
+      "Each main page gets a separate audit for about 750 credits. Choose up to 3. Other sites get a free check.",
     );
 
     // Pressing "1" on the sole focus page keeps it selected (cannot leave 0 focus pages).
     await user.keyboard("1");
-    expect(within(dialog).getByText("From 750 credits")).toBeVisible();
+    expect(within(dialog).getByText("Approximately 750 credits")).toBeVisible();
 
     // Modifier chords are ignored and do not toggle.
     await user.keyboard("{Control>}3{/Control}");
-    expect(within(dialog).getByText("From 750 credits")).toBeVisible();
+    expect(within(dialog).getByText("Approximately 750 credits")).toBeVisible();
 
     // Pressing "3" with an empty search toggles the 3rd ordered page (Blog) and updates the price.
     await user.keyboard("3");
-    expect(within(dialog).getByText("From 1,500 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("Approximately 1,500 credits"),
+    ).toBeVisible();
     const blogOption = screen.getByRole("option", { name: /Blog/ });
     expect(blogOption).toHaveAttribute("aria-checked", "true");
 
     // Pressing "2" adds Pricing (3/3 selected), which puts Shop at the cap.
     await user.keyboard("2");
-    expect(within(dialog).getByText("From 2,250 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("Approximately 2,250 credits"),
+    ).toBeVisible();
     const shopOption = screen.getByRole("option", { name: /Shop/ });
     expect(shopOption).toHaveAttribute("aria-disabled", "true");
 
     // Unselect Home ("1"), select Shop via click so 3 pages are selected while #1 is unselected, then verify "1" respects cap.
     await user.keyboard("1");
     await user.click(screen.getByRole("option", { name: /Shop/ }));
-    expect(within(dialog).getByText("From 2,250 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("Approximately 2,250 credits"),
+    ).toBeVisible();
     await user.keyboard("1");
     expect(screen.getByRole("option", { name: /Home/ })).toHaveAttribute(
       "aria-checked",
       "false",
     );
-    expect(within(dialog).getByText("From 2,250 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("Approximately 2,250 credits"),
+    ).toBeVisible();
 
     // Pressing "2" removes Pricing and drops back to ~1,500 credits.
     await user.keyboard("2");
-    expect(within(dialog).getByText("From 1,500 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("Approximately 1,500 credits"),
+    ).toBeVisible();
 
     // Typing into search lets digits pass through normally without toggling focus pages.
     await user.type(search, "shop2");
     expect(search).toHaveValue("shop2");
-    expect(within(dialog).getByText("From 1,500 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("Approximately 1,500 credits"),
+    ).toBeVisible();
 
     // Clearing search and using Enter toggles the active item without closing the popover.
     await user.clear(search);
     await user.type(search, "Pricing");
     await user.keyboard("{Enter}");
-    expect(within(dialog).getByText("From 2,250 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("Approximately 2,250 credits"),
+    ).toBeVisible();
     expect(screen.getByPlaceholderText("Search pages")).toBeVisible();
 
     // One page leaves nothing to choose: its name stands without a menu.
@@ -2013,7 +2031,9 @@ describe("Run full audit UX follow-ups", () => {
     );
     // Two pages take the digits 1 and 2 only: 3 goes to the search.
     await user.keyboard("2");
-    expect(within(twoPageDialog).getByText("From 1,500 credits")).toBeVisible();
+    expect(
+      within(twoPageDialog).getByText("Approximately 1,500 credits"),
+    ).toBeVisible();
     await user.keyboard("3");
     expect(screen.getByPlaceholderText("Search pages")).toHaveValue("3");
   });
@@ -2124,7 +2144,7 @@ describe("SEO audit setup detection", () => {
     sitemapUrl: "https://example.com/sitemap.xml",
   };
 
-  it("shortlists two supported countries without preselecting a paid check", async () => {
+  it("offers supported countries without preselecting a paid check", async () => {
     const { dialog, answer } = detect(newSite(), false, {
       ...german,
       marketAdvice: [
@@ -2140,11 +2160,13 @@ describe("SEO audit setup detection", () => {
       await review.findByRole("checkbox", { name: /Austria/ }),
     ).not.toBeChecked();
     expect(review.getByRole("checkbox", { name: /France/ })).not.toBeChecked();
-    expect(review.queryByRole("checkbox", { name: /Switzerland/ })).toBeNull();
+    expect(
+      review.getByRole("checkbox", { name: /Switzerland/ }),
+    ).not.toBeChecked();
     expect(review.queryByRole("checkbox", { name: /Germany/ })).toBeNull();
   });
 
-  it("shows only qualified extra markets, remembers removals, and never saves paid consent", async () => {
+  it("distinguishes language options from recommendations and never saves paid consent", async () => {
     const user = userEvent.setup();
     const advice = {
       ...german,
@@ -2163,15 +2185,17 @@ describe("SEO audit setup detection", () => {
     };
     const first = await open();
     expect(
-      within(first.dialog).queryByRole("checkbox", { name: /France/ }),
-    ).toBeNull();
+      within(first.dialog).getByRole("checkbox", {
+        name: /France.*Language detected on site/,
+      }),
+    ).not.toBeChecked();
     expect(first.option).not.toBeChecked();
     await user.click(first.option);
-    expect(first.dialog).toHaveTextContent("From 1,250 credits");
+    expect(first.dialog).toHaveTextContent("Approximately 1,250 credits");
     // Unchecking is a price choice: the market stays where it was, and only "Hide" takes it away.
     await user.click(first.option);
     expect(first.option).toBeVisible();
-    expect(first.dialog).toHaveTextContent("From 750 credits");
+    expect(first.dialog).toHaveTextContent("Approximately 750 credits");
     await user.click(
       within(first.dialog).getByRole("button", {
         name: /^Hide suggestion: Austria/,
@@ -2200,14 +2224,10 @@ describe("SEO audit setup detection", () => {
     await user.click(third.option);
     await user.click(submitOf(third.dialog, false));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
-    expect(sentBody(false).fullAuditPrice).toEqual({
-      kind: "cost_plus",
-      version: 2,
-      minimumCredits: 750,
-      markupPercent: 50,
-      marketMinimumCredits: 500,
-      markets: [{ countryCode: "AT", languageCode: "de" }],
-    });
+    expect(sentBody(false)).not.toHaveProperty("fullAuditPrice");
+    expect(mutate.mock.calls[0][0].command.markets).toEqual([
+      { countryCode: "AT", languageCode: "de" },
+    ]);
   });
   it("explains recent country traffic and submits only the chosen language market", async () => {
     const data = newSite();
@@ -2239,13 +2259,8 @@ describe("SEO audit setup detection", () => {
     expect(dialog).toHaveTextContent(
       "Austria had 23 search clicks from 164 impressions",
     );
-    const france = within(dialog).getByRole("button", {
-      name: /France.*French/,
-    });
-    await user.click(france);
-    // The choice stays in the list, so the keyboard keeps its place.
-    expect(france).toHaveFocus();
-    expect(france).toHaveAttribute("aria-pressed", "true");
+    await selectCountry(user, "France");
+    await selectLanguage(user, "French");
     expectMarket(dialog, "France", "French");
     await user.click(submitOf(dialog, false));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
@@ -2270,7 +2285,9 @@ describe("SEO audit setup detection", () => {
         ),
       ).toBeVisible();
       expect(within(dialog).getByText(german.sitemapUrl)).toBeVisible();
-      expect(dialog).toHaveTextContent(/Germany.·.German/);
+      expect(
+        within(dialog).queryByRole("checkbox", { name: /Germany/ }),
+      ).toBeNull();
       expectMarket(dialog, "Germany", "German");
       await user.click(submitOf(dialog, monitor));
       await waitFor(() => expect(mutate).toHaveBeenCalled());
@@ -2291,23 +2308,51 @@ describe("SEO audit setup detection", () => {
     expectMarket(dialog, "Switzerland", "German");
   });
 
-  it("keeps the focus on the only alternative when it becomes current", async () => {
+  it("adds two site languages as paid markets without replacing the included market", async () => {
     const user = userEvent.setup();
     const { dialog, answer } = detect(newSite(), false, {
       ...german,
-      primaryLocale: "de-DE",
-      locales: ["de-DE"],
+      primaryLocale: "en-US",
+      locales: ["en-US", "de-DE", "es-ES", "fr-FR", "ja-JP"],
     });
     act(answer);
-    await within(dialog).findByText(german.sitemapUrl);
-    await selectCountry(user, "Switzerland");
-    const option = within(dialog).getByRole("button", {
-      name: /^Germany.*German/,
+    const ui = within(dialog);
+    const germany = await ui.findByRole("checkbox", {
+      name: /Germany.*German/,
     });
-    option.focus();
-    await user.keyboard("{Enter}");
-    expectMarket(dialog, "Germany", "German");
-    expect(option).toHaveFocus();
+    const spain = ui.getByRole("checkbox", { name: /Spain.*Spanish/ });
+    expect(
+      ui.queryByRole("checkbox", { name: /Japan|United States/ }),
+    ).toBeNull();
+    expect(germany).not.toBeChecked();
+    expect(spain).not.toBeChecked();
+    await user.click(germany);
+    spain.focus();
+    await user.keyboard(" ");
+    expect(spain).toHaveFocus();
+    expect(germany).toBeChecked();
+    expect(spain).toBeChecked();
+    expectMarket(dialog, "United States", "English");
+    expect(ui.getByRole("checkbox", { name: /France/ })).toBeDisabled();
+    expect(dialog).toHaveTextContent("Approximately 1,750 credits");
+    await user.click(ui.getByRole("button", { name: "Cost breakdown" }));
+    expect(
+      await screen.findByText(/You need 1,750 credits to start/),
+    ).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/markup|50\s*%|provider cost/i);
+    await user.keyboard("{Escape}");
+    await user.click(submitOf(dialog, false));
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    const command = mutate.mock.calls[0][0].command;
+    expect(command.markets).toEqual([
+      { countryCode: "DE", languageCode: "de" },
+      { countryCode: "ES", languageCode: "es" },
+    ]);
+    expect(command.body).toMatchObject({
+      countryCode: "US",
+      languageCode: "en",
+    });
+    expect(command.body).not.toHaveProperty("fullAuditPrice");
   });
 
   it("shows the market fields before the brief and the data sources, and sends them", async () => {

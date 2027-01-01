@@ -153,9 +153,12 @@ export function SeoWorkspace({
   const [filtersOpen, setFiltersOpen] = useState(
     Boolean(model.filters.from || model.filters.to) && !picked,
   );
-  const [healthJump, setHealthJump] = useState<SeoAdvancedView | null>(null);
-  const openSiteHealth = (target: SeoAdvancedView) => {
-    setHealthJump(target);
+  const [healthJump, setHealthJump] = useState<{
+    view: SeoAdvancedView;
+    runId?: string;
+  } | null>(null);
+  const openSiteHealth = (target: SeoAdvancedView, runId?: string) => {
+    setHealthJump({ view: target, runId });
     void model.setFilters({ tab: "health" });
   };
   // Menu items live in a portal and unmount before the check dialog closes.
@@ -400,6 +403,7 @@ export function SeoWorkspace({
         <SeoRuns
           model={model}
           shown={runsRow}
+          onCompare={(id) => openSiteHealth("compare", id)}
           notice={
             pausedNotice
               ? { id: SEO_DISPATCH_PAUSED_ID, text: t("dispatchPaused") }
@@ -617,7 +621,8 @@ export function SeoWorkspace({
                 <SeoSiteHealthTab
                   model={model}
                   openPage={openPage}
-                  jumpTarget={healthJump}
+                  jumpTarget={healthJump?.view}
+                  compareRunId={healthJump?.runId}
                   onJumpHandled={() => setHealthJump(null)}
                 />,
               )}

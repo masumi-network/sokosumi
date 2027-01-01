@@ -11,7 +11,9 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { seoComparisons } from "./seo-advanced-model";
 import { SeoRunBatchAlertLine } from "./seo-run-batch";
+import { seoActionChangeLabel } from "./seo-run-change-label";
 import { SeoRunDayDialog } from "./seo-run-day";
 import {
   seoRunActionChange,
@@ -50,11 +52,13 @@ const WHOLE = "whole";
 export function SeoRuns({
   model,
   shown,
+  onCompare,
   notice,
 }: {
   model: SeoWorkspaceModel;
   /** The workspace decides once whether the line shows: it holds the date filter then. */
   shown: boolean;
+  onCompare?: (id: string) => void;
   /** Why the run is off. Beside the line an info mark with the text as its tooltip; without the line, a line of text.
    * The id names the text, so the run control it explains can point at it. */
   notice?: { id: string; text: string };
@@ -264,19 +268,43 @@ export function SeoRuns({
   };
   // What the summary line adds to the stop of the day: the stop says the count, the line says how it changed.
   const summaryParts: string[] = [];
+  let comparison: { label: string; open: () => void } | undefined;
   if (inView && !ranged && !model.invalidDates) {
     // A check that cannot be compared with the one before says why, where its change would stand.
-    const inViewDiff = seoRunDiffOf(
-      model.data,
-      checkOf(inView.day) ?? undefined,
-    );
+    const id = checkOf(inView.day) ?? undefined;
+    const inViewDiff = seoRunDiffOf(model.data, id);
+    if (
+      id &&
+      onCompare &&
+      seoComparisons(model.data).some((run) => run.observationId === id)
+    ) {
+      const changes = seoActionChangeLabel(model.data, id, t);
+      // A partial comparison cannot describe all pages. Keep its scope on the
+      // button when there is no action change, even if every shared test passed.
+      let label = changes ?? t("runMenu.compare");
+      if (!changes && inViewDiff?.comparable) {
+        if (inViewDiff.pages) label = t("runs.partialPages", inViewDiff.pages);
+        else if (
+          inViewDiff.numbers.issues.to !== null &&
+          !inViewDiff.notCheckedAgain &&
+          !inViewDiff.notCheckedBefore &&
+          !inViewDiff.rulebookChange
+        )
+          label = t("runMenu.diff", {
+            added: inViewDiff.newCount,
+            fixed: inViewDiff.fixedCount,
+            still: inViewDiff.stillOpenCount,
+          });
+      }
+      comparison = { label, open: () => onCompare(id) };
+    }
     if (inViewDiff?.comparable === false)
       summaryParts.push(
         t("runs.notComparable", { reason: inViewDiff.reason ?? "other" }),
       );
-    else if (inViewDiff?.pages)
+    else if (!comparison && inViewDiff?.pages)
       summaryParts.push(t("runs.partialPages", inViewDiff.pages));
-    const selectedDeltaLabel = deltaOf(inView.day);
+    const selectedDeltaLabel = comparison ? null : deltaOf(inView.day);
     if (selectedDeltaLabel) summaryParts.push(selectedDeltaLabel);
     if (
       !inView.pageCheckOnly &&
@@ -311,6 +339,7 @@ export function SeoRuns({
       previewDay={previewDay}
       detailsOpen={detailsOpen}
       rangeTrigger={rangeTrigger}
+      comparison={comparison}
       selectedSummaryParts={summaryParts}
       dayOf={dayOf}
       stopNodes={(day) => stopOf(day).nodes}

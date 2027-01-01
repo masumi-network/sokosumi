@@ -17621,25 +17621,23 @@ export type RequestProjectSeoAnalysisRequest = {
     competitorUrls?: Array<string>;
     analyses?: Array<'page.inspect' | 'keyword.refresh' | 'links.refresh'>;
     /**
-     * Approve a Light audit from 150 credits per run. Use audit_lite with page.inspect and links.refresh on owned pages, with no keywords or competitors.
+     * Approve a Light audit for approximately 150 credits per run. Use audit_lite with page.inspect and links.refresh on owned pages, with no keywords or competitors.
      */
     lightAudit?: true;
     maxProviderCalls?: number;
     fullAuditCredits?: 750;
     /**
-     * Required for `kind: "audit_full"`: `{kind: "cost_plus", version: 1, minimumCredits: 750, markupPercent: 50}`. The audit costs its provider cost plus 50%, at least 750 credits. It has no credit cap: `fullAuditLimits.usd` bounds the provider cost. Leave out `maxCredits`. For a single focus audit only, version 2 additionally requires marketMinimumCredits 500 and markets (up to two distinct additional countryCode and languageCode pairs). Each delivered market costs at least 500 credits or its verified cost plus 50%, whichever is higher. Confirm the price with the person first.
+     * Confirm the estimate before starting a full audit. Approximately 750 credits for the main market. Version 2 adds up to two distinct countries for a single focus page, approximately 500 credits per market with results. These amounts are minimums. The final charge may be higher. Omit maxCredits.
      */
     fullAuditPrice?: {
-        kind: 'cost_plus';
+        kind: 'estimate';
         version: 1;
         minimumCredits: 750;
-        markupPercent: 50;
         maxCredits?: 750;
     } | {
-        kind: 'cost_plus';
+        kind: 'estimate';
         version: 2;
         minimumCredits: 750;
-        markupPercent: 50;
         maxCredits?: 750;
         marketMinimumCredits: 500;
         markets: Array<{
@@ -18049,10 +18047,9 @@ export type SeoBriefSuggestion = {
 export type RequestSeoCrawlNext = {
     continues: string;
     price: {
-        kind: 'cost_plus';
+        kind: 'estimate';
         version: 1;
         minimumCredits: 100;
-        markupPercent: 50;
     };
     idempotencyKey: string;
 };

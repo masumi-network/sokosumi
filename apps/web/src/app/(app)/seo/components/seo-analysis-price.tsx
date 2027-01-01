@@ -116,7 +116,7 @@ export function SeoAnalysisPrice({
       {/* A free check has no terms and uses nobody's credits. */}
       {minimum !== null && perRun !== null ? (
         <>
-          <p>{t("analysis.costPlus")}</p>
+          <p>{t("analysis.estimateNote")}</p>
           <div className="flex flex-wrap items-center gap-x-4">
             <CostBreakdown
               summaryRef={summaryRef}

@@ -84,6 +84,23 @@ describe("SEO capability boundaries", () => {
       idempotencyKey: "full-audit-ceiling",
     };
     const schema = SOKO_BOT_SEO_INPUT_SCHEMAS.request_seo_analysis;
+    const fullAuditPrice = {
+      kind: "estimate",
+      version: 1,
+      minimumCredits: 750,
+    };
+    expect(schema.parse({ ...request, fullAuditPrice }).fullAuditPrice).toEqual(
+      fullAuditPrice,
+    );
+    expect(
+      schema.safeParse({ ...request, fullAuditCredits: 750 }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({
+        ...request,
+        fullAuditPrice: { ...fullAuditPrice, minimumCredits: 1 },
+      }).success,
+    ).toBe(false);
     expect(
       schema.safeParse({
         ...request,

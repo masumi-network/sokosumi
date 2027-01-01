@@ -61,7 +61,6 @@ vi.mock("@/lib/services/seo.service", () => ({
   },
 }));
 
-import { seoCrawlNextPrice } from "@sokosumi/utils";
 import { seoTestWorkspace } from "@/app/seo/components/seo-test-fixture";
 import { mutateSeo } from "./action";
 import { createSeoAuditAction } from "./create-audit";
@@ -329,18 +328,19 @@ it.each([
 
 it("adds the full-audit price terms on the server, never from the browser", async () => {
   const price = {
-    kind: "cost_plus",
+    kind: "estimate",
     version: 1,
     minimumCredits: 750,
-    markupPercent: 50,
-  };
+  } as const;
   const viewer = {
     userId: "reader",
     organizationId: "team",
     sessionId: CURRENT_SESSION_ID,
   };
   // A browser that sends its own terms still gets the server's.
-  const browserPrice = { ...price, markupPercent: 0 };
+  const browserPrice: typeof price = Object.assign({}, price, {
+    markupPercent: 0,
+  });
   await mutateSeo({
     owner: OWNER,
     command: {
@@ -376,6 +376,30 @@ it("adds the full-audit price terms on the server, never from the browser", asyn
   });
   expect(requestAnalysisMock).toHaveBeenNthCalledWith(2, OWNER, {
     kind: "rankings",
+  });
+  const markets = [
+    { countryCode: "DE", languageCode: "de" },
+    { countryCode: "ES", languageCode: "es" },
+  ];
+  await mutateSeo({
+    owner: OWNER,
+    command: {
+      kind: "request_analysis",
+      markets,
+      body: { kind: "audit_full", countryCode: "US", languageCode: "en" },
+    } as SeoCommand,
+    briefViewer: viewer,
+  });
+  expect(requestAnalysisMock).toHaveBeenLastCalledWith(OWNER, {
+    kind: "audit_full",
+    countryCode: "US",
+    languageCode: "en",
+    fullAuditPrice: {
+      ...price,
+      version: 2,
+      marketMinimumCredits: 500,
+      markets,
+    },
   });
   // A cap goes on, so Core refuses it as a stale price instead of charging uncapped.
   await mutateSeo({
@@ -652,7 +676,7 @@ it("asks Core for a crawl continuation on the server's price terms and keeps Cor
   expect(await send(viewer)).toMatchObject({ ok: true });
   expect(continueCrawlMock).toHaveBeenCalledExactlyOnceWith(OWNER, {
     continues: command.continues,
-    price: seoCrawlNextPrice(),
+    price: { kind: "estimate", version: 1, minimumCredits: 100 },
     idempotencyKey: command.idempotencyKey,
   });
   expect(revalidatePathMock).toHaveBeenCalledWith("/tasks");

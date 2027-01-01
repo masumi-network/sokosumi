@@ -217,11 +217,15 @@ export const SOKO_BOT_SEO_INPUT_SCHEMAS = {
         .max(3)
         .optional(),
       maxProviderCalls: z.number().int().min(0).max(100).default(20),
-      fullAuditCredits: z
-        .literal(SEO_FULL_AUDIT_CREDITS)
+      fullAuditPrice: z
+        .strictObject({
+          kind: z.literal("estimate"),
+          version: z.literal(1),
+          minimumCredits: z.literal(SEO_FULL_AUDIT_CREDITS),
+        })
         .optional()
         .describe(
-          "Required for a new full audit: approve its fixed 750-credit price",
+          "Required for a full audit. Confirm approximately 750 credits with the owner first. This is the minimum and the final charge may be higher.",
         ),
       fullAuditLimits: z
         .object({

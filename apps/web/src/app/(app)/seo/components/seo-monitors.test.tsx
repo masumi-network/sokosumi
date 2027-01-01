@@ -200,7 +200,7 @@ describe("SEO monitor card", () => {
         .getAllByRole("term")
         .map((term) => term.textContent),
     ).toEqual([t.next, t.price]);
-    expect(within(card).getByText("From 150 credits")).toBeVisible();
+    expect(within(card).getByText("Approximately 150 credits")).toBeVisible();
     expect(within(card).queryByText(t.change.none)).toBeNull();
   });
 
@@ -398,7 +398,7 @@ describe("SEO monitor card", () => {
     const run = within(card).getByRole("button", {
       name: t.runNow,
     });
-    expect(within(card).getByText("From 750 credits")).toBeVisible();
+    expect(within(card).getByText("Approximately 750 credits")).toBeVisible();
     await user.click(run);
     const warning = await screen.findByRole("dialog", {
       name: "Search Console coverage",

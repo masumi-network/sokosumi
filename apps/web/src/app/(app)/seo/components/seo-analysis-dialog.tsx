@@ -174,6 +174,7 @@ export function SeoAnalysisDialog({
     oneOffFull && !market.detecting && form.focusPageIds.length === 1
       ? auditedPage?.id
       : undefined,
+    true,
   );
   const audits = form.focusPlan?.audits.length || 1;
   const perRun = seoRunMinimum({ full, light });
