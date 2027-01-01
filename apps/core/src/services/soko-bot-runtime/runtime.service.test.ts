@@ -124,6 +124,7 @@ const {
   transactionTaskWatchUpsertMock,
   transactionWorkspaceFindFirstMock,
   transactionMock,
+  chatRoomById,
   turnFindUniqueMock,
   scheduleFindFirstMock,
   scheduleRunOriginMock,
@@ -284,6 +285,7 @@ const {
   transactionTaskWatchUpsertMock: vi.fn(),
   transactionWorkspaceFindFirstMock: vi.fn(),
   transactionMock: vi.fn(),
+  chatRoomById: vi.fn(),
   turnFindUniqueMock: vi.fn(),
   scheduleFindFirstMock: vi.fn(),
   scheduleRunOriginMock: vi.fn(),
@@ -740,6 +742,7 @@ vi.mock("@/lib/db/prisma", () => ({
       updateMany: botUpdateManyMock,
     },
     chatRoom: {
+      findUnique: chatRoomById,
       findFirst: chatRoomFindFirstMock,
       findMany: chatRoomFindManyMock,
       deleteMany: chatRoomDeleteManyMock,
@@ -13599,7 +13602,34 @@ describe("Soko Bot project social tools", () => {
     });
   });
 
+  it("refuses personal GitHub tools in a room with a teammate even when the owner asks", async () => {
+    turnFindUniqueMock.mockResolvedValue(
+      baseTurn({
+        destinationRoomId: "room",
+        sokoBot: { ...baseTurn().sokoBot, userId: SCOPE.userId },
+      }),
+    );
+    chatRoomById.mockResolvedValue({
+      kind: "direct",
+      userMembers: [{ userId: SCOPE.userId }, { userId: "teammate" }],
+      coworkerMembers: [],
+      sokoBotMembers: [{ sokoBotId: SCOPE.sokoBotId }],
+    });
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "run_integration_tool",
+        toolCallId: "github-in-room",
+        input: { provider: "github", tool: "GITHUB_GET_A_REPOSITORY_README" },
+      }),
+    ).rejects.toThrow(/owner's private chat/);
+    expect(chatRoomById).toHaveBeenCalled();
+  });
+
   it("records a denied GitHub write as unsent so it cannot leave an unknown outcome", async () => {
+    turnFindUniqueMock.mockResolvedValue(
+      baseTurn({ sokoBot: { ...baseTurn().sokoBot, userId: SCOPE.userId } }),
+    );
     const accounts = vi
       .spyOn(integrations, "activeIntegrationsForBot")
       .mockResolvedValue([
@@ -13634,6 +13664,7 @@ describe("Soko Bot project social tools", () => {
         input: { provider: "github", tool: "GITHUB_CREATE_AN_ISSUE" },
       }),
     ).rejects.toBeInstanceOf(SokoBotRefusedUnsentError);
+    expect(unavailable).toHaveBeenCalled();
     expect(toolCallUpdateManyMock.mock.calls.at(-1)?.[0].data).toMatchObject({
       status: "FAILED",
       disposition: "REJECTED",

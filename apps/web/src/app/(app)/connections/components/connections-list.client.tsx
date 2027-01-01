@@ -7,7 +7,6 @@ import {
   ImagePlus,
   Landmark,
   Megaphone,
-  MoreHorizontal,
   Plug,
   SearchCheck,
   Share2,
@@ -24,10 +23,7 @@ import {
   saveCalendarPrefs,
 } from "@/app/calendar/calendar-prefs";
 import { GithubAccessDialog } from "@/app/personal-assistant/components/github-access-dialog";
-import {
-  AGENT_TILE_GRID_CLASS,
-  AgentTile,
-} from "@/components/agents/directory/agent-tile";
+import { AGENT_TILE_GRID_CLASS } from "@/components/agents/directory/agent-tile";
 import { AgentsSection } from "@/components/agents/directory/agents-page";
 import { AGENTS_PAGE_CLASS } from "@/components/agents/directory/agents-page-classes";
 import { PageEmpty } from "@/components/common/page-empty";
@@ -53,7 +49,7 @@ import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
 import { cn } from "@/lib/utils";
 import { CliCard } from "./cli-card.client";
 import { AccountFace, BotAvatar, BotsLine } from "./connection-avatars";
-import { ConnectionStatus } from "./connection-status.client";
+import { ConnectionTile } from "./connection-tile.client";
 import { McpCard } from "./mcp-card.client";
 import { useProviderSearch } from "./use-provider-search.client";
 
@@ -143,7 +139,10 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
     router.replace(pathname, { scroll: false });
   });
 
-  function connect(c: Connection, githubAccess?: "read_only" | "read_write") {
+  function connect(
+    c: Connection,
+    githubAccess?: "read_only" | "read_write" | "managed_read_only",
+  ) {
     if (c.source !== "composio") {
       router.push(c.manageHref ?? pathname);
       return;
@@ -340,8 +339,14 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
                       >
                         <ConnectionTile
                           c={c}
+                          needsAssistant={
+                            c.provider === "github" &&
+                            data?.needsPersonalAssistant
+                          }
                           missingGithubApp={
-                            c.provider === "github" && !data?.githubApps?.length
+                            c.provider === "github" &&
+                            !data?.githubApps?.length &&
+                            !data?.githubManagedAvailable
                           }
                           busy={busy === c.provider}
                           onOpen={() => openDetail(c)}
@@ -384,6 +389,7 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
       {github && (
         <GithubAccessDialog
           apps={data?.githubApps}
+          managed={data?.githubManagedAvailable}
           busy={busy === "github"}
           onClose={() => setGithub(null)}
           onConnect={(access) => connect(github, access)}
@@ -403,7 +409,9 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
           <Detail
             c={open}
             missingGithubApp={
-              open.provider === "github" && !data?.githubApps?.length
+              open.provider === "github" &&
+              !data?.githubApps?.length &&
+              !data?.githubManagedAvailable
             }
             confirming={confirming}
             busy={busy === open.provider}
@@ -413,111 +421,18 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
             onShowCalendar={(show) => showInCalendar(open, show)}
             onConfirm={setConfirming}
             onDisconnect={() => disconnect(open)}
+            onChangeGithub={
+              open.provider === "github" && data?.githubApps?.length
+                ? () => {
+                    setOpen(null);
+                    setGithub(open);
+                  }
+                : undefined
+            }
           />
         )}
       </Sheet>
     </>
-  );
-}
-
-function ConnectionTile({
-  c,
-  missingGithubApp,
-  busy,
-  onOpen,
-  onConnect,
-}: {
-  c: Connection;
-  missingGithubApp: boolean;
-  busy: boolean;
-  onOpen: () => void;
-  onConnect: () => void;
-}) {
-  const t = useTranslations("App.Connections.List");
-  const githubText = useTranslations("App.SokoBot.Integrations");
-  const team = c.owner === "team";
-  const connected = c.status === "connected" || team;
-  const reconnect = c.status === "needs_reconnect" && !team;
-  const names = c.usedBy.map((u) => t(`uses.${u.feature}`));
-  const uses =
-    names.slice(0, 2).join(" · ") +
-    (names.length > 2 ? ` · +${names.length - 2}` : "");
-  const first = c.accounts[0];
-  const more = c.accounts.length - 1;
-  // Connected cards always show the account; a connection with several shows
-  // the first and how many more.
-  const accountLine =
-    (connected || reconnect) && !team && first ? (
-      <span className="flex min-w-0 items-center gap-1.5">
-        {first.label ? (
-          <AccountFace account={first} className="size-4" />
-        ) : null}
-        <span className="truncate">
-          {first.label ?? t("accountHidden")}
-          {more > 0 ? ` · ${t("moreAccounts", { count: more })}` : ""}
-        </span>
-      </span>
-    ) : null;
-  return (
-    <AgentTile
-      onOpen={onOpen}
-      avatar={
-        c.logoUrl ? (
-          // Dark: a light plate, the recipe of the Soko Bot connectors, so a
-          // black mark on a transparent logo stays visible on the dark card.
-          // biome-ignore lint/performance/noImgElement: small remote provider logo
-          <img
-            src={c.logoUrl}
-            alt=""
-            className="dark:bg-foreground size-10 rounded-lg object-contain dark:rounded-md dark:p-1"
-          />
-        ) : (
-          <Plug aria-hidden className="text-muted-foreground size-6" />
-        )
-      }
-      name={c.name}
-      purpose={
-        missingGithubApp && !connected
-          ? githubText("githubUnavailable")
-          : c.description
-      }
-      extra={accountLine ?? (c.via === "soko-bot" ? t("viaSokoBot") : null)}
-      status={
-        connected || reconnect ? <ConnectionStatus connection={c} /> : null
-      }
-      meta={
-        team ? (
-          <span className="truncate">
-            {t("connectedBy", { name: c.ownerName ?? t("teammate") })}
-          </span>
-        ) : connected && c.bots.length > 0 ? (
-          <BotsLine bots={c.bots} />
-        ) : (
-          <span className="truncate">{uses}</span>
-        )
-      }
-      action={
-        connected && !reconnect ? (
-          <Button
-            size="icon"
-            className="size-10 md:size-8"
-            onClick={onOpen}
-            aria-label={`${t("actions.manage")} ${c.name}`}
-          >
-            <MoreHorizontal aria-hidden className="size-4" />
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            disabled={busy || missingGithubApp}
-            onClick={onConnect}
-            aria-label={`${t(`actions.${reconnect ? "reconnect" : "connect"}`)} ${c.name}`}
-          >
-            {t(`actions.${reconnect ? "reconnect" : "connect"}`)}
-          </Button>
-        )
-      }
-    />
   );
 }
 
@@ -529,6 +444,7 @@ function Detail({
   showCalendar,
   onShowCalendar,
   onConfirm,
+  onChangeGithub,
   onDisconnect,
 }: {
   c: Connection;
@@ -538,6 +454,7 @@ function Detail({
   showCalendar: boolean;
   onShowCalendar: (show: boolean) => void;
   onConfirm: (confirming: boolean) => void;
+  onChangeGithub?: () => void;
   onDisconnect: () => void;
 }) {
   const t = useTranslations("App.Connections.List");
@@ -702,6 +619,9 @@ function Detail({
         </div>
       )}
       <div className="mt-auto flex items-center justify-end gap-2 p-4">
+        {!confirming && canDisconnect && onChangeGithub && (
+          <Button onClick={onChangeGithub}>{githubText("githubChange")}</Button>
+        )}
         {confirming ? (
           <>
             <Button variant="ghost" onClick={() => onConfirm(false)}>

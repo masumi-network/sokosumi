@@ -1,10 +1,10 @@
 "use client";
 
 import { X } from "lucide-react";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Suspense, use } from "react";
+import { Suspense, use, useState } from "react";
 import { SiGithub } from "react-icons/si";
+import { PersonalGithubDialog } from "@/components/personal-github-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
@@ -12,31 +12,16 @@ import { cn } from "@/lib/utils";
 import type { SeoGithubOffer } from "../seo-github-data";
 import { useSeoGithubDismissal } from "./use-seo-github-dismissal";
 
-const SEO_GITHUB_HREF = "/connections?provider=github";
-
 /** The "..." trigger that keeps the GitHub link; dismissing moves focus to it. */
 export const SEO_MENU_ATTRIBUTE = "data-seo-menu";
 
 /** The way to the GitHub connection that stays: connected or dismissed. */
-export function SeoGithubMenuItem({
-  onSelect,
-}: {
-  onSelect?: () => void;
-} = {}) {
+export function SeoGithubMenuItem({ onSelect }: { onSelect: () => void }) {
   const t = useTranslations("App.Seo");
-  if (onSelect)
-    return (
-      <DropdownMenuItem onSelect={onSelect}>
-        <SiGithub aria-hidden />
-        {t("github.manage")}
-      </DropdownMenuItem>
-    );
   return (
-    <DropdownMenuItem asChild>
-      <Link href={SEO_GITHUB_HREF} prefetch={false}>
-        <SiGithub aria-hidden />
-        {t("github.manage")}
-      </Link>
+    <DropdownMenuItem onSelect={onSelect}>
+      <SiGithub aria-hidden />
+      {t("github.manage")}
     </DropdownMenuItem>
   );
 }
@@ -78,6 +63,7 @@ function focusNearestMenu(from: HTMLElement) {
 function Suggestion({ viewer }: { viewer: string }) {
   const t = useTranslations("App.Seo");
   const { dismissed, dismiss } = useSeoGithubDismissal(viewer);
+  const [open, setOpen] = useState(false);
   if (dismissed) return null;
   return (
     <section
@@ -103,14 +89,13 @@ function Suggestion({ viewer }: { viewer: string }) {
           </p>
         </div>
         <Button
-          asChild
+          type="button"
+          onClick={() => setOpen(true)}
           variant="outline"
           size="sm"
           className="ml-auto max-md:min-h-10"
         >
-          <Link href={SEO_GITHUB_HREF} prefetch={false}>
-            {t("github.connect")}
-          </Link>
+          {t("github.connect")}
         </Button>
       </div>
       <Button
@@ -127,6 +112,7 @@ function Suggestion({ viewer }: { viewer: string }) {
       >
         <X aria-hidden />
       </Button>
+      {open && <PersonalGithubDialog onClose={() => setOpen(false)} />}
     </section>
   );
 }

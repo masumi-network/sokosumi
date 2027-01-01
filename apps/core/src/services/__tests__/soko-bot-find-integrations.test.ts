@@ -125,6 +125,28 @@ describe("find_integrations", () => {
     });
   });
 
+  it("offers standard OAuth only on the personal bot and explains indirect access on a shared bot", async () => {
+    mocks.catalog.mockResolvedValue([entry("github", "GitHub")]);
+    mocks.list.mockResolvedValue({
+      configured: true,
+      githubApps: [],
+      integrations: [],
+    });
+    mocks.bot.mockResolvedValue({ userId });
+    expect(await run("github")).toMatchObject({
+      apps: [{ connectLink: "/personal-assistant?connect=github" }],
+    });
+    mocks.bot.mockResolvedValue({ userId: null });
+    expect(await run("github")).toMatchObject({
+      apps: [
+        {
+          connectLink: null,
+          note: expect.stringContaining("/connections?provider=github"),
+        },
+      ],
+    });
+  });
+
   it("links a team bot's own page", async () => {
     mocks.bot.mockResolvedValue({ userId: null });
 

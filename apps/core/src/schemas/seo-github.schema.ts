@@ -15,6 +15,7 @@ export const seoGithubSettings = z
       .object({
         id: z.uuid(),
         repository: z.string().nullable(),
+        shared: z.boolean().optional(),
         canRevoke: z.boolean(),
         available: z.boolean(),
       })

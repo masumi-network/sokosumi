@@ -18,6 +18,9 @@ import {
 import SeoPage from "./page";
 
 // The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
+vi.mock("@/lib/actions/soko-bot/action", () => ({
+  connectSokoBotIntegrationAction: vi.fn(),
+}));
 vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
 // Waited for at collection: a cold load here would spend a hook timeout.
 await nextDynamicLoaded();
@@ -51,9 +54,18 @@ vi.mock("@/lib/services/seo.service", () => ({
   seoService: { listAudits: m.listAudits, getWorkspace: m.getWorkspace },
 }));
 vi.mock("@/lib/actions/seo-connections/action", () => ({
+  personalGithubAction: async () => ({
+    ok: true,
+    value: { connected: false, managed: true },
+  }),
   seoGithubAction: async () => ({
     ok: true,
-    value: { accounts: [], grant: null, githubAppConfigured: true },
+    value: {
+      accounts: [],
+      grant: null,
+      githubAppConfigured: true,
+      installUrl: "https://github.com/apps/reader/installations/new",
+    },
   }),
 }));
 vi.mock("./seo-github-data", () => ({
@@ -210,10 +222,15 @@ describe("native SEO audit entry", () => {
       await user.click(github);
       const dialog = await screen.findByRole("dialog", { name: copy.manage });
       expect(
-        within(dialog).getByRole("link", { name: copy.manageAccounts }),
-      ).toHaveAttribute("href", "/connections?provider=github");
+        await within(dialog).findByRole("button", { name: copy.connect }),
+      ).toBeEnabled();
     } else {
-      expect(github).toHaveAttribute("href", "/connections?provider=github");
+      await user.click(github);
+      expect(
+        await screen.findByRole("button", {
+          name: messages.App.SokoBot.Integrations.githubAuthorize,
+        }),
+      ).toBeEnabled();
     }
   });
 

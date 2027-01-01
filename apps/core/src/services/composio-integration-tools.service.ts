@@ -230,7 +230,10 @@ export async function listIntegrationTools(
     return listEvalIntegrationTools(integration.provider.id, options);
   const github =
     integration.provider.id === "github"
-      ? await githubToolPolicy(integration.composioAccountId)
+      ? await githubToolPolicy(
+          integration.composioAccountId,
+          integration.sokoBotId,
+        )
       : undefined;
   const composio = await requireComposio();
   const query = options.query?.trim() || undefined;
@@ -576,10 +579,13 @@ export async function executeIntegrationTool(
       ),
     );
   if (integration.provider.id === "github") {
-    const github = await githubToolPolicy(integration.composioAccountId);
+    const github = await githubToolPolicy(
+      integration.composioAccountId,
+      integration.sokoBotId,
+    );
     if (!github.allows(slug))
       throw new GithubToolRefusedError(
-        github.access === "read_only"
+        github.access !== "read_write"
           ? "GitHub is read-only. Use only the listed read tools. Ask the owner to reconnect for writes."
           : "This GitHub action is outside the allowed repository tools. Do not retry it.",
       );

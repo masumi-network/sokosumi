@@ -10,6 +10,15 @@ import type { SeoGithubOffer } from "../seo-github-data";
 import { SeoAuditIndex } from "./seo-audit-index";
 import { SeoGithubSuggestion } from "./seo-github-suggestion";
 
+vi.mock("@/lib/actions/seo-connections/action", () => ({
+  personalGithubAction: async () => ({
+    ok: true,
+    value: { connected: false, managed: true },
+  }),
+}));
+vi.mock("@/lib/actions/soko-bot/action", () => ({
+  connectSokoBotIntegrationAction: vi.fn(),
+}));
 vi.mock("@/lib/project-scope-list.client", () => ({
   fetchScopeList: async () => ({ projects: [], nextCursor: null }),
 }));
@@ -59,32 +68,36 @@ async function show(value: SeoGithubOffer) {
 
 const suggestion = () => screen.queryByRole("region", { name: copy.title });
 
-async function expectMenuLink() {
+async function expectMenuDialog() {
   const user = userEvent.setup();
   await user.click(
     screen.getByRole("button", { name: messages.App.Seo.audits.listOptions }),
   );
-  expect(screen.getByRole("menuitem", { name: copy.manage })).toHaveAttribute(
-    "href",
-    "/connections?provider=github",
-  );
+  await user.click(screen.getByRole("menuitem", { name: copy.manage }));
+  expect(
+    await screen.findByRole("button", {
+      name: messages.App.SokoBot.Integrations.githubAuthorize,
+    }),
+  ).toBeEnabled();
 }
 
 describe("SEO GitHub suggestion", () => {
   beforeEach(() => localStorage.clear());
 
-  it("links to the GitHub connection while it is offered", async () => {
+  it("opens personal GitHub consent in place from the suggestion", async () => {
     await show({ viewer: "member:org" });
-    expect(screen.getByRole("link", { name: copy.connect })).toHaveAttribute(
-      "href",
-      "/connections?provider=github",
-    );
+    await userEvent.click(screen.getByRole("button", { name: copy.connect }));
+    expect(
+      await screen.findByRole("button", {
+        name: messages.App.SokoBot.Integrations.githubAuthorize,
+      }),
+    ).toBeEnabled();
   });
 
-  it("is absent once connected and keeps the menu link", async () => {
+  it("is absent once connected and keeps the setup menu", async () => {
     await show(null);
     expect(suggestion()).toBeNull();
-    await expectMenuLink();
+    await expectMenuDialog();
   });
 
   it("stays dismissed after a reload and leaves the way back in the menu", async () => {
@@ -97,7 +110,7 @@ describe("SEO GitHub suggestion", () => {
     cleanup();
     await show({ viewer: "member:org" });
     expect(suggestion()).toBeNull();
-    await expectMenuLink();
+    await expectMenuDialog();
   });
 
   it("moves focus to the menu of its own page, not of one kept hidden", async () => {

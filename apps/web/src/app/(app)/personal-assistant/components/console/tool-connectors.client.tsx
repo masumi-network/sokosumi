@@ -12,6 +12,7 @@ import { GithubAccessDialog } from "@/app/personal-assistant/components/github-a
 import { LoadErrorState } from "@/components/common/load-error-state";
 import { PageListSearchContext } from "@/components/page-list-search";
 import { PageSearchField } from "@/components/page-search-field";
+import { CusoGithubConnection } from "@/components/personal-github-dialog";
 import {
   SearchResultsLoadingBar,
   searchResultsClass,
@@ -215,9 +216,12 @@ export function ToolConnectors({
 
   return (
     <div className="space-y-3">
+      {readOnly && <CusoGithubConnection />}
       {githubOpen && !readOnly && (
         <GithubAccessDialog
           apps={integrations.githubApps}
+          managed={integrations.githubManagedAvailable}
+          personal={integrations.githubManagedAvailable}
           busy={busy === "github"}
           onClose={() => setGithubOpen(false)}
           onConnect={(access) => connect("github", access)}
@@ -250,7 +254,8 @@ export function ToolConnectors({
             {connectors.map((connector) => {
               const missingGithubApp =
                 connector.provider === "github" &&
-                !integrations.githubApps?.length;
+                !integrations.githubApps?.length &&
+                !integrations.githubManagedAvailable;
               const isFocus = connector.provider === focusProvider;
               return (
                 <li

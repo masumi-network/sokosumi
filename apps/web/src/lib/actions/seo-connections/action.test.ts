@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const boundary = vi.hoisted(() => ({
   session: vi.fn(),
+  github: vi.fn(),
+  listIntegrations: vi.fn(),
   connect: vi.fn(),
   finalize: vi.fn(),
   disconnect: vi.fn(),
@@ -13,8 +15,12 @@ vi.mock("@/lib/auth/route-session", async () => ({
   )),
   readRouteSession: boundary.session,
 }));
+vi.mock("@/lib/services/soko-bot.service", () => ({
+  sokoBotService: { listIntegrations: boundary.listIntegrations },
+}));
 vi.mock("@/lib/services/seo-connection.service", () => ({
   seoConnectionService: {
+    github: boundary.github,
     connect: boundary.connect,
     finalize: boundary.finalize,
     disconnect: boundary.disconnect,
@@ -27,7 +33,9 @@ import {
   connectSeoStatisticsAction,
   disconnectSeoStatisticsAction,
   finalizeSeoStatisticsAction,
+  personalGithubAction,
   saveSeoConnectionKeyAction,
+  seoGithubAction,
 } from "./action";
 
 const actor = { provider: "ga4", viewerId: "owner", organizationId: "org" };
@@ -130,4 +138,117 @@ describe("SEO connection action trust boundary", () => {
     ).toMatchObject({ ok: false });
     expect(boundary.connect).not.toHaveBeenCalled();
   });
+});
+
+describe("GitHub setup for an audit", () => {
+  const request = {
+    viewerId: "owner",
+    organizationId: "org",
+    auditId: "9d97a4e6-189b-4151-93cc-51a0c4c6deea",
+  };
+  const empty = { githubAppConfigured: true, accounts: [], grant: null };
+  const reader = {
+    access: "read_only",
+    installUrl: "https://github.com/apps/reader/installations/new",
+  };
+  const writer = {
+    access: "read_write",
+    installUrl: "https://github.com/apps/writer/installations/new",
+  };
+
+  it("returns only personal GitHub readiness and read consent options to Cuso", async () => {
+    boundary.listIntegrations.mockResolvedValue({
+      configured: true,
+      githubApps: [writer, reader],
+      githubManagedAvailable: true,
+      integrations: [
+        {
+          provider: "github",
+          status: "ACTIVE",
+          githubAccess: "managed_read_only",
+          name: "private",
+        },
+        { provider: "gmail", status: "ACTIVE" },
+      ],
+    });
+    expect(await personalGithubAction({})).toEqual({
+      ok: true,
+      value: { connected: true, installUrl: reader.installUrl, managed: true },
+    });
+    expect(boundary.listIntegrations).toHaveBeenCalledWith();
+  });
+
+  it("only exposes the reader installation and keeps unrelated accounts private", async () => {
+    boundary.github.mockResolvedValue(empty);
+    boundary.listIntegrations.mockResolvedValue({
+      configured: true,
+      githubApps: [writer, reader],
+      integrations: [{ provider: "gmail" }],
+    });
+    expect(await seoGithubAction(request)).toEqual({
+      ok: true,
+      value: { ...empty, installUrl: reader.installUrl },
+    });
+  });
+
+  it("does not offer a writer when the reader is missing", async () => {
+    boundary.github.mockResolvedValue(empty);
+    boundary.listIntegrations.mockResolvedValue({
+      configured: true,
+      githubApps: [writer],
+    });
+    expect(await seoGithubAction(request)).toEqual({
+      ok: true,
+      value: { ...empty, githubAppConfigured: false },
+    });
+  });
+
+  it("distinguishes a missing personal assistant from an unconfigured platform", async () => {
+    boundary.github.mockResolvedValue(empty);
+    boundary.listIntegrations.mockRejectedValue(
+      new CoreApiRequestError("Soko Bot not found", { status: 404 }),
+    );
+    expect(await seoGithubAction(request)).toEqual({
+      ok: true,
+      value: { ...empty, needsAssistant: true },
+    });
+  });
+
+  it.each([{ ...empty, accounts: [{ id: "mine", personal: true }] }])(
+    "skips personal setup for %o",
+    async (settings) => {
+      boundary.github.mockResolvedValue(settings);
+      expect(await seoGithubAction(request)).toEqual({
+        ok: true,
+        value: settings,
+      });
+      expect(boundary.listIntegrations).not.toHaveBeenCalled();
+    },
+  );
+});
+
+it("offers the viewer personal GitHub authorization even with another member's grant and no GitHub App", async () => {
+  const settings = {
+    githubAppConfigured: false,
+    accounts: [],
+    grant: {
+      repository: "team/project",
+      shared: true,
+      canRevoke: false,
+      available: true,
+    },
+  };
+  boundary.github.mockResolvedValue(settings);
+  boundary.listIntegrations.mockResolvedValue({
+    configured: true,
+    githubManagedAvailable: true,
+    githubApps: [],
+  });
+  expect(
+    await seoGithubAction({
+      viewerId: "owner",
+      organizationId: "org",
+      auditId: "9d97a4e6-189b-4151-93cc-51a0c4c6deea",
+    }),
+  ).toEqual({ ok: true, value: { ...settings, managed: true } });
 });

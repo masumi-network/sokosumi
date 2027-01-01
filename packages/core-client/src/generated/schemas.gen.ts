@@ -23226,6 +23226,12 @@ export const ConnectionsSchema = {
         configured: {
             type: 'boolean'
         },
+        needsPersonalAssistant: {
+            type: 'boolean'
+        },
+        githubManagedAvailable: {
+            type: 'boolean'
+        },
         githubApps: {
             type: 'array',
             items: {
@@ -23331,6 +23337,12 @@ export const ConnectionSchema = {
                     enum: [
                         'read_only',
                         'read_write'
+                    ]
+                },
+                {
+                    type: 'string',
+                    enum: [
+                        'managed_read_only'
                     ]
                 },
                 {
@@ -75725,6 +75737,9 @@ export const SeoGithubSettingsSchema = {
                         'null'
                     ]
                 },
+                shared: {
+                    type: 'boolean'
+                },
                 canRevoke: {
                     type: 'boolean'
                 },
@@ -96548,6 +96563,9 @@ export const SokoBotIntegrationsSchema = {
         configured: {
             type: 'boolean'
         },
+        githubManagedAvailable: {
+            type: 'boolean'
+        },
         githubApps: {
             type: 'array',
             items: {
@@ -96651,6 +96669,12 @@ export const SokoBotIntegrationSchema = {
                 {
                     type: 'string',
                     enum: [
+                        'managed_read_only'
+                    ]
+                },
+                {
+                    type: 'string',
+                    enum: [
                         'reconnect',
                         'unavailable'
                     ]
@@ -96739,10 +96763,20 @@ export const ConnectSokoBotIntegrationRequestSchema = {
             format: 'uri'
         },
         githubAccess: {
-            type: 'string',
-            enum: [
-                'read_only',
-                'read_write'
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'read_only',
+                        'read_write'
+                    ]
+                },
+                {
+                    type: 'string',
+                    enum: [
+                        'managed_read_only'
+                    ]
+                }
             ]
         }
     },

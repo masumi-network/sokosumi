@@ -180,7 +180,7 @@ it("compares the builder's wording, unrendered page and exact-page clicks withou
   });
   expect(io.account.mock.calls[0]?.[0].where).toMatchObject({
     provider: "github",
-    connectorUserId: "me",
+    OR: [{ connectorUserId: "me" }, { connectorUserId: null }],
     status: "ACTIVE",
     sokoBot: { workspaceId: "workspace", userId: "me", projectId: null },
   });
@@ -198,6 +198,19 @@ it("compares the builder's wording, unrendered page and exact-page clicks withou
   expect(
     JSON.stringify([result, io.read.mock.calls, io.fetch.mock.calls]),
   ).not.toContain("PRIVATETEXT");
+});
+it("uses the current member's managed account only for the selected file", async () => {
+  io.githubAccess.mockResolvedValue("managed_read_only");
+  expect((await checkCmoEvidence(user, { ...input, source })).repository).toBe(
+    "present",
+  );
+  expect(io.proxy.mock.calls[0]?.[0]).toEqual({
+    method: "GET",
+    connectedAccountId: "mine",
+    userId: "sokobot:personal",
+    endpoint:
+      "https://api.github.com/repos/team/site/contents/app/pricing/page.tsx",
+  });
 });
 it.each(["reconnect", "unavailable"])(
   "does not proxy a private file when GitHub access is %s",

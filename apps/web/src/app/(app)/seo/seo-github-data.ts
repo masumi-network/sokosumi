@@ -16,12 +16,17 @@ export async function loadSeoGithubOffer(): Promise<SeoGithubOffer> {
   try {
     const session = await getSession();
     if (!session?.user) return null;
-    const { configured, integrations, githubApps } =
+    const { configured, integrations, githubApps, githubManagedAvailable } =
       await sokoBotService.listIntegrations();
     const connected = integrations.some(
       (row) => row.provider === "github" && row.status === "ACTIVE",
     );
-    if (!configured || !githubApps?.length || connected) return null;
+    if (
+      !configured ||
+      (!githubApps?.length && !githubManagedAvailable) ||
+      connected
+    )
+      return null;
     const workspace = session.session.activeOrganizationId ?? "personal";
     return { viewer: `${session.user.id}:${workspace}` };
   } catch (error) {

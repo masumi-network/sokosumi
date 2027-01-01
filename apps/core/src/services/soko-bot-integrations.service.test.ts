@@ -1669,7 +1669,7 @@ function githubAccount(id: string) {
     status: "ACTIVE",
     isDisabled: false,
     toolkit: { slug: "github" },
-    authConfig: { id, isComposioManaged: false, isDisabled: false },
+    authConfig: { id, isComposioManaged: id === "managed", isDisabled: false },
   };
 }
 
@@ -1699,10 +1699,12 @@ describe("GitHub tools", () => {
   );
   it.each([
     ["ac_read", [read, listIssues]],
+    ["managed", [read, listIssues]],
     ["ac_write", [read, listIssues, write]],
   ] as const)(
     "filters discovery and refuses unlisted tools for %s",
     async (config, allowed) => {
+      mocks.bot.mockResolvedValue({ id: "bot" });
       mocks.get.mockResolvedValue(githubAccount(config));
       mocks.getRawComposioTools.mockResolvedValue(
         [read, listIssues, write, admin, "GITHUB_NEW_ACTION"].map((slug) => ({
@@ -1722,7 +1724,7 @@ describe("GitHub tools", () => {
       for (const slug of [
         admin,
         "GITHUB_NEW_ACTION",
-        ...(config === "ac_read" ? [write] : []),
+        ...(config !== "ac_write" ? [write] : []),
       ]) {
         await expect(
           runIntegrationTool(githubIntegration, slug.toLowerCase(), {}),
@@ -1735,7 +1737,18 @@ describe("GitHub tools", () => {
     },
   );
 
-  it("blocks legacy accounts and refuses to guess on lookup failure", async () => {
+  it("refuses a managed account outside its personal bot", async () => {
+    mocks.get.mockResolvedValue(githubAccount("managed"));
+    mocks.bot.mockResolvedValue(null);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      runIntegrationTool(githubIntegration, read, {}),
+    ).rejects.toThrow(/personal assistant/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("blocks unknown custom accounts and refuses to guess on lookup failure", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     mocks.get.mockResolvedValue(githubAccount("broad"));

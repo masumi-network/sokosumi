@@ -1,4 +1,4 @@
-import type { Prisma } from "@sokosumi/database";
+import type { Prisma, SeoGithubGrant } from "@sokosumi/database";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { conflict, forbidden, unprocessableEntity } from "@/helpers/error";
@@ -32,7 +32,10 @@ function accounts(
       ...(id ? { id } : {}),
       provider: "github",
       status: "ACTIVE",
-      connectorUserId: userId,
+      OR: [
+        { connectorUserId: userId },
+        { connectorUserId: null, sokoBot: { userId } },
+      ],
       sokoBot: {
         workspaceId,
         projectId: null,
@@ -63,7 +66,11 @@ function binding(account: Account) {
 
 async function usable(account: Account) {
   const access = await githubAccountAccess(account.composioAccountId);
-  return access === "read_only" || access === "read_write";
+  return (
+    access === "read_only" ||
+    access === "read_write" ||
+    (access === "managed_read_only" && account.sokoBot.userId !== null)
+  );
 }
 
 export async function getSeoGithub(actor: SeoActor) {
@@ -78,6 +85,12 @@ export async function getSeoGithub(actor: SeoActor) {
     )
   ).filter((row) => row !== null);
   const mine = grant?.userId === actor.userId;
+  const source = grant ? await resolveGithubGrant(prisma, actor, grant) : null;
+  const available =
+    !!source &&
+    (await repositoryId(source.account, source.repository).catch(
+      () => null,
+    )) === source.repositoryId;
   return {
     githubAppConfigured: githubApps().length > 0,
     accounts: choices.map((row) => ({
@@ -88,12 +101,11 @@ export async function getSeoGithub(actor: SeoActor) {
     grant: grant
       ? {
           id: grant.id,
-          repository: mine ? grant.repository : null,
+          repository: grant.repository,
+          shared: !mine,
           canRevoke:
             mine || (await managesCompany(actor.workspaceId, actor.userId)),
-          available:
-            !mine ||
-            choices.some((row) => binding(row) === grant.accountBinding),
+          available,
         }
       : null,
   };
@@ -201,6 +213,14 @@ export async function auditGithubGrant(
     where: { auditId: actor.owner.id },
   });
   if (!grant || grant.createdAt > createdAt) return null;
+  return resolveGithubGrant(tx, actor, grant);
+}
+
+async function resolveGithubGrant(
+  tx: Prisma.TransactionClient,
+  actor: SeoActor,
+  grant: SeoGithubGrant,
+) {
   const [account] = await accounts(
     tx,
     actor.workspaceId,

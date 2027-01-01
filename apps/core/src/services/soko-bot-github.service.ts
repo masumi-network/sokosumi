@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { getComposio } from "@/clients/composio.client";
 import { getEnv } from "@/config/env";
+import prisma from "@/lib/db/prisma";
 import type { GithubAccess } from "@/schemas/soko-bot-integration-auth.schema";
 
 interface GithubApp {
-  access: GithubAccess;
+  access: Exclude<GithubAccess, "managed_read_only">;
   slug: string;
   authConfigId: string;
 }
@@ -39,10 +40,12 @@ function githubAppForAccount(account: GithubAccount) {
     account.status !== "ACTIVE" ||
     account.isDisabled ||
     account.toolkit.slug.toLowerCase() !== "github" ||
-    account.authConfig.isComposioManaged !== false ||
-    account.authConfig.isDisabled
+    account.authConfig.isDisabled !== false
   )
     return;
+  if (account.authConfig.isComposioManaged === true)
+    return { access: "managed_read_only" as const };
+  if (account.authConfig.isComposioManaged !== false) return;
   return githubApps().find((app) => app.authConfigId === account.authConfig.id);
 }
 
@@ -63,14 +66,27 @@ export async function githubAccountAccess(
   }
 }
 
+/** Shared bots cannot use a managed OAuth grant, even if it is still active. */
+export async function githubBotAccess(integration: {
+  composioAccountId: string;
+  sokoBot: { userId: string | null };
+}) {
+  const access = await githubAccountAccess(integration.composioAccountId);
+  return access === "managed_read_only" && !integration.sokoBot.userId
+    ? "reconnect"
+    : access;
+}
+
 /** GitHub OAuth can succeed even if the user never installed the app. */
 export async function verifyGithubInstallation(
   account: GithubAccount,
   userId: string,
+  personal: boolean,
 ): Promise<boolean> {
   const app = githubAppForAccount(account);
   const composio = await getComposio();
   if (!app || !composio) return false;
+  if (app.access === "managed_read_only") return personal;
   const level = z.literal(app.access === "read_only" ? "read" : "write");
   const installationsSchema = z.object({
     total_count: z.number().int().positive(),
@@ -160,8 +176,33 @@ export function isGithubReadTool(slug: string): boolean {
 
 export class GithubToolRefusedError extends Error {}
 
-export async function githubToolPolicy(accountId: string) {
+export async function githubToolPolicy(accountId: string, sokoBotId?: string) {
   const access = await githubAccountAccess(accountId);
+  // A managed token may cover every private repository. Never restore it to a shared chat.
+  if (
+    access === "managed_read_only" &&
+    (!sokoBotId ||
+      !(await prisma.sokoBot.findFirst({
+        where: {
+          id: sokoBotId,
+          userId: { not: null },
+          projectId: null,
+          archivedAt: null,
+          deletedAt: null,
+          integrations: {
+            some: {
+              provider: "github",
+              status: "ACTIVE",
+              composioAccountId: accountId,
+            },
+          },
+        },
+        select: { id: true },
+      })))
+  )
+    throw new GithubToolRefusedError(
+      "Managed GitHub access requires a personal assistant.",
+    );
   if (access === "reconnect")
     throw new GithubToolRefusedError(
       "Reconnect GitHub to choose repository access before using its tools.",

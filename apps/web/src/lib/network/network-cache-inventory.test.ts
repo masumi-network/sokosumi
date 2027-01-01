@@ -1128,6 +1128,9 @@ src/components/notifications/notification-data-room-questions.tsx#NotificationDa
 src/components/notifications/notification-data-room-questions.tsx#useNeedsYouDataRoomQuestions|query-wrapper|needsYouDataRoomQuestionsQueryOptions|1
 src/components/notifications/notification-data-room-questions.tsx#useNeedsYouDataRoomQuestions|query|useInfiniteQuery|1
 src/components/notifications/notification-waiting-tasks.tsx#WaitingTaskAnswer|query|useQuery|1
+src/components/personal-github-dialog.tsx#CusoGithubConnection|query-wrapper|usePersonalGithub|1
+src/components/personal-github-dialog.tsx#PersonalGithubDialog|query-wrapper|usePersonalGithub|1
+src/components/personal-github-dialog.tsx#usePersonalGithub|query|useQuery|1
 src/components/ui/document-viewer.tsx#DocumentPdfBody/<callback>/<callback>|fetch|fetch|1
 src/components/ui/document-viewer.tsx#DocumentTextBody/<callback>|fetch|fetch|1
 src/components/ui/file-upload.tsx#FileUploadRoot/<callback>|map|Map|1

@@ -123,7 +123,20 @@ async function ownerPrivateTurn(
  * measurement account of its own: it reads its source's (ADR 0073), and only
  * with tools Composio marks read-only.
  */
-async function genericIntegration(sokoBotId: string, provider: string) {
+async function genericIntegration(
+  authorized: AuthorizedSokoBotRuntime,
+  provider: string,
+) {
+  const { sokoBotId } = authorized.turn;
+  if (
+    provider === "github" &&
+    !authorized.reader.sharedScope &&
+    !(await ownerPrivateTurn(authorized))
+  ) {
+    throw new SokoBotRefusedUnsentError(
+      "Personal GitHub access is limited to the owner's private chat. Use the approved audit or file check for shared findings.",
+    );
+  }
   const sourceBotId = isCmoMeasurementSource(provider)
     ? await testCopySourceBotId(sokoBotId)
     : null;
@@ -331,7 +344,7 @@ export async function dispatchIntegrationsTools(
       const refusal = adToolkitRefusal(parsed.provider);
       if (refusal) throw new SokoBotRuntimeValidationError(refusal);
       const { integration } = await genericIntegration(
-        authorized.turn.sokoBotId,
+        authorized,
         parsed.provider.toLowerCase(),
       );
       if (!integration) {
@@ -359,7 +372,7 @@ export async function dispatchIntegrationsTools(
       const native = nativeToolRefusal(parsed.tool);
       if (native) throw new SokoBotRefusedUnsentError(native);
       const { integration, readOnly } = await genericIntegration(
-        authorized.turn.sokoBotId,
+        authorized,
         parsed.provider.toLowerCase(),
       );
       if (!integration) {

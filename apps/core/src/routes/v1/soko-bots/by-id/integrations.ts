@@ -1,6 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
@@ -139,7 +140,7 @@ export function mountSokoBotIntegrationByIdRoutes(app: OpenAPIHonoWithAuth) {
       return ok(
         c,
         sokoBotIntegrationsSchema.parse(
-          await listSokoBotIntegrationsForBot(bot.id),
+          await listSokoBotIntegrationsForBot(bot.id, isPersonalSokoBot(bot)),
         ),
       );
     } catch (error) {

@@ -12,8 +12,10 @@ import {
   Plus,
   Settings2,
 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
+import { PersonalGithubDialog } from "@/components/personal-github-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,6 +42,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useConnectionReturn } from "@/hooks/effects/use-connection-return";
 import { SeoGithubDialog } from "./seo-github-dialog";
 import { SEO_MENU_ATTRIBUTE, SeoGithubMenuItem } from "./seo-github-suggestion";
 import { SeoReportFileSelection } from "./seo-report-files";
@@ -205,6 +208,15 @@ export function SeoWorkspaceMenu({
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const manageTrigger = useRef<HTMLButtonElement>(null);
   const { auditId, auditName } = model.data;
+  const params = useSearchParams();
+  useConnectionReturn(params?.get("connected") ?? null, (provider) => {
+    if (provider !== "github" || !auditId || params.get("auditId") !== auditId)
+      return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("connected");
+    window.history.replaceState(null, "", url);
+    setGithubOpen(true);
+  });
   // The audit of the plan in view, as the Agent tab picks it.
   const planReports = seoPlanReports(model.data);
   const planReport =
@@ -256,9 +268,7 @@ export function SeoWorkspaceMenu({
               {t("manageStatistics")}
             </DropdownMenuItem>
           ) : null}
-          <SeoGithubMenuItem
-            onSelect={auditId ? () => setGithubOpen(true) : undefined}
-          />
+          <SeoGithubMenuItem onSelect={() => setGithubOpen(true)} />
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
             {t("menu.audit")}
@@ -342,6 +352,9 @@ export function SeoWorkspaceMenu({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+      {githubOpen && !auditId && (
+        <PersonalGithubDialog onClose={() => setGithubOpen(false)} />
+      )}
       {githubOpen && auditId && (
         <SeoGithubDialog
           key={auditId}

@@ -56,7 +56,7 @@ async function personalGithub(cuso: Pick<Cuso, "workspaceId">, userId: string) {
   await requireSeoConnectionOwner({ workspaceId: cuso.workspaceId, userId });
   const accounts = await prisma.sokoBotIntegration.findMany({
     where: {
-      connectorUserId: userId,
+      OR: [{ connectorUserId: userId }, { connectorUserId: null }],
       provider: "github",
       status: "ACTIVE",
       sokoBot: {
@@ -78,7 +78,11 @@ async function personalGithub(cuso: Pick<Cuso, "workspaceId">, userId: string) {
   const account = accounts.length === 1 ? accounts[0] : null;
   if (!account?.composioAccountId) return null;
   const access = await githubAccountAccess(account.composioAccountId);
-  return access === "read_only" || access === "read_write" ? account : null;
+  return access === "read_only" ||
+    access === "read_write" ||
+    access === "managed_read_only"
+    ? account
+    : null;
 }
 
 export async function githubBinding(workspaceId: string, userId: string) {
