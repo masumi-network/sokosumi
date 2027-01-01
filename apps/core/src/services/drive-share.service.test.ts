@@ -9,7 +9,8 @@ vi.mock("@/config/env", () => ({
 const blob = vi.hoisted(() => ({ head: vi.fn(), list: vi.fn() }));
 vi.mock("@vercel/blob", () => blob);
 const db = vi.hoisted(() => ({
-  driveShare: { findUnique: vi.fn(), update: vi.fn() },
+  driveShare: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  $queryRaw: vi.fn(),
   dataRoom: { findMany: vi.fn() },
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
@@ -66,28 +67,27 @@ describe("unlock proofs", () => {
 describe("unlockDriveShare", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("counts wrong passwords and locks the link after ten", async () => {
-    const passwordHash = await hashSharePassword("right");
-    db.driveShare.findUnique.mockResolvedValue({
+  it("checks no password when the try cannot be counted", async () => {
+    const share = {
       id: "s1",
-      passwordHash,
-      failedUnlocks: 9,
+      passwordHash: await hashSharePassword("right"),
       unlockLockedAt: null,
+    };
+    db.driveShare.findUnique
+      .mockResolvedValueOnce(share)
+      .mockResolvedValueOnce({ ...share, unlockLockedAt: new Date(5_000) });
+    db.$queryRaw.mockResolvedValue([]);
+    await expect(unlockDriveShare("tok", "right", 5_000)).resolves.toEqual({
+      kind: "locked",
+      retryAfterSeconds: 900,
     });
-    await expect(unlockDriveShare("tok", "wrong", 5_000)).resolves.toEqual({
-      kind: "wrong",
-    });
-    expect(db.driveShare.update).toHaveBeenCalledWith({
-      where: { id: "s1" },
-      data: { failedUnlocks: 0, unlockLockedAt: new Date(5_000) },
-    });
+    expect(db.driveShare.updateMany).not.toHaveBeenCalled();
   });
 
   it("refuses even the right password while locked", async () => {
     db.driveShare.findUnique.mockResolvedValue({
       id: "s1",
       passwordHash: await hashSharePassword("right"),
-      failedUnlocks: 0,
       unlockLockedAt: new Date(5_000),
     });
     const outcome = await unlockDriveShare("tok", "right", 6_000);
@@ -98,13 +98,13 @@ describe("unlockDriveShare", () => {
     db.driveShare.findUnique.mockResolvedValue({
       id: "s1",
       passwordHash: await hashSharePassword("right"),
-      failedUnlocks: 3,
       unlockLockedAt: null,
     });
+    db.$queryRaw.mockResolvedValue([{ id: "s1" }]);
     const outcome = await unlockDriveShare("tok", "right");
     expect(outcome.kind).toBe("unlocked");
-    expect(db.driveShare.update).toHaveBeenCalledWith({
-      where: { id: "s1" },
+    expect(db.driveShare.updateMany).toHaveBeenCalledWith({
+      where: { id: "s1", passwordHash: expect.any(String) },
       data: { failedUnlocks: 0, unlockLockedAt: null },
     });
   });

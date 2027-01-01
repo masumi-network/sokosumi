@@ -12,6 +12,7 @@ import {
   FileSourceKind,
   FileSourceScope,
 } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   buildOrganizationDriveFolderPrefix,
   buildUserDriveFolderPrefix,
@@ -436,7 +437,6 @@ export async function unlockDriveShare(
     select: {
       id: true,
       passwordHash: true,
-      failedUnlocks: true,
       unlockLockedAt: true,
     },
   });
@@ -449,23 +449,35 @@ export async function unlockDriveShare(
       kind: "locked",
       retryAfterSeconds: Math.ceil((lockedUntil - now) / 1000),
     };
-  if (await verifySharePassword(share.passwordHash, password)) {
-    if (share.failedUnlocks > 0 || share.unlockLockedAt)
-      await prisma.driveShare.update({
-        where: { id: share.id },
-        data: { failedUnlocks: 0, unlockLockedAt: null },
-      });
-    return { kind: "unlocked", proof: createUnlockProof(share, now) };
-  }
-  const failedUnlocks = share.unlockLockedAt ? 1 : share.failedUnlocks + 1;
-  await prisma.driveShare.update({
-    where: { id: share.id },
-    data:
-      failedUnlocks >= MAX_FAILED_UNLOCKS
-        ? { failedUnlocks: 0, unlockLockedAt: new Date(now) }
-        : { failedUnlocks, unlockLockedAt: null },
+  // Count the try before the slow check, in one statement, so the limit holds
+  // under concurrency. The last try allowed also sets the lock.
+  const [claimed] = await prisma.$queryRaw<{ id: string }[]>`
+    UPDATE ${sharedTable("drive_share")}
+    SET "failedUnlocks" = CASE
+          WHEN "unlockLockedAt" IS NOT NULL THEN 1
+          WHEN "failedUnlocks" + 1 >= ${MAX_FAILED_UNLOCKS} THEN 0
+          ELSE "failedUnlocks" + 1
+        END,
+        "unlockLockedAt" = CASE
+          WHEN "unlockLockedAt" IS NULL AND "failedUnlocks" + 1 >= ${MAX_FAILED_UNLOCKS}
+          THEN ${new Date(now)}::timestamp
+        END,
+        "updatedAt" = ${new Date(now)}::timestamp
+    WHERE "id" = ${share.id}::uuid
+      AND "passwordHash" = ${share.passwordHash}
+      AND ("unlockLockedAt" IS NULL
+        OR "unlockLockedAt" <= ${new Date(now - UNLOCK_LOCKOUT_MS)}::timestamp)
+    RETURNING "id"
+  `;
+  // Locked or changed since the read: answer from what is there now.
+  if (!claimed) return unlockDriveShare(token, password, now);
+  if (!(await verifySharePassword(share.passwordHash, password)))
+    return { kind: "wrong" };
+  await prisma.driveShare.updateMany({
+    where: { id: share.id, passwordHash: share.passwordHash },
+    data: { failedUnlocks: 0, unlockLockedAt: null },
   });
-  return { kind: "wrong" };
+  return { kind: "unlocked", proof: createUnlockProof(share, now) };
 }
 
 /**
