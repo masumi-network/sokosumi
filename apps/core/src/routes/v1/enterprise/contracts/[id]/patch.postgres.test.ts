@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
+import { creditsPerMonthToCents } from "@/helpers/enterprise-contract-api";
 import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
 import { createNestedOpenAPIHono } from "@/lib/hono";
@@ -33,7 +34,7 @@ describe.runIf(enabled)("PATCH enterprise contract on PostgreSQL", () => {
         organizationId,
         periodCount: 12,
         seats: 5,
-        centsPerMonth: 100n,
+        centsPerMonth: creditsPerMonthToCents(100_000),
       },
     });
     const read = prisma.enterpriseContract.findUnique.bind(

@@ -28,7 +28,10 @@ vi.mock("@/config/env", async (importOriginal) => {
 import prisma from "@/lib/db/prisma";
 import { type ExaAgentRunResult, ExaRunStartedError } from "@/lib/exa-agent";
 import { ExaUnavailableError } from "@/lib/soko-bot/exa";
-import { createContactList } from "./contact-lists.service";
+import {
+  createContactList,
+  updateContactListMembers,
+} from "./contact-lists.service";
 import { inContactTransaction, upsertContact } from "./contacts.service";
 import type { FundraisingActor } from "./fundraising.service";
 import { researchPortfolio } from "./fundraising-paths.service";
@@ -103,7 +106,7 @@ describe.runIf(enabled)("the research cap on PostgreSQL", () => {
     await prisma.workspace.create({
       data: { id: workspaceId, organizationId },
     });
-    await inContactTransaction((tx) =>
+    const list = await inContactTransaction((tx) =>
       createContactList(tx, actor, { name: "Investors", color: "blue" }),
     );
     const contact = await inContactTransaction((tx) =>
@@ -115,6 +118,12 @@ describe.runIf(enabled)("the research cap on PostgreSQL", () => {
       }),
     );
     contactId = contact.contact.id;
+    await inContactTransaction((tx) =>
+      updateContactListMembers(tx, actor, list.id, {
+        add: [contactId],
+        remove: [],
+      }),
+    );
   });
 
   beforeEach(async () => {
