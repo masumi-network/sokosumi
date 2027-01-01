@@ -1,8 +1,8 @@
 import { z } from "@hono/zod-openapi";
 import {
   SEO_FULL_AUDIT_CREDITS,
-  SEO_FULL_AUDIT_MARKUP_PERCENT,
   SEO_LIGHT_AUDIT_MIN_CREDITS,
+  SEO_MARKET_MIN_CREDITS,
 } from "@sokosumi/utils";
 import { dateTimeSchema } from "@/helpers/datetime";
 import {
@@ -74,7 +74,7 @@ import {
   validPrivateAuditScope,
 } from "./seo-audit-performance.schema";
 import {
-  seoCostPlusPriceSchema,
+  seoFullAuditApprovalSchema,
   seoFullAuditLimitsSchema,
 } from "./seo-audit-price.schema";
 import { seoWorkspaceDerived } from "./seo-derived.schema";
@@ -244,7 +244,7 @@ export const requestSeoAnalysisSchema = z
       .literal(true)
       .optional()
       .openapi({
-        description: `Approve a Light audit from ${SEO_LIGHT_AUDIT_MIN_CREDITS} credits per run. Use audit_lite with page.inspect and links.refresh on owned pages, with no keywords or competitors.`,
+        description: `Approve a Light audit for approximately ${SEO_LIGHT_AUDIT_MIN_CREDITS} credits per run. Use audit_lite with page.inspect and links.refresh on owned pages, with no keywords or competitors.`,
       }),
     maxProviderCalls: z
       .number()
@@ -253,8 +253,8 @@ export const requestSeoAnalysisSchema = z
       .max(SEO_MAX_PROVIDER_CALLS)
       .default(20),
     fullAuditCredits: z.literal(SEO_FULL_AUDIT_CREDITS).optional(),
-    fullAuditPrice: seoCostPlusPriceSchema.optional().openapi({
-      description: `Required for \`kind: "audit_full"\`: \`{kind: "cost_plus", version: 1, minimumCredits: ${SEO_FULL_AUDIT_CREDITS}, markupPercent: ${SEO_FULL_AUDIT_MARKUP_PERCENT}}\`. The audit costs its provider cost plus ${SEO_FULL_AUDIT_MARKUP_PERCENT}%, at least ${SEO_FULL_AUDIT_CREDITS} credits. It has no credit cap: \`fullAuditLimits.usd\` bounds the provider cost. Leave out \`maxCredits\`. For a single focus audit only, version 2 additionally requires marketMinimumCredits 500 and markets (up to two distinct additional countryCode and languageCode pairs). Each delivered market costs at least 500 credits or its verified cost plus 50%, whichever is higher. Confirm the price with the person first.`,
+    fullAuditPrice: seoFullAuditApprovalSchema.optional().openapi({
+      description: `Confirm the estimate before starting a full audit. Approximately ${SEO_FULL_AUDIT_CREDITS} credits for the main market. Version 2 adds up to two distinct countries for a single focus page, approximately ${SEO_MARKET_MIN_CREDITS} credits per market with results. These amounts are minimums. The final charge may be higher. Omit maxCredits.`,
     }),
     ...auditSearchConsoleInputFields,
     ...publicSitemapInputFields,

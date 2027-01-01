@@ -39,20 +39,25 @@ const singlePrice = z.strictObject({
   maxCredits: z.literal(SEO_FULL_AUDIT_CREDITS).optional(),
 });
 
+const marketFields = {
+  version: z.literal(2),
+  marketMinimumCredits: z.literal(SEO_MARKET_MIN_CREDITS),
+  markets: z.array(seoRankingMarket).min(1).max(SEO_EXTRA_MARKET_LIMIT),
+};
+function distinctMarkets(price: {
+  maxCredits?: number;
+  markets: { countryCode: string }[];
+}) {
+  return (
+    price.maxCredits === undefined &&
+    new Set(price.markets.map((m) => m.countryCode)).size ===
+      price.markets.length
+  );
+}
+const marketError = "Choose different countries and leave out maxCredits";
 export const seoCostPlusPriceSchema = z.union([
   singlePrice,
-  singlePrice
-    .extend({
-      version: z.literal(2),
-      marketMinimumCredits: z.literal(SEO_MARKET_MIN_CREDITS),
-      markets: z.array(seoRankingMarket).min(1).max(SEO_EXTRA_MARKET_LIMIT),
-    })
-    .refine(
-      (p) =>
-        p.maxCredits === undefined &&
-        new Set(p.markets.map((m) => m.countryCode)).size === p.markets.length,
-      "Extra countries must be distinct and uncapped",
-    ),
+  singlePrice.extend(marketFields).refine(distinctMarkets, marketError),
 ]);
 
 /** A crawl continuation's terms: the bot refuses any other, and there is no cap. */
@@ -62,6 +67,52 @@ export const seoCrawlNextPriceSchema = z.strictObject({
   minimumCredits: z.literal(SEO_CRAWL_NEXT_MIN_CREDITS),
   markupPercent: z.literal(SEO_FULL_AUDIT_MARKUP_PERCENT),
 });
+
+// Keep signed worker packets and older clients compatible. Only normalize an
+// exact legacy quote, so a client cannot override the rate or silently drop a cap.
+function readEstimate(value: unknown) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("kind" in value) ||
+    value.kind !== "cost_plus" ||
+    !("markupPercent" in value) ||
+    value.markupPercent !== SEO_FULL_AUDIT_MARKUP_PERCENT
+  )
+    return value;
+  const { markupPercent: _rate, ...quote } = value;
+  return { ...quote, kind: "estimate" };
+}
+const rate = {
+  kind: "cost_plus",
+  markupPercent: SEO_FULL_AUDIT_MARKUP_PERCENT,
+} as const;
+const estimate = z.strictObject({
+  kind: z.literal("estimate"),
+  version: singlePrice.shape.version,
+  minimumCredits: singlePrice.shape.minimumCredits,
+  maxCredits: singlePrice.shape.maxCredits,
+});
+export const seoFullAuditApprovalSchema = z.preprocess(
+  readEstimate,
+  z.union([
+    estimate.transform((quote) => ({ ...quote, ...rate })),
+    estimate
+      .extend(marketFields)
+      .refine(distinctMarkets, marketError)
+      .transform((quote) => ({ ...quote, ...rate })),
+  ]),
+);
+const crawlApproval = z
+  .preprocess(
+    readEstimate,
+    z.strictObject({
+      kind: z.literal("estimate"),
+      version: seoCrawlNextPriceSchema.shape.version,
+      minimumCredits: seoCrawlNextPriceSchema.shape.minimumCredits,
+    }),
+  )
+  .transform((quote) => ({ ...quote, ...rate }));
 
 export const seoLightAuditPriceSchema = seoCrawlNextPriceSchema.extend({
   minimumCredits: z.literal(SEO_LIGHT_AUDIT_MIN_CREDITS),
@@ -299,7 +350,7 @@ export const requestSeoCrawlNextSchema = z
   .strictObject({
     /** The crawl Snapshot to go on from: the workspace's `availableActions.continueCrawlFrom`. */
     continues: seoSnapshotIdSchema,
-    price: seoCrawlNextPriceSchema,
+    price: crawlApproval,
     idempotencyKey: z.string().trim().min(8).max(128),
   })
   .openapi("RequestSeoCrawlNext");

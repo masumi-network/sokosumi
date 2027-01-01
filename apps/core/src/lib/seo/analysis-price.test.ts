@@ -51,6 +51,7 @@ describe("requireSeoFullAuditPriceApproval", () => {
     const error = refusal(fullAudit({}));
     expect(error.status).toBe(409);
     expect(error.message).toContain("fullAuditPrice");
+    expect(error.message).not.toMatch(/cost_plus|markupPercent|50%/);
     expect(error.message).toContain(
       `"minimumCredits": ${SEO_FULL_AUDIT_CREDITS}`,
     );
@@ -116,4 +117,46 @@ it("requires the full bundled minimum before admission and refuses repeated or c
         fullAuditPrice: { ...terms, ...change },
       }).success,
     ).toBe(false);
+});
+
+it("maps estimates to the same worker terms as valid legacy clients, never accepting a custom rate", async () => {
+  const { seoFullAuditApprovalSchema, requestSeoCrawlNextSchema } =
+    await import("@/schemas/seo-audit-price.schema");
+  const single = { kind: "estimate", version: 1, minimumCredits: 750 };
+  const extras = {
+    version: 2,
+    marketMinimumCredits: 500,
+    markets: [
+      { countryCode: "ES", languageCode: "es" },
+      { countryCode: "DE", languageCode: "de" },
+    ],
+  };
+  for (const extra of [{}, extras]) {
+    const expected = { ...price, ...extra };
+    expect(seoFullAuditApprovalSchema.parse({ ...single, ...extra })).toEqual(
+      expected,
+    );
+    expect(seoFullAuditApprovalSchema.parse(expected)).toEqual(expected);
+    expect(
+      seoFullAuditApprovalSchema.safeParse({
+        ...single,
+        ...extra,
+        markupPercent: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      seoFullAuditApprovalSchema.safeParse({ ...expected, markupPercent: 0 })
+        .success,
+    ).toBe(false);
+  }
+  const crawl = { continues: "a".repeat(64), idempotencyKey: "crawl-price" };
+  const worker = { ...price, minimumCredits: 100 };
+  for (const approved of [{ ...single, minimumCredits: 100 }, worker]) {
+    expect(
+      requestSeoCrawlNextSchema.parse({ ...crawl, price: approved }).price,
+    ).toEqual(worker);
+  }
+  expect(
+    requestSeoCrawlNextSchema.safeParse({ ...crawl, price: single }).success,
+  ).toBe(false);
 });
