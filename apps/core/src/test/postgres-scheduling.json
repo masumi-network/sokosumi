@@ -1,5 +1,6 @@
 {
   "serial": [
+    "src/helpers/cmo-vip-invite.postgres.test.ts",
     "src/services/seo-derived.postgres.test.ts",
     "src/services/seo-impact-queue.postgres.test.ts",
     "src/services/soko-bot-guest-turn.postgres.test.ts",
@@ -11,7 +12,6 @@
     "src/services/soko-bot-limits.postgres.test.ts"
   ],
   "parallel": [
-    "src/helpers/cmo-vip-invite.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-payment-lock-holds.postgres.test.ts",
     "src/services/date-only-columns.postgres.test.ts",
     "src/services/json-column-nulls.postgres.test.ts",

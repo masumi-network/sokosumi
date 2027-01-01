@@ -3,6 +3,7 @@ import {
   listCmoCusos,
   redeemCmoVipInvite,
 } from "@sokosumi/core-client";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getAuth, hasSessionCookie, renewSession } from "./lib/auth";
@@ -123,9 +124,11 @@ export async function proxy(request: NextRequest) {
           )
           .catch(() => undefined);
         const status = claimed?.response?.status;
+        // Kept after a passing conflict, so the next page claims it again.
         if (
           status !== undefined &&
-          (status < 500 || status === 404 || status === 409)
+          status < 500 &&
+          claimed?.error?.kind !== CORE_API_ERROR_KINDS.CONCURRENCY_CONFLICT
         ) {
           clearReferralCookie();
         }

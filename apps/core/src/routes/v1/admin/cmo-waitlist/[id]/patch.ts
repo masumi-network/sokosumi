@@ -35,6 +35,7 @@ const route = createRoute({
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
+    409: jsonErrorResponse("Changed by another request; try again"),
     422: jsonErrorResponse("Unprocessable Entity - validation failed"),
   },
 });

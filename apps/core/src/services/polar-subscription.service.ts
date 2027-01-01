@@ -25,7 +25,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
-import { runAsBackgroundWork } from "@/lib/evlog";
+import { emitCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { cmoProductMetadataSchema } from "@/services/cmo-catalog.service";
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { grantPolarCredits } from "@/services/polar-credit-grant.service";
@@ -522,7 +522,23 @@ export async function handlePolarOrderPaid(
                 polarOrderId: order.id,
               }),
             )
-            .catch(() => undefined),
+            .catch((error: unknown) =>
+              emitCoreWarning(
+                { operation: "cmo_referral_reward" },
+                {
+                  message: "A CMO referral reward may be lost",
+                  why: "The reward failed after the order was paid",
+                  fix: "Redelivery does not retry it. Check the referrer's subscription in Polar; if no free month was given, give one by hand.",
+                },
+                {
+                  polarOrderId: order.id,
+                  failure: {
+                    message:
+                      error instanceof Error ? error.message : String(error),
+                  },
+                },
+              ),
+            ),
         ),
       );
     }

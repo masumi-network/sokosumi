@@ -41,7 +41,9 @@ const route = createRoute({
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Referral link not found"),
-    409: jsonErrorResponse("Cannot use own referral link"),
+    409: jsonErrorResponse(
+      "Cannot use own referral link, or changed by another request",
+    ),
     422: jsonErrorResponse("Validation failed"),
   },
 });

@@ -55,9 +55,9 @@ const {
   rowUpdateMock: vi.fn(),
 }));
 
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
-    $transaction: vi.fn(),
+vi.mock("@/lib/db/prisma", () => {
+  const db = {
+    $transaction: vi.fn(async (run: (tx: unknown) => unknown) => run(db)),
     dataTable: {
       findUnique: tableFindUniqueMock,
       update: vi.fn(),
@@ -72,8 +72,9 @@ vi.mock("@/lib/db/prisma", () => ({
       create: rowCreateMock,
       update: rowUpdateMock,
     },
-  },
-}));
+  };
+  return { default: db };
+});
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
