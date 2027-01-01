@@ -81,13 +81,16 @@ export async function requestDataRoomCode(input: {
   const closed = roomClosedReason(room, now);
   if (closed) return { kind: "closed", reason: closed };
 
-  let member = await prisma.dataRoomMember.findUnique({
-    where: { roomId_email: { roomId: room.id, email } },
-  });
-  if (!member && room.allowedDomains.includes(emailDomain(email)))
-    member = await prisma.dataRoomMember.create({
+  const where = { roomId_email: { roomId: room.id, email } };
+  let member = await prisma.dataRoomMember.findUnique({ where });
+  if (!member && room.allowedDomains.includes(emailDomain(email))) {
+    // Parallel first requests: one adds the row, the others read it.
+    await prisma.dataRoomMember.createMany({
       data: { roomId: room.id, email },
+      skipDuplicates: true,
     });
+    member = await prisma.dataRoomMember.findUnique({ where });
+  }
   if (!member || !memberActive(member, now)) return { kind: "quiet" };
 
   // Refuses early, before the slow hash; the write below checks again.

@@ -48,7 +48,14 @@ const SEO_CHECK_TIMEOUT_MINUTES = 45;
 /** Someone may connect the app later in the day; no one needs a reminder. */
 const APP_CONNECTED_TIMEOUT_MINUTES = 1_440;
 const PROVIDER_SLUG = /^[a-z0-9_-]{1,64}$/;
-/** Waits one bot may hold at once; more is a loop, not a plan. */
+/**
+ * Waits one bot may hold at once; more is a loop, not a plan. Enforced only for
+ * waits the model asks for (`requireWatchRoom`). Exempt, though they still
+ * count, so the total can pass this:
+ * - SEO check: the paid check has started, refusing would lose its answer.
+ * - Follow-up after an app is connected: a person acted.
+ * - Busy, Network or daily-limit retry: refusing would drop accepted work.
+ */
 const MAX_WAITING_PER_BOT = 25;
 const BATCH = 50;
 const OUTCOME_CHARS = 1_500;
