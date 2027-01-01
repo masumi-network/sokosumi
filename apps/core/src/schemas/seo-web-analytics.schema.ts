@@ -52,6 +52,20 @@ export const seoFunnelStepsSchema = z
   .max(SEO_FUNNEL_MAX_STEPS);
 export type SeoFunnelSteps = z.infer<typeof seoFunnelStepsSchema>;
 
+/** One custom event or goal. */
+export const seoWebAnalyticsEventSchema = z.object({
+  name: eventName,
+  visitors: z.number().nonnegative().nullable(),
+  count: z.number().nonnegative().nullable(),
+});
+export const seoWebAnalyticsFunnelSchema = z.object({
+  /** Null for the funnel a Task asked for. */
+  name: z.string().max(300).nullable(),
+  /** False when the provider counts the steps in any order. */
+  ordered: z.boolean(),
+  steps: z.array(funnelStep).min(1).max(SEO_FUNNEL_MAX_STEPS),
+});
+
 export const seoWebAnalyticsReportSchema = z
   .object({
     provider: seoWebAnalyticsProviderSchema,
@@ -78,33 +92,19 @@ export const seoWebAnalyticsReportSchema = z
       .max(SEO_WEB_ANALYTICS_MAX_ROWS),
     /** Custom events or goals. Null when the provider has none to offer or did not answer. Never zero events. */
     events: z
-      .array(
-        z.object({
-          name: eventName,
-          visitors: z.number().nonnegative().nullable(),
-          count: z.number().nonnegative().nullable(),
-        }),
-      )
+      .array(seoWebAnalyticsEventSchema)
       .max(SEO_WEB_ANALYTICS_MAX_ROWS)
       .nullable()
       .default(null),
     /** The owner's saved funnels and the one a Task asked for. Null like `events`. */
     funnels: z
-      .array(
-        z.object({
-          /** Null for the funnel a Task asked for. */
-          name: z.string().max(300).nullable(),
-          /** False when the provider counts the steps in any order. */
-          ordered: z.boolean(),
-          steps: z.array(funnelStep).min(1).max(SEO_FUNNEL_MAX_STEPS),
-        }),
-      )
+      .array(seoWebAnalyticsFunnelSchema)
       .max(SEO_WEB_ANALYTICS_MAX_ROWS)
       .nullable()
       .default(null),
     /** True when the provider estimated the numbers from a sample. */
     sampled: z.boolean(),
-    /** True when a list reached its row limit, so smaller rows are missing. */
+    /** True when rows are missing: a list reached its row limit, or an event or funnel did not fit. */
     limited: z.boolean(),
   })
   .openapi("SeoWebAnalyticsReport");
@@ -194,7 +194,7 @@ export const seoTaskWebAnalyticsReadSchema = z
     }),
     funnelSteps: seoFunnelStepsSchema.optional().openapi({
       description:
-        "Count one funnel too. It needs a page step, and each page step must be in `pageUrls`.",
+        "Count one funnel too. It starts with a page step. Each page step must be in `pageUrls` and have no query string.",
     }),
   })
   .refine(validPeriod, "Invalid reporting period")

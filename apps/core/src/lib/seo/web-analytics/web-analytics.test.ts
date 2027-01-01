@@ -7,7 +7,13 @@ const m = vi.hoisted(() => ({
 vi.mock("@sokosumi/net", () => ({ ssrfSafeFetch: m.fetch }));
 
 import { expectCoreLog } from "@/test/core-log";
-import { countedPages, umamiSecret, WEB_ANALYTICS_ADAPTERS } from ".";
+import {
+  countedPages,
+  readWebAnalytics,
+  umamiSecret,
+  WEB_ANALYTICS_ADAPTERS,
+} from ".";
+import { funnelStaysOn, pathVariants } from "./shared";
 
 const KEY = "key-of-the-owner";
 const period = { from: "2026-01-01", to: "2026-01-28" };
@@ -356,6 +362,87 @@ describe("Umami", () => {
     }
   });
 
+  /** Answers every Umami read; `saved` and `stats` are the funnels. */
+  const umamiReplies = (
+    saved: { type: string; value: string }[][],
+    stats: unknown,
+    event: Record<string, unknown> = {},
+  ) =>
+    respond(({ url }) => {
+      const { pathname } = url;
+      if (pathname.endsWith("/funnels"))
+        return {
+          data: {
+            data: saved.map((list) => ({
+              id,
+              name: "Saved",
+              parameters: { steps: list },
+            })),
+          },
+        };
+      if (pathname.endsWith("/stats") && pathname.includes("/funnels/"))
+        return { data: stats };
+      const row = { visits: 2, visitors: 3, pageviews: 4 };
+      if (pathname.endsWith("/stats")) return { data: row };
+      return {
+        data:
+          url.searchParams.get("type") === "event"
+            ? [
+                { name: "signup", ...row },
+                { name: "x", ...row, ...event },
+              ]
+            : [],
+      };
+    });
+  const readPages = (...pages: URL[]) =>
+    readWebAnalytics("umami", secret, { site, ...period, pages });
+
+  it("leaves out a saved funnel that starts with an event or can match another page", async () => {
+    const event = { type: "event", value: "signup" };
+    const wild = { type: "path", value: "/w*" };
+    const query = { type: "path", value: "/q" };
+    umamiReplies(
+      [
+        [event, steps[0]!],
+        [wild, event],
+        [query, event],
+      ],
+      [],
+    );
+    const report = await readPages(
+      A,
+      new URL("https://shop.test/w*"),
+      new URL("https://shop.test/q?id=1"),
+    );
+    expect(report.funnels).toEqual([]);
+  });
+
+  it("leaves out a saved funnel the owner changed between the two requests", async () => {
+    expectCoreLog("warn", "Events or a funnel could not be read.");
+    umamiReplies(
+      [steps],
+      [{ type: "path", value: "/private", visitors: 9 }, counted([9, 1])[1]],
+    );
+    expect((await readPages(A)).funnels).toEqual([]);
+  });
+
+  it("leaves out an event that does not fit, and keeps the others and the traffic", async () => {
+    umamiReplies([], [], { name: "x".repeat(501) });
+    expect(await readPages(A)).toMatchObject({
+      events: [{ name: "signup", visitors: 3, count: 4 }],
+      limited: true,
+    });
+  });
+
+  it.each([null, "", true])(
+    "does not read the count %j as zero",
+    async (bad) => {
+      expectCoreLog("warn", "Events or a funnel could not be read.");
+      umamiReplies([], [], { visitors: bad });
+      expect((await readPages(A)).events).toBeNull();
+    },
+  );
+
   it("reports an address without an Umami API as refused, but keeps a rate limit", async () => {
     const sites = () => WEB_ANALYTICS_ADAPTERS.umami.sites(secret);
     m.fetch.mockRejectedValue(new Error("getaddrinfo ENOTFOUND"));
@@ -398,6 +485,20 @@ describe("provider requests", () => {
     expect(`${error} ${(error as Error).stack}`).not.toContain(KEY);
   });
 
+  it("drops an answer that holds the key, also in a name", async () => {
+    const quotedKey = 'key"of\\owner';
+    for (const key of [KEY, quotedKey]) {
+      answer({ sites: [{ domain: `x ${key}` }] });
+      await expect(
+        WEB_ANALYTICS_ADAPTERS.plausible.sites(key),
+      ).rejects.toMatchObject({ reason: "failed" });
+    }
+    answer({ data: [], [KEY]: 1 });
+    await expect(
+      WEB_ANALYTICS_ADAPTERS.umami.sites(umamiSecret("stats.test", KEY)!),
+    ).rejects.toMatchObject({ reason: "refused" });
+  });
+
   it("does not take a redirect for an answer", async () => {
     m.fetch.mockImplementation(
       async () =>
@@ -421,6 +522,32 @@ describe("provider requests", () => {
     await expect(
       WEB_ANALYTICS_ADAPTERS.plausible.sites(KEY),
     ).rejects.toMatchObject({ reason });
+  });
+});
+
+describe("page limits", () => {
+  const event = { type: "event" as const, name: "signup" };
+  const page = (url: string) => ({ type: "page" as const, url });
+  const pages = [A.href, "https://shop.test/p?id=1"];
+
+  it("keeps a page-limited funnel on people who saw an audit page", () => {
+    expect(funnelStaysOn([page(A.href), event], pages)).toBe(true);
+    expect(funnelStaysOn([event, page(A.href)], pages)).toBe(false);
+    expect(funnelStaysOn([event, page(A.href)], pages, true)).toBe(true);
+    // Providers count `/p` with every query.
+    expect(funnelStaysOn([page(pages[1]!), event], pages)).toBe(false);
+    expect(funnelStaysOn([page(A.href), page(pages[1]!)], pages)).toBe(false);
+    expect(
+      funnelStaysOn([event, page("https://shop.test/x")], pages, true),
+    ).toBe(false);
+  });
+
+  it("takes one trailing slash as the same page, and two as another", () => {
+    const variants = (path: string) =>
+      pathVariants([new URL(path, "https://shop.test")]);
+    expect(variants("/a/")).toEqual(["/a", "/a/"]);
+    expect(variants("/a//")).toEqual(["/a//"]);
+    expect(variants("/")).toEqual(["/"]);
   });
 });
 

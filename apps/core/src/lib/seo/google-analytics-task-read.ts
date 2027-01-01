@@ -13,7 +13,11 @@ import type {
 } from "@/schemas/seo-task-google-analytics.schema";
 import { unwrapNativeStatistics } from "./native-statistics";
 import { holdsCredentialField } from "./search-console-task-read";
-import { countedSteps, pathVariants } from "./web-analytics/shared";
+import {
+  countedSteps,
+  funnelStaysOn,
+  pathVariants,
+} from "./web-analytics/shared";
 
 /** The largest GA4 body Core forwards to the worker. A larger one is refused, never cut. */
 export const GA4_TASK_REPLY_MAX_BYTES = 2 * 1024 * 1024;
@@ -178,8 +182,8 @@ export function ga4TaskToolArguments(
 }
 
 /**
- * One closed GA4 funnel. Page steps name audit pages only. Null page URLs are
- * an approved property-wide read, which alone may count events without a page.
+ * One closed GA4 funnel. Page steps name audit pages only. Only an approved
+ * property-wide read may start with an event.
  */
 export function ga4TaskFunnelArguments(
   { dateRange, steps }: Ga4TaskFunnel,
@@ -187,13 +191,9 @@ export function ga4TaskFunnelArguments(
   pageUrls: readonly string[],
   propertyWide: boolean,
 ): Record<string, unknown> {
-  const pages = new Set(pageUrls.map((url) => new URL(url).href));
-  const urls = steps.flatMap((step) =>
-    step.type === "page" ? [new URL(step.url).href] : [],
-  );
-  if ((!urls.length && !propertyWide) || urls.some((url) => !pages.has(url)))
+  if (!funnelStaysOn(steps, pageUrls, propertyWide))
     throw unprocessableEntity(
-      "A Google Analytics funnel needs a page step, and each page step must be an audit page.",
+      "A Google Analytics funnel starts with a page step, and each page step must be an audit page without a query string.",
     );
   const field = (fieldName: string, values: string[]) => ({
     funnelFieldFilter: {

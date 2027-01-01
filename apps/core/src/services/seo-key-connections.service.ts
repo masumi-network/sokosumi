@@ -153,6 +153,14 @@ export async function saveSeoConnectionKey(
   );
   const sealed = await box.seal(secret);
   const superseded = await serializableTransaction(async (tx) => {
+    // Account deletion locks the person first. Without this lock a key saved
+    // during it would outlive the account: no relation leads to this row.
+    const people = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM ${sharedTable("user")}
+      WHERE "id" = ${owner.userId}
+      FOR KEY SHARE
+    `;
+    if (!people.length) throw conflict(CHANGED);
     await requireSeoConnectionOwner(owner, tx);
     const current = await tx.seoConnection.findUnique({
       where,

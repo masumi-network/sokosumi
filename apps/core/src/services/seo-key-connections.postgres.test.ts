@@ -1,5 +1,6 @@
 /** A real store and real encryption. Only the analytics provider and Composio are local fakes. */
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   afterAll,
   beforeAll,
@@ -186,6 +187,66 @@ describe.skipIf(!enabled)("Stored analytics keys", () => {
       data: { keyCiphertext: "00".repeat(40) },
     });
     await expect(stored()).rejects.toMatchObject({ reason: "refused" });
+  });
+
+  it("saves no key for a person whose account deletion is running", async () => {
+    const organization = await prisma.organization.create({
+      data: {
+        id: randomUUID(),
+        name: "Key race fixture",
+        slug: `key-race-${randomUUID()}`,
+        createdAt: new Date(),
+      },
+    });
+    const person = { userId: randomUUID(), workspaceId: randomUUID() };
+    await prisma.workspace.create({
+      data: { id: person.workspaceId, organizationId: organization.id },
+    });
+    await prisma.user.create({
+      data: {
+        id: person.userId,
+        name: "Key race fixture",
+        email: `${person.userId}@example.test`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        members: {
+          create: {
+            id: randomUUID(),
+            organizationId: organization.id,
+            role: "member",
+            createdAt: new Date(),
+          },
+        },
+      },
+    });
+    const ready = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    // The same lock and order as the account deletion.
+    const deletion = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM ${sharedTable("user")} WHERE "id" = ${person.userId} FOR UPDATE`;
+        await tx.seoConnection.deleteMany({ where: { userId: person.userId } });
+        ready.resolve();
+        await finish.promise;
+        await tx.user.delete({ where: { id: person.userId } });
+      },
+      { timeout: 20_000 },
+    );
+    await ready.promise;
+    const save = saveSeoConnectionKey(person, "plausible", { key: KEY }).then(
+      () => "saved",
+      ({ status }) => status,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    finish.resolve();
+    await deletion;
+    expect(await save).toBe(409);
+    expect(
+      await prisma.seoConnection.count({ where: { userId: person.userId } }),
+    ).toBe(0);
+    await prisma.workspace.delete({ where: { id: person.workspaceId } });
+    await prisma.organization.delete({ where: { id: organization.id } });
   });
 
   it("deletes a person's keys with the account, and nobody else's", async () => {

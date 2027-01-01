@@ -28,7 +28,15 @@ const FUNNEL_WINDOW = "60";
 const MAX_SAVED_FUNNELS = 10;
 
 /** Databases behind Umami answer counts as numbers or as strings. */
-const count = z.coerce.number().nonnegative();
+const count = z
+  .union([
+    z.number(),
+    z
+      .string()
+      .regex(/^\d+(?:\.\d+)?$/)
+      .transform(Number),
+  ])
+  .pipe(z.number().nonnegative());
 const uuid = z.guid();
 const websitesSchema = z.object({
   data: z.array(
@@ -139,6 +147,11 @@ const reported = (
   })),
 });
 
+type Step = { type: string; value: string };
+const sameSteps = (a: Step[], b: Step[]) =>
+  a.length === b.length &&
+  a.every(({ type, value }, i) => type === b[i]!.type && value === b[i]!.value);
+
 /** The funnels the owner built in Umami. A page-limited read shows only those about its pages. */
 async function savedFunnels(secret: string, input: WebAnalyticsQuery) {
   const { data } = parseAnswer(
@@ -147,25 +160,36 @@ async function savedFunnels(secret: string, input: WebAnalyticsQuery) {
       pageSize: String(SEO_WEB_ANALYTICS_MAX_ROWS),
     }),
   );
-  const named = input.pages && new Set(pathVariants(input.pages));
-  const wanted = data.filter(({ parameters: { steps } }) => {
-    const paths = steps.filter(({ type }) => type === "path");
-    return (
-      !named ||
-      (paths.length > 0 && paths.every(({ value }) => named.has(value)))
+  // Umami counts a path without its query, and reads `*` as a wildcard.
+  const named =
+    input.pages &&
+    new Set(
+      pathVariants(input.pages.filter(({ search }) => !search)).filter(
+        (path) => !path.includes("*"),
+      ),
     );
-  });
+  const wanted = data.filter(
+    ({ parameters: { steps } }) =>
+      !named ||
+      // Each step counts a part of the step before it.
+      (steps[0]?.type === "path" &&
+        steps.every(({ type, value }) => type === "event" || named.has(value))),
+  );
   const read = await Promise.all(
-    wanted.slice(0, MAX_SAVED_FUNNELS).map(({ id, name }) =>
+    wanted.slice(0, MAX_SAVED_FUNNELS).map(({ id, name, parameters }) =>
       optional(
         "umami saved funnel",
         request(
           secret,
           `${sitePath(input)}/funnels/${id}/stats`,
           period(input),
-        ).then((answer) =>
-          reported(name.slice(0, 300), parseAnswer(funnelSchema, answer)),
-        ),
+        ).then((answer) => {
+          const counted = parseAnswer(funnelSchema, answer);
+          // The owner can edit the funnel between the two requests.
+          if (!sameSteps(counted, parameters.steps))
+            throw new WebAnalyticsError("failed", "The saved funnel changed");
+          return reported(name.slice(0, 300), counted);
+        }),
       ),
     ),
   );

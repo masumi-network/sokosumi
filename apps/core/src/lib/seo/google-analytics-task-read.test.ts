@@ -224,6 +224,9 @@ describe("GA4 Task funnel", () => {
     expect(() => args(foreign, true)).toThrow();
     const eventsOnly = [steps[1], steps[1]] as unknown as typeof steps;
     expect(() => args(eventsOnly)).toThrow();
+    const eventFirst = steps.toReversed() as unknown as typeof steps;
+    expect(() => args(eventFirst)).toThrow();
+    expect(() => args(eventFirst, true)).not.toThrow();
     expect(() => args(eventsOnly, true)).not.toThrow();
   });
 

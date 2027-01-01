@@ -4,7 +4,10 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { conflict, notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
-import { WEB_ANALYTICS_ADAPTERS } from "@/lib/seo/web-analytics";
+import {
+  readWebAnalytics,
+  WEB_ANALYTICS_ADAPTERS,
+} from "@/lib/seo/web-analytics";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
   type SeoWebAnalyticsProvider,
@@ -98,7 +101,8 @@ export async function readSeoWebAnalytics(
       siteName: site.name,
       from: input.from,
       to: input.to,
-      ...(await WEB_ANALYTICS_ADAPTERS[provider].read(
+      ...(await readWebAnalytics(
+        provider,
         await openSeoConnectionKey(connection),
         {
           site,

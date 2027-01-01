@@ -102974,7 +102974,7 @@ export const SeoTaskWebAnalyticsReadSchema = {
             },
             minItems: 2,
             maxItems: 8,
-            description: 'Count one funnel too. It needs a page step, and each page step must be in `pageUrls`.'
+            description: 'Count one funnel too. It starts with a page step. Each page step must be in `pageUrls` and have no query string.'
         }
     },
     required: [

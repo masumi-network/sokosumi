@@ -10,7 +10,11 @@ import {
 } from "@/helpers/error";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { tryUseLogger } from "@/lib/evlog";
-import { countedPages, WEB_ANALYTICS_ADAPTERS } from "@/lib/seo/web-analytics";
+import {
+  countedPages,
+  funnelStaysOn,
+  readWebAnalytics,
+} from "@/lib/seo/web-analytics";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
@@ -169,12 +173,10 @@ function approvedRead(
   const funnelSteps = read.funnelSteps?.map((step) =>
     step.type === "page" ? { ...step, url: normalizeSeoUrl(step.url) } : step,
   );
-  const counted = new Set(pages.map(({ href }) => normalizeSeoUrl(href)));
-  const steps = funnelSteps?.filter((step) => step.type === "page");
-  // Events alone would count people who never saw a page of this audit.
-  if (steps && (!steps.length || steps.some(({ url }) => !counted.has(url))))
+  const counted = pages.map(({ href }) => normalizeSeoUrl(href));
+  if (funnelSteps && !funnelStaysOn(funnelSteps, counted))
     throw unprocessableEntity(
-      "A funnel needs a page step, and each page step must be a counted page of this read.",
+      "A funnel starts with a page step, and each page step must be a counted page of this read without a query string.",
     );
   return { pages, funnelSteps };
 }
@@ -249,7 +251,8 @@ async function runRead(
         siteName: grant.site.name,
         from: read.from,
         to: read.to,
-        ...(await WEB_ANALYTICS_ADAPTERS[read.provider].read(
+        ...(await readWebAnalytics(
+          read.provider,
           await openSeoConnectionKey(connection),
           {
             site: grant.site,

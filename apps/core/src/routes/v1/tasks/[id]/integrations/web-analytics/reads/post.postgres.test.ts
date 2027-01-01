@@ -318,6 +318,7 @@ describe.skipIf(!enabled)("Task-scoped web analytics reads", () => {
     for (const funnelSteps of [
       [{ type: "page", url: "https://example.test/private" }, event],
       [event, event],
+      [event, { type: "page", url: PAGE_URLS[0] }],
       [{ type: "page", url: PAGE_URLS[0] }],
     ])
       expect((await read({ funnelSteps })).status).toBe(422);

@@ -24572,7 +24572,7 @@ export type SeoTaskWebAnalyticsRead = {
      */
     pageUrls: Array<string>;
     /**
-     * Count one funnel too. It needs a page step, and each page step must be in `pageUrls`.
+     * Count one funnel too. It starts with a page step. Each page step must be in `pageUrls` and have no query string.
      */
     funnelSteps?: Array<{
         type: 'page';

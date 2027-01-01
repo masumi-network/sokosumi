@@ -20,7 +20,7 @@ export interface WebAnalyticsQuery {
   to: string;
   /** Only these pages. Absent reads the whole site. */
   pages?: URL[];
-  /** Count this funnel too. Its page steps are all in `pages`. */
+  /** Count this funnel too. It starts on a page, and its page steps are all in `pages`. */
   funnelSteps?: FunnelStep[];
 }
 export type WebAnalyticsData = Pick<
@@ -77,9 +77,13 @@ export async function providerRequest(
     throw new WebAnalyticsError("rate_limited", "The provider is rate limited");
   if (!response.ok)
     throw new WebAnalyticsError("failed", `The provider failed (${status})`);
-  return response.json().catch(() => {
+  const answer: unknown = await response.json().catch(() => {
     throw new WebAnalyticsError("failed", "The provider answer is not JSON");
   });
+  // A person names the Umami server, and names in an answer reach members and the SEO worker.
+  if (JSON.stringify(answer).includes(JSON.stringify(key).slice(1, -1)))
+    throw new WebAnalyticsError("failed", "The provider answer holds the key");
+  return answer;
 }
 
 /**
@@ -122,16 +126,42 @@ export function parseAnswer<T>(schema: z.ZodType<T>, data: unknown): T {
 export const siteHost = (host: string) =>
   host.toLowerCase().replace(/^www\./, "");
 
-/** Providers list `/a` and `/a/` as two pages, and an audit names only one of them. */
+/**
+ * Providers list `/a` and `/a/` as two pages, and an audit names only one of
+ * them. `/a//` is another page.
+ */
 export function pathVariants(pages: URL[]): string[] {
   return [
     ...new Set(
       pages.flatMap(({ pathname }) => {
-        const bare = pathname.replace(/\/+$/, "");
-        return bare ? [bare, `${bare}/`] : ["/"];
+        if (pathname === "/" || pathname.endsWith("//")) return [pathname];
+        const bare = pathname.replace(/\/$/, "");
+        return [bare, `${bare}/`];
       }),
     ),
   ];
+}
+
+/**
+ * True when the funnel counts only people who saw one of `pages`. Each step
+ * counts a part of the step before it, so the first one must be a page. The
+ * providers count a path without its query, so a URL with a query would name
+ * more pages than the audit does.
+ */
+export function funnelStaysOn(
+  steps: FunnelStep[],
+  pages: readonly string[],
+  eventMayStart = false,
+): boolean {
+  const named = new Set(pages.map((url) => new URL(url).href));
+  return (
+    (eventMayStart || steps[0]?.type === "page") &&
+    steps.every((step) => {
+      if (step.type === "event") return true;
+      const url = new URL(step.url);
+      return named.has(url.href) && !url.search;
+    })
+  );
 }
 
 export function byPageviews<T extends SeoWebAnalyticsMetrics>(rows: T[]): T[] {
