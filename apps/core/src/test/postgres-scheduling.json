@@ -6,7 +6,8 @@
     "src/helpers/job-hire-network.postgres.test.ts",
     "src/routes/v1/coworkers/me/usage/post-spend.postgres.test.ts",
     "src/services/soko-bot-usage-spend.postgres.test.ts",
-    "src/services/polar-yearly-grant-sync.postgres.test.ts"
+    "src/services/polar-yearly-grant-sync.postgres.test.ts",
+    "src/services/contact-capture.postgres.test.ts"
   ],
   "parallel": [
     "src/routes/v1/tasks/[id]/events/post-payment-lock-holds.postgres.test.ts",
@@ -99,7 +100,6 @@
     "src/services/competitor-check-project.postgres.test.ts",
     "src/services/competitor-check-spend.postgres.test.ts",
     "src/services/competitors.postgres.test.ts",
-    "src/services/contact-capture.postgres.test.ts",
     "src/services/contact-companies.postgres.test.ts",
     "src/services/contact-search-path.postgres.test.ts",
     "src/services/contact-search.postgres.test.ts",
