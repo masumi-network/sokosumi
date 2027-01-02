@@ -15379,7 +15379,21 @@
           "description": "Primer y último día, inclusive. Los fines de semana no cuentan."
         },
         "days": "{count, plural, one {# día} other {# días}}",
-        "calendarTitle": "En el calendario"
+        "calendarTitle": "En el calendario",
+        "meetings": {
+          "loading": "Comprobando tus reuniones…",
+          "none": "No hay reuniones esos días en los calendarios que Sokosumi puede ver.",
+          "found": "{count, plural, one {Tienes # reunión esos días.} other {Tienes # reuniones esos días.}}",
+          "failed": "No se pudieron comprobar tus reuniones. Aun así puedes registrar los días.",
+          "reconnect": "No se pudieron comprobar tus reuniones. Hay que reconectar un calendario conectado. Aun así puedes registrar los días.",
+          "openConnections": "Abrir calendarios conectados",
+          "limit": "Los días posteriores al {date} aún no se pueden comprobar.",
+          "retry": "Comprobar de nuevo",
+          "allDay": "Todo el día",
+          "untitled": "Evento sin título",
+          "more": "Ver {count} más en el Calendario",
+          "newTab": "(se abre en una pestaña nueva)"
+        }
       },
       "fundraising": {
         "roundsTitle": "Rondas",
