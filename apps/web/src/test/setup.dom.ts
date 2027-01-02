@@ -9,12 +9,19 @@ import {
   useTransition,
 } from "react";
 import { afterAll, afterEach, vi } from "vitest";
+import { abortBrowserWork } from "./abort-browser-work";
 
 // happy-dom project only. Loading jest-dom and Testing Library (and through it
 // react-dom) costs every test file that imports this, so the node project
 // skips it.
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+// Vitest builds its fake timers once per worker, on the first timer call, and
+// fakes only globals it finds then. Make that call before a test stubs
+// `requestIdleCallback`, which happy-dom lacks: else every later file gets a
+// fake one whose cancel throws "Cannot clear timer".
+vi.useRealTimers();
 
 // `sonner` outlives the file too: its `toast` object and its list of toasts are
 // shared by every file in the worker. Put both back after each one.
@@ -204,7 +211,7 @@ afterAll(async () => {
 async function resetBrowserState() {
   // A fetch still in flight would otherwise fail in whichever file runs next.
   // Isolated runs got this from happy-dom's teardown.
-  await window.happyDOM.abort();
+  await abortBrowserWork();
   for (const cookie of document.cookie.split(";")) {
     const name = cookie.split("=")[0]?.trim();
     if (name) {
