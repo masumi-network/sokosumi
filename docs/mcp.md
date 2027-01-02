@@ -26,6 +26,10 @@ Codex opens the sign-in page itself. If it is closed before you finish, run `cod
 
 Add a custom connector (in Claude.ai's settings, under Connectors) with the URL `https://api.sokosumi.com/mcp`, then connect it and sign in.
 
+**Automatio**
+
+In [Automatio](https://automatio.ai), open **Integrations → MCP** and choose **Add by URL**. Enter the name `sokosumi` and the URL `https://api.sokosumi.com/mcp`, pick **Sign in with the provider (OAuth)**, then choose **Save and continue** and sign in.
+
 The consent page marks the client as unverified and shows where it sends you back to. That is expected for a client that registered itself.
 
 ## Scopes
