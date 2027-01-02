@@ -351,20 +351,50 @@ describe("an existing conversation", () => {
     },
   );
 
-  it("is refused when eve serves another session than Core was asked about", async () => {
-    const response = await route("/eve/v1/session/:sessionId/stream").handler(
-      new Request("http://local/eve/v1/session/wrun_mine/stream", {
-        headers: { authorization: browserBearer() },
-      }),
-      {
-        params: { sessionId: "wrun_other" },
-        attachSession: () => {
-          throw new Error("must not attach");
+  // Everything but the address is in order here: the caller may use the
+  // project, and the session exists and would stream.
+  it.each([
+    ["another session", "session/wrun_mine/stream"],
+    ["an encoded session segment", "s%65ssion/wrun_other/stream"],
+    ["a second session segment", "session/wrun_other/session/wrun_mine"],
+  ])(
+    "is refused when eve serves it but the URL names %s",
+    async (_name, path) => {
+      const response = await route("/eve/v1/session/:sessionId/stream").handler(
+        new Request(`http://local/eve/v1/${path}`, {
+          headers: { authorization: browserBearer() },
+        }),
+        {
+          params: { sessionId: "wrun_other" },
+          attachSession: () => ({
+            id: "wrun_other",
+            getStreamTailIndex: async () => 0,
+            getLineStream: async () => new Response("").body,
+          }),
         },
-      },
-    );
+      );
 
-    expect(response.status).toBe(404);
+      expect(response.status).toBe(404);
+    },
+  );
+
+  it("is held to its URL on every route that names a session", async () => {
+    const named = channel.routes.filter(({ path }) =>
+      path.includes("session/:"),
+    );
+    expect(named.length).toBeGreaterThan(8);
+
+    for (const { path, method } of named) {
+      const response = await route(path, method).handler(
+        new Request("http://local/eve/v1/session/wrun_mine", {
+          method,
+          headers: { authorization: browserBearer() },
+        }),
+        { params: { sessionId: "wrun_other", parentSessionId: "wrun_other" } },
+      );
+      expect(response.status, path).toBe(404);
+    }
+    expect(authorizeSessionMock).not.toHaveBeenCalled();
   });
 
   it("streams one that is", async () => {

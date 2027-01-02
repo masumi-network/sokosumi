@@ -95,15 +95,46 @@ const studioToken: AuthFn<Request> = withAuthChallenges(
   [{ scheme: "Bearer" }],
 );
 
-const base = eveChannel({
+const installed = eveChannel({
   auth: [studioToken],
   // eve serves a session only to the person who created it. Studio
   // conversations belong to the project, and `studioToken` has just asked Core
-  // about this caller and the session in the URL. So admit that session, and
-  // only that one: a path can name two.
-  sessionAccess: (_caller, { request, sessionId }) =>
-    sessionIdFromUrl(request.url) === sessionId,
+  // about this caller and this session (`servesNamedSession` holds the two
+  // together), so Core's answer is the one that counts.
+  sessionAccess: () => true,
 });
+
+/**
+ * Serve only the session Core is asked about.
+ *
+ * `studioToken` reads the session from the raw URL, eve from its router, and
+ * the two can differ: the router decodes `/s%65ssion/<id>`, and a subagent
+ * path can hold a second `session` segment. eve admits a session's creator,
+ * and anyone to a session from before 1.10, without asking `sessionAccess`, so
+ * the check sits in front of every route that names a session.
+ */
+function servesNamedSession<
+  R extends { path: string; handler: (...args: never[]) => unknown },
+>(route: R): R {
+  const param = /\/session\/:(\w+)/.exec(route.path)?.[1];
+  if (!param) return route;
+  const handler = route.handler as unknown as RouteHandler;
+  return {
+    ...route,
+    handler: async (request: Request, context: never) => {
+      const { params } = context as { params: Record<string, string> };
+      if (params[param] !== sessionIdFromUrl(request.url)) {
+        return Response.json(
+          { ok: false, error: "Session not found." },
+          { status: 404 },
+        );
+      }
+      return await handler(request, context);
+    },
+  };
+}
+
+const base = { ...installed, routes: installed.routes.map(servesNamedSession) };
 
 /**
  * The header a browser client names its creation with.
