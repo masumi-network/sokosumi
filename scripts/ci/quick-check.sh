@@ -73,12 +73,15 @@ units() {
     --concurrency=1 --continue --output-logs=new-only
 }
 
+# As in ci.yml "Start PostgreSQL", which says why.
+pg_lock_flags="-c max_pred_locks_per_transaction=1024 -c max_pred_locks_per_relation=31"
+
 start_docker_postgres() {
   local port
   docker run -d --name "$container" -p 127.0.0.1::5432 \
     --tmpfs /var/lib/postgresql/data:rw,size=3g -e POSTGRES_USER=user \
     -e POSTGRES_PASSWORD=password -e POSTGRES_DB=sokosumi \
-    pgvector/pgvector:pg17 -c jit=off -c fsync=off || return 1
+    pgvector/pgvector:pg17 -c jit=off -c fsync=off $pg_lock_flags || return 1
   port=$(docker port "$container" 5432/tcp | head -n1) || return 1
   for _ in {1..60}; do
     docker exec "$container" pg_isready -h 127.0.0.1 -U user && break
@@ -97,7 +100,7 @@ start_local_postgres() {
   LC_ALL=en_US.UTF-8 "$pgbin/initdb" -D "$pgdata" -U user -E UTF8 \
     --auth=scram-sha-256 --pwfile=<(echo password) || return 1
   LC_ALL=en_US.UTF-8 "$pgbin/pg_ctl" -D "$pgdata" -w -l "$logs/postgres-server.log" \
-    -o "-p $port -c listen_addresses=127.0.0.1 -c unix_socket_directories= -c jit=off -c fsync=off" \
+    -o "-p $port -c listen_addresses=127.0.0.1 -c unix_socket_directories= -c jit=off -c fsync=off $pg_lock_flags" \
     start || return 1
   PGPASSWORD=password "$pgbin/createdb" -h 127.0.0.1 -p "$port" -U user sokosumi || return 1
   export DATABASE_URL="postgresql://user:password@127.0.0.1:$port/sokosumi"
