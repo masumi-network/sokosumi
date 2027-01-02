@@ -1109,7 +1109,7 @@ describe.skipIf(!enabled)(
         },
       );
 
-      it("checks 60 Mainnet watches before 10 older Preprod watches", async () => {
+      it("checks 60 Mainnet and 10 older paused Preprod watches in one sync", async () => {
         const { syncSokoBotWatches } = await import(
           "./soko-bot-watches.service"
         );
@@ -1127,23 +1127,20 @@ describe.skipIf(!enabled)(
             shouldContinue: () => true,
             sokoBotId: fixture.bot.id,
           });
-        await tick();
-        await expect(
-          prisma.sokoBotWatch.count({
-            where: { turnId: mainnet, status: "EXPIRED" },
-          }),
-        ).resolves.toBe(50);
-        await expect(
-          prisma.sokoBotWatch.count({
-            where: { turnId: preprod, status: "WAITING" },
-          }),
-        ).resolves.toBe(10);
-        await expect(tick()).resolves.toMatchObject({ deferred: 10 });
+        await expect(tick()).resolves.toMatchObject({
+          checked: 70,
+          deferred: 10,
+        });
         await expect(
           prisma.sokoBotWatch.count({
             where: { turnId: mainnet, status: "EXPIRED" },
           }),
         ).resolves.toBe(60);
+        await expect(
+          prisma.sokoBotWatch.count({
+            where: { turnId: preprod, status: "WAITING" },
+          }),
+        ).resolves.toBe(10);
       });
 
       describe.runIf(onSplitLayout)("stored Preprod watch", () => {
@@ -1229,7 +1226,7 @@ describe.skipIf(!enabled)(
     });
 
     it.each(onSplitLayout ? ["paused", "unavailable"] : ["off"])(
-      "expires Mainnet before 50 older Preprod watches while Preprod is %s",
+      "expires Mainnet and pages through 50 older Preprod watches while Preprod is %s",
       async (state) => {
         const { syncSokoBotWatches } = await import(
           "./soko-bot-watches.service"
@@ -1296,8 +1293,8 @@ describe.skipIf(!enabled)(
         const mixed = recordStatements();
         try {
           await expect(tick()).resolves.toMatchObject({
-            checked: 50,
-            deferred: 49,
+            checked: 51,
+            deferred: 50,
             failed: 0,
           });
         } finally {

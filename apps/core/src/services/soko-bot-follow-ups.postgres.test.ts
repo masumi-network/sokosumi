@@ -1800,6 +1800,62 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       ]);
     });
 
+    it("reaches a due check behind 50 unfinished ones and resumes oldest-checked first", async () => {
+      const { syncSokoBotWatches } = await import(
+        "@/services/soko-bot-watches.service"
+      );
+      const origin = await liveTurn([]);
+      const unfinished = await liveTurn([]);
+      const finished = await liveTurn([]);
+      await settle(finished.id);
+      const watch = (targetId: string, createdAt: number) => ({
+        sokoBotId: botId,
+        turnId: origin.id,
+        kind: "background_run",
+        targetId,
+        then: "Share it",
+        createdAt: new Date(createdAt),
+        updatedAt: new Date(createdAt),
+        expiresAt: new Date(Date.now() + HOUR),
+      });
+      await prisma.sokoBotWatch.createMany({
+        data: Array.from({ length: 50 }, (_, index) =>
+          watch(unfinished.id, Date.now() - HOUR + index),
+        ),
+      });
+      const due = await prisma.sokoBotWatch.create({
+        data: watch(finished.id, Date.now() - 60_000),
+      });
+      vi.spyOn(sokoBotControlPlane, "startTurn").mockResolvedValue({
+        turnId: finished.id,
+        sokoBotId: botId,
+        sessionId: "fixture",
+        status: "COMPLETED",
+        route: "DELEGATE_TASK",
+        capabilities: [],
+        duplicate: false,
+      });
+      const tick = (room: number) => {
+        let left = room;
+        return syncSokoBotWatches({
+          shouldContinue: () => left-- > 0,
+          sokoBotId: botId,
+        });
+      };
+
+      // Out of time after 50: the next sync starts with the one not reached.
+      await expect(tick(50)).resolves.toMatchObject({ checked: 50, fired: 0 });
+      await expect(tick(1)).resolves.toMatchObject({ checked: 1, fired: 1 });
+      await expect(
+        prisma.sokoBotWatch.findUniqueOrThrow({ where: { id: due.id } }),
+      ).resolves.toMatchObject({ status: "FIRED" });
+      // With time, one sync pages through every waiting check.
+      await prisma.sokoBotWatch.create({
+        data: watch(unfinished.id, Date.now()),
+      });
+      await expect(tick(1_000)).resolves.toMatchObject({ checked: 51 });
+    });
+
     // Each check distinct: 8.9 s with 10 ms added per statement; the limit is over twice that (#8925).
     it("enforces SokoBotSchedule.authority on scheduled runs and admin retries across draft_only, schedule_posts, Project scope, and expiry on PostgreSQL", async () => {
       const { failedRetryInput, loadAdminScheduleRun, scheduleRetryInput } =

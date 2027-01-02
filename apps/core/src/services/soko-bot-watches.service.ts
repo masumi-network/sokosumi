@@ -652,324 +652,340 @@ export async function syncSokoBotWatches(input: {
     deferred: 0,
     failed: 0,
   };
-  const watches = await prisma.sokoBotWatch.findMany({
-    where: {
-      status: "WAITING",
-      ...(input.sokoBotId ? { sokoBotId: input.sokoBotId } : {}),
-      ...(input.turnIds ? { turnId: { in: [...input.turnIds] } } : {}),
-    },
-    orderBy: [
-      { turn: { network: { sort: "asc", nulls: "first" } } },
-      { createdAt: "asc" },
-    ],
-    take: BATCH,
-    select: {
-      id: true,
-      kind: true,
-      targetId: true,
-      projectId: true,
-      sokoBotId: true,
-      createdAt: true,
-      expiresAt: true,
-      then: true,
-      authority: true,
-      turn: {
-        select: {
-          id: true,
-          network: true,
-          preprodGeneration: true,
-          requestedByUserId: true,
-          askedByUserId: true,
-          chainDepth: true,
-          workspaceId: true,
-          source: true,
-          versionId: true,
-          capabilityNames: true,
-          destinationRoomId: true,
-          sokoBot: { select: { userId: true, projectId: true } },
-        },
-      },
-    },
-  });
   const { sokoBotControlPlane, SokoBotBusyError } = await import(
     "@/services/soko-bot-control-plane.service"
   );
   const admission = detachedNetworkScopeForTick();
-  for (const watch of watches) {
-    if (!input.shouldContinue()) break;
-    result.checked += 1;
-    try {
-      await admission.resume(watch.turn);
-    } catch (error) {
-      if (error instanceof DetachedNetworkRefusal && !error.final) {
-        result.deferred += 1;
-        continue;
-      }
-      const failed = await prisma.sokoBotWatch.updateMany({
-        where: { id: watch.id, status: "WAITING" },
-        data: {
-          status: "FAILED",
-          outcome: clip(
-            error instanceof Error ? error.message : "Unknown Network",
-          ),
-        },
-      });
-      result.failed += failed.count;
-      continue;
-    }
-    const done = await watchOutcome(watch).catch(
-      failOpen(
-        null,
-        {
-          operation: "soko_bot_watch",
-          watch: { id: watch.id, kind: watch.kind },
-        },
-        {
-          message: "A Soko Bot background check could not be read",
-          why: "Checking the watch threw, so it counted as not done yet",
-          fix: "The next sync checks it again until it expires; read the failure fields if it repeats.",
-        },
-      ),
-    );
-    const timedOut = !done && watch.expiresAt <= new Date();
-    if (!done && !timedOut) continue;
-    // A wait that ran out still hands over what was said so far.
-    const outcome =
-      done ??
-      (watch.kind === "chat_reply"
-        ? await chatReplyOutcome(watch, { partial: true }).catch(
-            failOpen(
-              null,
-              {
-                operation: "soko_bot_watch",
-                watch: { id: watch.id, kind: watch.kind },
-              },
-              {
-                message:
-                  "A Soko Bot background check expired without its partial reply",
-                why: "Reading what was said so far threw",
-                fix: "The watch expires without the partial reply; read the failure fields.",
-              },
-            ),
-          )
-        : null);
-    if (!outcome && watch.kind === "app_connected") {
-      await prisma.sokoBotWatch.updateMany({
-        where: { id: watch.id, status: "WAITING" },
-        data: { status: "EXPIRED", outcome: "never connected" },
-      });
-      continue;
-    }
-    // Resolve wake authority before claiming FIRED. A permanent authority
-    // mismatch (such as OwnerAuthorityError on a legacy Project mismatch)
-    // still claims and records FAILED below so later watches continue
-    // unaffected.
-    let watchAuthority: ReturnType<typeof resolveWatchWakeAuthority> | null =
-      null;
-    let authorityError: unknown = null;
-    try {
-      watchAuthority = resolveWatchWakeAuthority(watch);
-    } catch (error) {
-      authorityError = error;
-    }
-    // Check live revocation before claiming FIRED. If Core cannot read whether
-    // authority was revoked (P2024 pool timeout, P2037 / PG 53300 connection
-    // limit, PG 57014 statement timeout, or any other DB/driver read failure),
-    // leave the watch WAITING for the next tick instead of failing or stranding
-    // it.
-    let revoked = false;
-    if (watchAuthority) {
-      try {
-        revoked = await isOwnerAuthorityRevoked(watchAuthority, prisma);
-      } catch {
-        result.deferred += 1;
-        continue;
-      }
-    }
-    const claimed = await prisma.sokoBotWatch.updateMany({
-      where: { id: watch.id, status: "WAITING" },
-      data: {
-        status: "FIRED",
-        firedAt: new Date(),
-        outcome: outcome ?? "timed out",
+  // Oldest-checked first (updatedAt), so a run cut short resumes with the rest.
+  const examined: string[] = [];
+  const nextPage = () =>
+    prisma.sokoBotWatch.findMany({
+      where: {
+        status: "WAITING",
+        id: { notIn: examined },
+        ...(input.sokoBotId ? { sokoBotId: input.sokoBotId } : {}),
+        ...(input.turnIds ? { turnId: { in: [...input.turnIds] } } : {}),
       },
-    });
-    if (claimed.count === 0) continue;
-    try {
-      if (authorityError !== null || !watchAuthority) {
-        throw authorityError ?? new Error("Missing watch authority");
-      }
-      const sharedBot = watch.turn.sokoBot?.userId === null;
-      const actingUserId = sokoBotActingUserId({
-        requestedByUserId: watch.turn.requestedByUserId,
-        sokoBot: {
-          userId: watch.turn.sokoBot?.userId ?? watch.turn.requestedByUserId,
-        },
-      });
-      const askedByKind: OwnerAuthorityAskedByKind =
-        watch.turn.chainDepth > 0
-          ? "ASSISTANT"
-          : watch.turn.askedByUserId !== null &&
-              watch.turn.askedByUserId !== watch.turn.requestedByUserId
-            ? "TEAMMATE"
-            : sharedBot
-              ? "TEAMMATE"
-              : "OWNER";
-      const liveProjectId =
-        watch.projectId ?? watch.turn.sokoBot?.projectId ?? null;
-      const capabilities = capabilitiesForWatchFollowUp(
-        watch.kind,
-        watch.turn.capabilityNames,
-        {
-          authority: watchAuthority,
-          live: {
-            sokoBotId: watch.sokoBotId,
-            workspaceId: watch.turn.workspaceId,
-            versionId: watch.turn.versionId,
-            actingUserId,
-            askedByKind,
-            sharedBot,
-            source: watch.turn.source === "CHAT" ? "CHAT" : "SCHEDULE",
-            ...(watchAuthority.scheduleId
-              ? { scheduleId: watchAuthority.scheduleId }
-              : {}),
-            ...(liveProjectId
-              ? {
-                  targetScope: {
-                    kind: "project" as const,
-                    projectId: liveProjectId,
-                  },
-                }
-              : {}),
-            hasWorkspaceAccess: true,
-            botAlive: true,
-            ...(revoked ? { revoked: true } : {}),
+      orderBy: [
+        { turn: { network: { sort: "asc", nulls: "first" } } },
+        { updatedAt: "asc" },
+        { createdAt: "asc" },
+      ],
+      take: BATCH,
+      select: {
+        id: true,
+        kind: true,
+        targetId: true,
+        projectId: true,
+        sokoBotId: true,
+        createdAt: true,
+        expiresAt: true,
+        then: true,
+        authority: true,
+        turn: {
+          select: {
+            id: true,
+            network: true,
+            preprodGeneration: true,
+            requestedByUserId: true,
+            askedByUserId: true,
+            chainDepth: true,
+            workspaceId: true,
+            source: true,
+            versionId: true,
+            capabilityNames: true,
+            destinationRoomId: true,
+            sokoBot: { select: { userId: true, projectId: true } },
           },
         },
-      );
-      const started = await sokoBotControlPlane.startTurn({
-        ...turnProvenance(watch.turn),
-        userId: watch.turn.requestedByUserId,
-        sokoBotId: watch.sokoBotId,
-        workspaceId: watch.turn.workspaceId,
-        clientTurnId: `watch:${watch.id}`,
-        message: followUpMessage({
-          then: watch.then,
-          outcome:
-            outcome ??
-            `still not done after ${Math.round((watch.expiresAt.getTime() - watch.createdAt.getTime()) / 60_000)} minutes.`,
-          timedOut,
-          kind: watch.kind,
-        }),
-        source: watch.turn.source === "CHAT" ? "CHAT" : "SCHEDULE",
-        versionId: watch.turn.versionId ?? undefined,
-        presetRoute: {
-          route: "DELEGATE_TASK",
-          reason: `Follow-up: ${clip(watch.then, 80)}`,
-          capabilities,
-          sandbox: capabilities.some(isSokoBotSandboxCapability),
-        },
-        // Whoever asked the first turn still asks: a teammate's or another
-        // bot's follow-up keeps their audience, never the owner's.
-        ...(watch.turn.askedByUserId || watch.turn.chainDepth > 0
-          ? {
-              chat: {
-                askedByUserId: watch.turn.askedByUserId,
-                askedByBot: watch.turn.chainDepth > 0,
-                chainDepth: watch.turn.chainDepth,
-              },
-            }
-          : {}),
-        background: {
-          parentTurnId: watch.turn.id,
-          title: `Follow-up: ${clip(watch.then, 60)}`,
-          destinationRoomId: watch.turn.destinationRoomId,
-        },
+      },
+    });
+  let watches: Awaited<ReturnType<typeof nextPage>>;
+  do {
+    watches = await nextPage();
+    for (const watch of watches) {
+      if (!input.shouldContinue()) return result;
+      result.checked += 1;
+      examined.push(watch.id);
+      await prisma.sokoBotWatch.updateMany({
+        where: { id: watch.id, status: "WAITING" },
+        data: { updatedAt: new Date() },
       });
-      await prisma.sokoBotWatch.update({
-        where: { id: watch.id },
-        data: { firedTurnId: started.turnId },
-      });
-      result.fired += 1;
-      const { reconciliationLeaseToken } = started;
-      if (
-        reconciliationLeaseToken &&
-        (started.status === "STARTING" || started.status === "RUNNING")
-      )
-        waitUntil(
-          runAsBackgroundWork(() =>
-            sokoBotControlPlane
-              .reconcileTurn(
-                started.turnId,
-                undefined,
-                reconciliationLeaseToken,
-              )
-              .catch((error: unknown) => {
-                if (reportSokoBotReconciliationLeaseLoss(started.turnId, error))
-                  return;
-                const log = createCoreLogger({
-                  operation: OPERATION,
-                  watch: { id: watch.id },
-                  turn: { id: started.turnId },
-                });
-                logCoreWarning(
-                  log,
-                  {
-                    message:
-                      "A Soko Bot follow-up stopped draining before it finished",
-                    why: "Turn reconciliation threw",
-                    fix: "The soko-bot-turns sync resumes the turn. If it stays stuck, read the turn's events.",
-                  },
-                  // The raw error is redacted detail, never the why.
-                  { failure: messageSafeErrorFields(error) },
-                );
-                log.emit();
-              }),
-          ),
-        );
-    } catch (error) {
-      if (error instanceof DetachedNetworkRefusal) admission.invalidate();
-      if (
-        error instanceof SokoBotBusyError ||
-        (error instanceof DetachedNetworkRefusal && !error.final) ||
-        // The owner's daily credit limit frees up within 24 hours.
-        (error instanceof SokoBotBillingAccessError &&
-          error.reason === "daily_cap")
-      ) {
-        // Three runs at once, or the owner's limit: try again next tick.
-        await prisma.sokoBotWatch.update({
-          where: { id: watch.id },
-          data: { status: "WAITING", firedAt: null, outcome: null },
+      try {
+        await admission.resume(watch.turn);
+      } catch (error) {
+        if (error instanceof DetachedNetworkRefusal && !error.final) {
+          result.deferred += 1;
+          continue;
+        }
+        const failed = await prisma.sokoBotWatch.updateMany({
+          where: { id: watch.id, status: "WAITING" },
+          data: {
+            status: "FAILED",
+            outcome: clip(
+              error instanceof Error ? error.message : "Unknown Network",
+            ),
+          },
         });
-        result.deferred += 1;
+        result.failed += failed.count;
         continue;
       }
-      await prisma.sokoBotWatch.update({
-        where: { id: watch.id },
+      const done = await watchOutcome(watch).catch(
+        failOpen(
+          null,
+          {
+            operation: "soko_bot_watch",
+            watch: { id: watch.id, kind: watch.kind },
+          },
+          {
+            message: "A Soko Bot background check could not be read",
+            why: "Checking the watch threw, so it counted as not done yet",
+            fix: "The next sync checks it again until it expires; read the failure fields if it repeats.",
+          },
+        ),
+      );
+      const timedOut = !done && watch.expiresAt <= new Date();
+      if (!done && !timedOut) continue;
+      // A wait that ran out still hands over what was said so far.
+      const outcome =
+        done ??
+        (watch.kind === "chat_reply"
+          ? await chatReplyOutcome(watch, { partial: true }).catch(
+              failOpen(
+                null,
+                {
+                  operation: "soko_bot_watch",
+                  watch: { id: watch.id, kind: watch.kind },
+                },
+                {
+                  message:
+                    "A Soko Bot background check expired without its partial reply",
+                  why: "Reading what was said so far threw",
+                  fix: "The watch expires without the partial reply; read the failure fields.",
+                },
+              ),
+            )
+          : null);
+      if (!outcome && watch.kind === "app_connected") {
+        await prisma.sokoBotWatch.updateMany({
+          where: { id: watch.id, status: "WAITING" },
+          data: { status: "EXPIRED", outcome: "never connected" },
+        });
+        continue;
+      }
+      // Resolve wake authority before claiming FIRED. A permanent authority
+      // mismatch (such as OwnerAuthorityError on a legacy Project mismatch)
+      // still claims and records FAILED below so later watches continue
+      // unaffected.
+      let watchAuthority: ReturnType<typeof resolveWatchWakeAuthority> | null =
+        null;
+      let authorityError: unknown = null;
+      try {
+        watchAuthority = resolveWatchWakeAuthority(watch);
+      } catch (error) {
+        authorityError = error;
+      }
+      // Check live revocation before claiming FIRED. If Core cannot read whether
+      // authority was revoked (P2024 pool timeout, P2037 / PG 53300 connection
+      // limit, PG 57014 statement timeout, or any other DB/driver read failure),
+      // leave the watch WAITING for the next tick instead of failing or stranding
+      // it.
+      let revoked = false;
+      if (watchAuthority) {
+        try {
+          revoked = await isOwnerAuthorityRevoked(watchAuthority, prisma);
+        } catch {
+          result.deferred += 1;
+          continue;
+        }
+      }
+      const claimed = await prisma.sokoBotWatch.updateMany({
+        where: { id: watch.id, status: "WAITING" },
         data: {
-          status: "FAILED",
-          outcome: clip(
-            `${outcome ?? "timed out"} · could not start: ${error instanceof Error ? error.message : "unknown"}`,
-          ),
+          status: "FIRED",
+          firedAt: new Date(),
+          outcome: outcome ?? "timed out",
         },
       });
-      result.failed += 1;
-      const log = createCoreLogger({
-        operation: OPERATION,
-        watch: { id: watch.id },
-        sokoBot: { id: watch.sokoBotId },
-      });
-      log.error(
-        createError({
-          message: "Could not start a Soko Bot follow-up",
-          why: "Starting the turn failed",
-          fix: "The wait is marked FAILED with the reason, so the owner sees it. If many fail, check failure.errorName and failure.status.",
-        }),
-        // Only safe fields: turn work can echo its prompt.
-        { failure: messageSafeErrorFields(error) },
-      );
-      log.emit();
+      if (claimed.count === 0) continue;
+      try {
+        if (authorityError !== null || !watchAuthority) {
+          throw authorityError ?? new Error("Missing watch authority");
+        }
+        const sharedBot = watch.turn.sokoBot?.userId === null;
+        const actingUserId = sokoBotActingUserId({
+          requestedByUserId: watch.turn.requestedByUserId,
+          sokoBot: {
+            userId: watch.turn.sokoBot?.userId ?? watch.turn.requestedByUserId,
+          },
+        });
+        const askedByKind: OwnerAuthorityAskedByKind =
+          watch.turn.chainDepth > 0
+            ? "ASSISTANT"
+            : watch.turn.askedByUserId !== null &&
+                watch.turn.askedByUserId !== watch.turn.requestedByUserId
+              ? "TEAMMATE"
+              : sharedBot
+                ? "TEAMMATE"
+                : "OWNER";
+        const liveProjectId =
+          watch.projectId ?? watch.turn.sokoBot?.projectId ?? null;
+        const capabilities = capabilitiesForWatchFollowUp(
+          watch.kind,
+          watch.turn.capabilityNames,
+          {
+            authority: watchAuthority,
+            live: {
+              sokoBotId: watch.sokoBotId,
+              workspaceId: watch.turn.workspaceId,
+              versionId: watch.turn.versionId,
+              actingUserId,
+              askedByKind,
+              sharedBot,
+              source: watch.turn.source === "CHAT" ? "CHAT" : "SCHEDULE",
+              ...(watchAuthority.scheduleId
+                ? { scheduleId: watchAuthority.scheduleId }
+                : {}),
+              ...(liveProjectId
+                ? {
+                    targetScope: {
+                      kind: "project" as const,
+                      projectId: liveProjectId,
+                    },
+                  }
+                : {}),
+              hasWorkspaceAccess: true,
+              botAlive: true,
+              ...(revoked ? { revoked: true } : {}),
+            },
+          },
+        );
+        const started = await sokoBotControlPlane.startTurn({
+          ...turnProvenance(watch.turn),
+          userId: watch.turn.requestedByUserId,
+          sokoBotId: watch.sokoBotId,
+          workspaceId: watch.turn.workspaceId,
+          clientTurnId: `watch:${watch.id}`,
+          message: followUpMessage({
+            then: watch.then,
+            outcome:
+              outcome ??
+              `still not done after ${Math.round((watch.expiresAt.getTime() - watch.createdAt.getTime()) / 60_000)} minutes.`,
+            timedOut,
+            kind: watch.kind,
+          }),
+          source: watch.turn.source === "CHAT" ? "CHAT" : "SCHEDULE",
+          versionId: watch.turn.versionId ?? undefined,
+          presetRoute: {
+            route: "DELEGATE_TASK",
+            reason: `Follow-up: ${clip(watch.then, 80)}`,
+            capabilities,
+            sandbox: capabilities.some(isSokoBotSandboxCapability),
+          },
+          // Whoever asked the first turn still asks: a teammate's or another
+          // bot's follow-up keeps their audience, never the owner's.
+          ...(watch.turn.askedByUserId || watch.turn.chainDepth > 0
+            ? {
+                chat: {
+                  askedByUserId: watch.turn.askedByUserId,
+                  askedByBot: watch.turn.chainDepth > 0,
+                  chainDepth: watch.turn.chainDepth,
+                },
+              }
+            : {}),
+          background: {
+            parentTurnId: watch.turn.id,
+            title: `Follow-up: ${clip(watch.then, 60)}`,
+            destinationRoomId: watch.turn.destinationRoomId,
+          },
+        });
+        await prisma.sokoBotWatch.update({
+          where: { id: watch.id },
+          data: { firedTurnId: started.turnId },
+        });
+        result.fired += 1;
+        const { reconciliationLeaseToken } = started;
+        if (
+          reconciliationLeaseToken &&
+          (started.status === "STARTING" || started.status === "RUNNING")
+        )
+          waitUntil(
+            runAsBackgroundWork(() =>
+              sokoBotControlPlane
+                .reconcileTurn(
+                  started.turnId,
+                  undefined,
+                  reconciliationLeaseToken,
+                )
+                .catch((error: unknown) => {
+                  if (
+                    reportSokoBotReconciliationLeaseLoss(started.turnId, error)
+                  )
+                    return;
+                  const log = createCoreLogger({
+                    operation: OPERATION,
+                    watch: { id: watch.id },
+                    turn: { id: started.turnId },
+                  });
+                  logCoreWarning(
+                    log,
+                    {
+                      message:
+                        "A Soko Bot follow-up stopped draining before it finished",
+                      why: "Turn reconciliation threw",
+                      fix: "The soko-bot-turns sync resumes the turn. If it stays stuck, read the turn's events.",
+                    },
+                    // The raw error is redacted detail, never the why.
+                    { failure: messageSafeErrorFields(error) },
+                  );
+                  log.emit();
+                }),
+            ),
+          );
+      } catch (error) {
+        if (error instanceof DetachedNetworkRefusal) admission.invalidate();
+        if (
+          error instanceof SokoBotBusyError ||
+          (error instanceof DetachedNetworkRefusal && !error.final) ||
+          // The owner's daily credit limit frees up within 24 hours.
+          (error instanceof SokoBotBillingAccessError &&
+            error.reason === "daily_cap")
+        ) {
+          // Three runs at once, or the owner's limit: try again next tick.
+          await prisma.sokoBotWatch.update({
+            where: { id: watch.id },
+            data: { status: "WAITING", firedAt: null, outcome: null },
+          });
+          result.deferred += 1;
+          continue;
+        }
+        await prisma.sokoBotWatch.update({
+          where: { id: watch.id },
+          data: {
+            status: "FAILED",
+            outcome: clip(
+              `${outcome ?? "timed out"} · could not start: ${error instanceof Error ? error.message : "unknown"}`,
+            ),
+          },
+        });
+        result.failed += 1;
+        const log = createCoreLogger({
+          operation: OPERATION,
+          watch: { id: watch.id },
+          sokoBot: { id: watch.sokoBotId },
+        });
+        log.error(
+          createError({
+            message: "Could not start a Soko Bot follow-up",
+            why: "Starting the turn failed",
+            fix: "The wait is marked FAILED with the reason, so the owner sees it. If many fail, check failure.errorName and failure.status.",
+          }),
+          // Only safe fields: turn work can echo its prompt.
+          { failure: messageSafeErrorFields(error) },
+        );
+        log.emit();
+      }
     }
-  }
+  } while (watches.length === BATCH);
   return result;
 }
