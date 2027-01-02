@@ -122,12 +122,10 @@ export function ProjectWorkspaceShell({
   /**
    * What a project *is*, in three views.
    *
-   * The image studio, the calendar and Social used to be tabs here. None of
-   * them is part of a project's own record: all three are workspace surfaces
-   * that happen to be scoped to one, and they are top-level destinations now.
-   * What is left are the three things that only exist because this project
-   * exists — what it is, how it should look, and what has been learned about
-   * it.
+   * The three things that only exist because this project exists: what it is,
+   * how it should look, and what has been learned about it. The image studio,
+   * the calendar and Social are workspace surfaces that happen to be scoped to
+   * a project, so they are top-level destinations.
    */
   const tabs: ProjectTab[] = [
     {

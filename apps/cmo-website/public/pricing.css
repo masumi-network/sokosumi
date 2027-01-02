@@ -616,43 +616,6 @@
   flex: none;
 }
 
-/* Customer quote */
-.pr-quote {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  padding: 28px 32px;
-  background: var(--tray);
-  border: 1px solid var(--line-color);
-  border-radius: 12px;
-}
-
-.pr-quote__photo {
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1px solid var(--border);
-  flex: none;
-}
-
-.pr-quote__text {
-  font-size: clamp(1rem, 1.45vw, 1.125rem);
-  line-height: 1.5;
-  color: var(--fg);
-  font-weight: 500;
-}
-
-.pr-quote__by {
-  margin-top: 10px;
-  font-size: 13.5px;
-  color: var(--mute);
-}
-
-.pr-quote__by strong {
-  color: var(--fg);
-}
-
 /* FAQ */
 .pr-faq-wrap {
   display: grid;
@@ -845,11 +808,6 @@
   }
   .pr-call-banner__cta {
     width: 100%;
-  }
-  .pr-quote {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 22px;
   }
   .pr-faq-credits {
     grid-template-columns: 1fr;

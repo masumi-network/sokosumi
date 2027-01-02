@@ -709,10 +709,6 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
 .platform-detail__sep {
   opacity: .35;
 }
-.platform-detail__hint {
-  color: var(--soft);
-  font-size: 13px;
-}
 
 /* Sections */
 .section {
@@ -786,7 +782,6 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
 }
 .card-stats { font-size: 12px; color: var(--mute); line-height: 1.5; }
 .card-stats strong { color: var(--fg); }
-.pose-sm { height: 78px; width: auto; flex-shrink: 0; }
 
 .cal-mini {
   display: grid;
@@ -881,7 +876,6 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
 }
 .matrix-card h3 { text-wrap: balance; font-size: 19px; font-weight: 700; margin-bottom: 6px; }
 .matrix-card p { text-wrap: pretty; font-size: 14.5px; color: var(--mute); line-height: 1.5; }
-.pose-md { height: 104px; width: auto; flex-shrink: 0; }
 
 /* 3b. INTERACTIVE AGENT STAGE (Cuso interacting with Claude Code, Hermes, Grok Bot, OpenClaw, Cursor, Codex) */
 .agent-stage {
@@ -1098,7 +1092,6 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
 }
 .closing-form .cmo-input { flex: 1; }
 .closing-band .waitlist-wrap { max-width: 540px; margin: 0; }
-.pose-lg { height: 118px; width: auto; flex-shrink: 0; }
 
 /* FOOTER */
 .footer {

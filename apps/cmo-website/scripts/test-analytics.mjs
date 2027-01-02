@@ -5,15 +5,19 @@ import source from '../public/analytics.js?raw';
 
 function load({ gtag } = {}) {
   const listeners = {};
-  const tier = (name, price) => ({
-    querySelector: (selector) => selector === '.tier__name'
-      ? { textContent: ` ${name} ` }
-      : { firstChild: { textContent: price } },
+  const card = (name, price) => ({
+    querySelector: (selector) => ({
+      '.pr-card__name': { textContent: ` ${name} ` },
+      '[data-plan-price]': { textContent: price },
+    })[selector] ?? null,
   });
   const document = {
     readyState: 'complete',
     addEventListener: (name, handler) => { listeners[name] = handler; },
-    querySelectorAll: (selector) => selector === '.tier' ? [tier('Starter', '$200'), tier('Scale', '$1,000')] : [],
+    querySelector: (selector) => selector === '[data-billing-btn][aria-pressed="true"]'
+      ? { dataset: { billingBtn: 'monthly' } }
+      : null,
+    querySelectorAll: (selector) => selector === '.pr-card' ? [card('Starter', '$200'), card('Scale', '$1,000')] : [],
     getElementById: () => null,
     documentElement: { scrollHeight: 2000 },
   };

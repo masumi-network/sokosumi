@@ -313,11 +313,10 @@ function DrivePageWorkspace({
   /**
    * Which folder is narrowing the catalog, if any.
    *
-   * Folder rename, move and delete used to live on the folder cards in the grid
-   * the catalog replaced, and nowhere else in the product. They are in the page
-   * head's actions menu now and they act on this — so the catalog reports its
-   * facet up rather than the page reading the URL, which the reader changes from
-   * inside the filter sheet without the URL being involved.
+   * Folder rename, move and delete in the page head's actions menu act on this,
+   * so the catalog reports its facet up rather than the page reading the URL,
+   * which the reader changes from inside the filter sheet without the URL being
+   * involved.
    *
    * Seeded from `?folder=` so a deep link arrives with the facet applied.
    */
@@ -450,11 +449,10 @@ function DrivePageWorkspace({
   /**
    * The Workspace tab is the catalog, and nothing else.
    *
-   * It used to be the catalog *and* a folder grid, with the grid first and the
-   * catalog below it: two navigation models on one screen, the search box
-   * roughly mid-page, and the first file row below the fold on a list of ten
-   * files. A folder is a facet inside the catalog now — `?folder=` pre-applies
-   * it — so there is no root and no depth here, only one list.
+   * A folder grid beside it would put two navigation models on one screen and
+   * push the first file row below the fold. A folder is a facet inside the
+   * catalog — `?folder=` pre-applies it — so there is no root and no depth here,
+   * only one list.
    */
   const isRecentsView = !isTasksView && !isWorkspaceView;
   const primaryView: DrivePrimaryView =
@@ -462,11 +460,10 @@ function DrivePageWorkspace({
   /**
    * One stable object for the All files panel.
    *
-   * It used to be an inline literal, so its identity changed on every
-   * render of this page — upload progress, the tasks-view search box, a
-   * dialog opening. The panel memoises its search on the store, so each of
-   * those re-ran the search and cleared the reader's bulk selection
-   * mid-edit.
+   * The panel memoises its search on the store. An inline literal would change
+   * identity on every render of this page — upload progress, the tasks-view
+   * search box, a dialog opening — and each would re-run the search and clear
+   * the reader's bulk selection mid-edit.
    */
   const allFilesOrganizationId =
     driveStore.scope === "org" ? driveStore.organizationId : null;
@@ -881,11 +878,10 @@ function DrivePageWorkspace({
             /**
              * `item.name` is the folder's whole path.
              *
-             * It used to be a single segment relative to the folder being
-             * listed, and the listing is gone — the only folder these actions
-             * ever hold now is the applied facet. The new path keeps the old
-             * one's parent, so renaming `Media/Youtube` to `Shorts` produces
-             * `Media/Shorts` rather than moving it to the root.
+             * The only folder these actions ever hold is the applied facet.
+             * The new path keeps the old one's parent, so renaming
+             * `Media/Youtube` to `Shorts` produces `Media/Shorts` rather than
+             * moving it to the root.
              */
             oldFolderPath: item.name,
             newFolderPath: `${item.name.slice(
