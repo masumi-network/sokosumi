@@ -71,7 +71,7 @@ export {
   seoSeasonalTiming,
 } from "./seo-seasonal-timing.js";
 export {
-  readSeoStatisticsNote,
+  isSeoStatisticsGapNote,
   SEO_STATISTICS_ANALYTICS_LANDING_PAGES_UNAVAILABLE_NOTE,
   SEO_STATISTICS_ANALYTICS_NO_AGGREGATE_NOTE,
   SEO_STATISTICS_ANALYTICS_SAMPLING_NOTE,
@@ -87,7 +87,6 @@ export {
   SEO_STATISTICS_QUERY_ROWS_ANONYMIZED_NOTE,
   SEO_STATISTICS_QUERY_ROWS_UNAVAILABLE_NOTE,
   SEO_STATISTICS_SEARCH_CONSOLE_FINAL_DATA_NOTE,
-  type SeoStatisticsNoteGap,
   seoStatisticsKeywordRowsCutNote,
   seoStatisticsKeywordsLeftOutNote,
   seoStatisticsLostData,
