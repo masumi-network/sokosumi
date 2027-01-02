@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/masumi-network/sokosumi/compare/macos-v1.2.0...macos-v1.2.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **apple:** update Sparkle to 2.11.1 for GHSA-rw5q-p75w-q253 ([#10102](https://github.com/masumi-network/sokosumi/issues/10102)) ([f5f84aa](https://github.com/masumi-network/sokosumi/commit/f5f84aa468915186e4f4bfddcfee64a08c4ca91a))
+
 ## [1.2.0](https://github.com/masumi-network/sokosumi/compare/macos-v1.1.1...macos-v1.2.0) (2026-10-19)
 
 
