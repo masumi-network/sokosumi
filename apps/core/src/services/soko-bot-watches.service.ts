@@ -670,6 +670,7 @@ export async function syncSokoBotWatches(input: {
         { turn: { network: { sort: "asc", nulls: "first" } } },
         { updatedAt: "asc" },
         { createdAt: "asc" },
+        { id: "asc" },
       ],
       take: BATCH,
       select: {
@@ -702,6 +703,7 @@ export async function syncSokoBotWatches(input: {
     });
   let watches: Awaited<ReturnType<typeof nextPage>>;
   do {
+    if (!input.shouldContinue()) return result;
     watches = await nextPage();
     for (const watch of watches) {
       if (!input.shouldContinue()) return result;

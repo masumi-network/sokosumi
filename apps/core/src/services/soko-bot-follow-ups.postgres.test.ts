@@ -1835,8 +1835,9 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         capabilities: [],
         duplicate: false,
       });
-      const tick = (room: number) => {
-        let left = room;
+      // The sync asks once per page and once per check.
+      const tick = (calls: number) => {
+        let left = calls;
         return syncSokoBotWatches({
           shouldContinue: () => left-- > 0,
           sokoBotId: botId,
@@ -1844,8 +1845,8 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       };
 
       // Out of time after 50: the next sync starts with the one not reached.
-      await expect(tick(50)).resolves.toMatchObject({ checked: 50, fired: 0 });
-      await expect(tick(1)).resolves.toMatchObject({ checked: 1, fired: 1 });
+      await expect(tick(51)).resolves.toMatchObject({ checked: 50, fired: 0 });
+      await expect(tick(2)).resolves.toMatchObject({ checked: 1, fired: 1 });
       await expect(
         prisma.sokoBotWatch.findUniqueOrThrow({ where: { id: due.id } }),
       ).resolves.toMatchObject({ status: "FIRED" });

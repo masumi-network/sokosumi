@@ -1109,28 +1109,29 @@ describe.skipIf(!enabled)(
         },
       );
 
-      it("checks 60 Mainnet and 10 older paused Preprod watches in one sync", async () => {
+      it("checks 60 Mainnet watches before 10 older paused Preprod watches", async () => {
         const { syncSokoBotWatches } = await import(
           "./soko-bot-watches.service"
         );
         const fixture = await seed();
         await writeControl("paused", "3");
-        const mainnet = await seedWatch(fixture, "mainnet", 60, new Date());
+        // Preprod is seeded first, so it is also the longest unchecked: only the
+        // Network order puts Mainnet ahead.
         const preprod = await seedWatch(
           fixture,
           "preprod",
           10,
           new Date(Date.now() - 3_600_000),
         );
-        const tick = () =>
+        const mainnet = await seedWatch(fixture, "mainnet", 60, new Date());
+        // The sync asks once per page and once per check: room for 60 checks.
+        let left = 62;
+        await expect(
           syncSokoBotWatches({
-            shouldContinue: () => true,
+            shouldContinue: () => left-- > 0,
             sokoBotId: fixture.bot.id,
-          });
-        await expect(tick()).resolves.toMatchObject({
-          checked: 70,
-          deferred: 10,
-        });
+          }),
+        ).resolves.toMatchObject({ checked: 60, deferred: 0 });
         await expect(
           prisma.sokoBotWatch.count({
             where: { turnId: mainnet, status: "EXPIRED" },
