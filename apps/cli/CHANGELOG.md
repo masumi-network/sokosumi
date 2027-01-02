@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.6.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.5.0...cli-v2.6.0) (2027-01-02)
+
+
+### Features
+
+* **cmo:** alexa review queue by due time, human calls, stuck posts, media upload ([#10142](https://github.com/masumi-network/sokosumi/issues/10142)) ([4a7c08e](https://github.com/masumi-network/sokosumi/commit/4a7c08e3a82715a0b37bd503ea393d5bd190bcd7))
+* **core:** email approval links to the owner ([#10128](https://github.com/masumi-network/sokosumi/issues/10128)) ([bfaf8fc](https://github.com/masumi-network/sokosumi/commit/bfaf8fca1eefd57dd401318cd9452594c4498d9c))
+* **core:** let platform admins post in a chat as the customer's Cuso ([#10110](https://github.com/masumi-network/sokosumi/issues/10110)) ([2f1e32e](https://github.com/masumi-network/sokosumi/commit/2f1e32e9ecc3cc2c55827b58cbaf544d4a4e1e1d))
+* **seo:** check brand and page evidence and enforce task access in Core ([#10085](https://github.com/masumi-network/sokosumi/issues/10085)) ([acf3433](https://github.com/masumi-network/sokosumi/commit/acf343331ac88a4a63e24313f6c06f2ba174bdd9))
+
+
+### Bug Fixes
+
+* **core:** refuse approval requests for Search ad changes ([#10136](https://github.com/masumi-network/sokosumi/issues/10136)) ([b3920de](https://github.com/masumi-network/sokosumi/commit/b3920de2c1b43ff153eb3e123eab20ce1154fb53))
+
 ## [2.5.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.4.1...cli-v2.5.0) (2026-12-25)
 
 
