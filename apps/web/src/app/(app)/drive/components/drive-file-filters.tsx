@@ -75,10 +75,8 @@ export interface DriveFileFiltersProps {
   /**
    * Keep this filter set, under a name.
    *
-   * It used to be a button on a shelf above the list, beside "No saved
-   * collections yet" — an empty shelf offering to save nothing, shown to a
-   * reader who had not searched for anything. Saving belongs where the thing
-   * being saved is assembled.
+   * Saving belongs where the thing being saved is assembled. A button above the
+   * list would offer to save nothing to a reader who has not searched.
    */
   onSaveCollection?: (filters: FileSearchFilterState) => void;
   /** True when a query is applied, so saving is worth offering. */

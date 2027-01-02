@@ -47,33 +47,22 @@
   }
 
   function plans() {
-    const cards = [...document.querySelectorAll(".pr-card")];
-    if (cards.length) {
-      const activeBilling = document.querySelector?.('[data-billing-btn][aria-pressed="true"]');
-      const variant = activeBilling?.dataset?.billingBtn === "monthly" ? "month" : "year";
-      return cards.map((card, index) => {
-        const nameEl = card.querySelector(".pr-card__name");
-        const priceEl = card.querySelector("[data-plan-price]") || card.querySelector(".pr-card__price");
-        const name = (nameEl?.textContent || "").trim();
-        const priceText = (priceEl?.textContent || "").replace(/[^0-9.]/g, "");
-        return {
-          item_id: name.toLowerCase(),
-          item_name: name,
-          item_category: "plan",
-          item_variant: variant,
-          price: Number(priceText),
-          index,
-        };
-      });
-    }
-    return [...document.querySelectorAll(".tier")].map((tier, index) => ({
-      item_id: tier.querySelector(".tier__name").textContent.trim().toLowerCase(),
-      item_name: tier.querySelector(".tier__name").textContent.trim(),
-      item_category: "plan",
-      item_variant: "month",
-      price: Number(tier.querySelector(".tier__price").firstChild.textContent.replace(/[^0-9.]/g, "")),
-      index,
-    }));
+    const activeBilling = document.querySelector?.('[data-billing-btn][aria-pressed="true"]');
+    const variant = activeBilling?.dataset?.billingBtn === "monthly" ? "month" : "year";
+    return [...document.querySelectorAll(".pr-card")].map((card, index) => {
+      const nameEl = card.querySelector(".pr-card__name");
+      const priceEl = card.querySelector("[data-plan-price]") || card.querySelector(".pr-card__price");
+      const name = (nameEl?.textContent || "").trim();
+      const priceText = (priceEl?.textContent || "").replace(/[^0-9.]/g, "");
+      return {
+        item_id: name.toLowerCase(),
+        item_name: name,
+        item_category: "plan",
+        item_variant: variant,
+        price: Number(priceText),
+        index,
+      };
+    });
   }
 
   function onceVisible(element, callback) {

@@ -95,10 +95,9 @@ export function ProjectBriefingField({
       />
 
       <p
-        // Both states read at one weight now. The unmet hint used to be a
-        // /70 fade of this token, which is under the 4.5:1 floor, and there
-        // is no legal step fainter than --muted-foreground to move it to.
-        // The wording is what separates the two states.
+        // Both states read at one weight. A /70 fade of this token is under
+        // the 4.5:1 floor, and there is no legal step fainter than
+        // --muted-foreground. The wording is what separates the two states.
         className="text-muted-foreground text-xs leading-relaxed"
         data-testid="briefing-encouragement"
       >

@@ -24,7 +24,6 @@ interface JobInputsGroupedFormProps {
   maxUnlockedGroupIndex: number;
   goToNext: () => void;
   goToGroup: (index: number) => void;
-  reset: () => void;
   customOnSubmit: (values: JobInputsFormSchemaType) => void | Promise<void>;
   customRenderGroupFooter: (
     props: FormFooterProps,

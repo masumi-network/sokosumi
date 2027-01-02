@@ -152,18 +152,16 @@ export interface DriveAllFilesPanelProps {
   initialQuery?: string;
   /**
    * The folder a `?folder=` deep link asked for, pre-applied as a facet.
-   *
-   * Those links used to open a folder browser that owned the whole page. They
-   * still work, and now they narrow the catalog instead of replacing it.
+   * Such a link narrows the catalog; it does not replace it.
    */
   initialFolder?: string;
   /**
    * The folder facet changed.
    *
    * The page head's folder actions — rename, move, delete — act on whichever
-   * folder is narrowing the list, and they are the only surface left that can:
-   * they used to live on the folder cards this catalog replaced. The page needs
-   * to know which folder that is, and this is the whole of what it needs.
+   * folder is narrowing the list, and they are the only surface that can. The
+   * page needs to know which folder that is, and this is the whole of what it
+   * needs.
    */
   onFolderChange?: (folder: string) => void;
   /**

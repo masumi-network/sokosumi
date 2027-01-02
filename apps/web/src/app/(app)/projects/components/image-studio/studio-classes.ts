@@ -4,10 +4,9 @@
  * `h-7` with `px-2.5 text-xs font-medium` is this app's own pill — the numbers
  * `TogglePill` uses on the task composer — so the gallery filters and the
  * composer's option chips are the same height as a pill anywhere else in the
- * product. They used to be `px-2.5 py-1` with no height at all, which makes a
- * control whose height is whatever its font happens to measure: about 26px
- * beside the app's 28px pills and 32px buttons, close enough to look like a
- * mistake rather than a decision.
+ * product. Padding alone (`py-1`) makes a control whose height is whatever its
+ * font happens to measure: about 26px beside the app's 28px pills and 32px
+ * buttons, close enough to look like a mistake rather than a decision.
  *
  * Colour and border are each caller's own. A filter and an option say
  * different things when they are on, and only the shape is shared.

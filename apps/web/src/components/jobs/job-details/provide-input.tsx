@@ -229,7 +229,6 @@ function ProvideInputForm({
         maxUnlockedGroupIndex={inputs.maxUnlockedGroupIndex}
         goToNext={inputs.goToNext}
         goToGroup={inputs.goToGroup}
-        reset={inputs.reset}
         customOnSubmit={handleSubmit}
         customRenderGroupFooter={renderGroupFooter}
         customIsSubmitting={isSubmitting}
