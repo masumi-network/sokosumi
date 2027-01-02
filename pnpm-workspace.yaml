@@ -16,12 +16,12 @@ fetchRetryMaxtimeout: 120000
 networkConcurrency: 8
 
 overrides:
-  # GHSA-f763-mv98-7rv9. Remove when Prisma pins mysql2 3.25.0 or later.
-  "prisma@7.10.1>mysql2": "3.25.0"
+  # mysql2 GHSA-jxvc-9hcf-fw42 (critical) and later advisories: prisma@7.10.1 pins 3.24.4. Remove once Prisma pins 3.27.0 or later.
+  "prisma@7.10.1>mysql2": "3.27.0"
   # GHSA-j623-49p3-cqv8: @bluwy/giget-core still requires modern-tar ^0.7.5.
   "@bluwy/giget-core>modern-tar@^0.7.5": "0.8.7"
-  # js-yaml GHSA-2xrw-5p2q-h55j (high), patched in 4.3.3; @hey-api/json-schema-ref-parser pins 4.2.0. 5.x is a separate major.
-  "js-yaml@<4.3.3": "4.3.3"
+  # js-yaml GHSA-82pm-4f9v-ffh7 (high), patched in 4.4.1; @hey-api/json-schema-ref-parser pins 4.2.0. 5.x is a separate major.
+  "js-yaml@<4.4.1": "4.4.1"
   # GHSA-h5rf-4xrf-76mc is fixed on the 6.x and 7.x lines by the locked 6.29.2 and 7.30.5.
   # zod GHSA-mrhx-c7xc-m3w5 patched in 4.6.6. @vercel/oidc 3.8.10
   # (@vercel/blob 2.9.0) and 4.0.0 (@vercel/sandbox 4.0.0) pin
