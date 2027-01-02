@@ -95,7 +95,15 @@ const studioToken: AuthFn<Request> = withAuthChallenges(
   [{ scheme: "Bearer" }],
 );
 
-const base = eveChannel({ auth: [studioToken] });
+const base = eveChannel({
+  auth: [studioToken],
+  // eve serves a session only to the person who created it. Studio
+  // conversations belong to the project, and `studioToken` has just asked Core
+  // about this caller and the session in the URL. So admit that session, and
+  // only that one: a path can name two.
+  sessionAccess: (_caller, { request, sessionId }) =>
+    sessionIdFromUrl(request.url) === sessionId,
+});
 
 /**
  * The header a browser client names its creation with.

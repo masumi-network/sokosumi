@@ -51,6 +51,20 @@ vi.mock("../lib/core", () => ({
 
 process.env.IMAGE_STUDIO_AGENT_SECRET = "x".repeat(48);
 
+// eve reads who created a session from its workflow run. No runtime is up here,
+// so this registry (eve's own, see its `execution/hosts`) answers for every
+// session that somebody other than the caller created it.
+const eveGlobals = globalThis as { __eve_globals__?: Map<string, unknown> };
+eveGlobals.__eve_globals__ ??= new Map();
+eveGlobals.__eve_globals__.set("eve.hosts", {
+  remoteBindings: new Map(),
+  routes: new Set(),
+  runs: {
+    get: () => () => ({ attributes: { "$eve.session_readers": "-" } }),
+  },
+  streams: new Map(),
+});
+
 const { mintGrant } = await import("../lib/grant");
 const channel = (await import("./eve")).default;
 
@@ -336,6 +350,22 @@ describe("an existing conversation", () => {
       expect(stream).toHaveBeenCalledTimes(startIndex === 0 ? 0 : 1);
     },
   );
+
+  it("is refused when eve serves another session than Core was asked about", async () => {
+    const response = await route("/eve/v1/session/:sessionId/stream").handler(
+      new Request("http://local/eve/v1/session/wrun_mine/stream", {
+        headers: { authorization: browserBearer() },
+      }),
+      {
+        params: { sessionId: "wrun_other" },
+        attachSession: () => {
+          throw new Error("must not attach");
+        },
+      },
+    );
+
+    expect(response.status).toBe(404);
+  });
 
   it("streams one that is", async () => {
     let attached = 0;

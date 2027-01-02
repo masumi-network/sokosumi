@@ -23,8 +23,6 @@ overrides:
   # js-yaml GHSA-2xrw-5p2q-h55j (high), patched in 4.3.3; @hey-api/json-schema-ref-parser pins 4.2.0. 5.x is a separate major.
   "js-yaml@<4.3.3": "4.3.3"
   # GHSA-h5rf-4xrf-76mc is fixed on the 6.x and 7.x lines by the locked 6.29.2 and 7.30.5.
-  # GHSA-4232-7jh5-4qqf: Eve pins Undici 8.12.4. This override fixes its external dependency; its bundled Undici stays unpatched.
-  "eve>undici": "8.14.1"
   # zod GHSA-mrhx-c7xc-m3w5 patched in 4.6.6. @vercel/oidc 3.8.10
   # (@vercel/blob 2.9.0) and 4.0.0 (@vercel/sandbox 4.0.0) pin
   # @vercel/cli-config 0.3.1, which pins zod 4.1.11. @vercel/oidc 4.0.9 uses
@@ -141,4 +139,6 @@ permissions:
   "@tanstack/react-table":
     skills: false
   ai:
+    skills: false
+  eve:
     skills: false

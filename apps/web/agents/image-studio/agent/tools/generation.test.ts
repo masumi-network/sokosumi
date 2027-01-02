@@ -46,7 +46,7 @@ import brandContext from "./read_brand_context";
 import refine from "./refine_image";
 
 // These tools use only session identity and turn ID from the runtime context.
-// eve 0.85 requires `to` and `channel` on ToolContext. This fixture does not call them.
+// eve requires `to`, `channel` and `emitData` on ToolContext. This fixture does not call them.
 const ctx: Parameters<typeof generate.execute>[1] = {
   getSandbox: vi.fn(),
   getToken: vi.fn(),
@@ -57,6 +57,9 @@ const ctx: Parameters<typeof generate.execute>[1] = {
     throw new Error("Unexpected channel send");
   },
   channel: { kind: "http", metadata: {} },
+  emitData: () => {
+    throw new Error("Unexpected custom data event");
+  },
   abortSignal: new AbortController().signal,
   callId: "call-1",
   toolName: "generate_image",
