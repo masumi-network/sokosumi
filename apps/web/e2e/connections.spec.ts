@@ -72,12 +72,16 @@ test("a user reads Connections and the moved Connected apps section", async ({
   ).toBeVisible();
 
   const search = page.getByRole("searchbox", { name: "Search connections" });
-  const connectGitHub = page.getByRole("button", { name: "Connect GitHub" });
+  // A new user has no personal assistant yet, and GitHub connects to one, so the
+  // GitHub card offers that setup in place of Connect.
+  const setUpForGitHub = page
+    .locator("#connection-github")
+    .getByRole("link", { name: "Set up assistant" });
   await search.fill("no-such-connection-xyz");
   await expect(page.getByText("No connections match.")).toBeVisible();
-  await expect(connectGitHub).toHaveCount(0);
+  await expect(setUpForGitHub).toHaveCount(0);
   await search.fill("github");
-  await expect(connectGitHub).toBeVisible();
+  await expect(setUpForGitHub).toBeVisible();
   await search.fill("");
   await expectNoSidewaysScroll(page);
 
