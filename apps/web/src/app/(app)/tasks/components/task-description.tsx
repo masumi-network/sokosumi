@@ -7,6 +7,8 @@ import { extractTaskAttachmentUrls } from "@/lib/utils/task-attachments";
 interface TaskDescriptionProps {
   title: string;
   description?: string | null;
+  /** A description that only repeats the Task name counts as none. */
+  name?: string;
   // Map keeps mention lookups O(1) while parsing.
   agentNameById?: Map<string, string>;
   expandLabel?: string;
@@ -16,13 +18,15 @@ interface TaskDescriptionProps {
 export function TaskDescription({
   title,
   description,
+  name,
   agentNameById = new Map<string, string>(),
   expandLabel = "Expand",
   collapseLabel = "Show less",
 }: TaskDescriptionProps) {
-  const content = description
-    ? formatMentionsAsMarkdownLinks(description, agentNameById)
-    : null;
+  const content =
+    description && description.trim() !== name?.trim()
+      ? formatMentionsAsMarkdownLinks(description, agentNameById)
+      : null;
   const attachmentUrls = content ? extractTaskAttachmentUrls(content) : [];
 
   return (

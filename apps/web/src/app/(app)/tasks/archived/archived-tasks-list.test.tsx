@@ -100,6 +100,25 @@ describe("ArchivedTasksList", () => {
     expect(pushMock).toHaveBeenCalledWith("/tasks/SOK-7-plan-launch");
   });
 
+  it("says a Ready Task came back as a Draft", async () => {
+    restoreMock.mockResolvedValue("DRAFT");
+    render(
+      <ArchivedTasksList
+        tasks={[{ ...tasks[0], status: "READY" }]}
+        total={1}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "restoreNamed" }));
+
+    await waitFor(() =>
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "restoredAsDraft",
+        expect.anything(),
+      ),
+    );
+  });
+
   it("wraps a long name to two lines so similar rows stay apart on a phone", () => {
     render(<ArchivedTasksList tasks={[...tasks]} total={2} />);
 
