@@ -809,7 +809,6 @@ src/app/(app)/seo/components/seo-github-dialog.tsx#SeoGithubDialog/onSuccess|que
 src/app/(app)/seo/components/seo-github-dialog.tsx#SeoGithubDialog|query|useQuery|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|2
-src/app/(app)/seo/components/seo-improve-model.ts#seoCustomerAuditGaps|map|Map|1
 src/app/(app)/seo/components/seo-index-triage-model.ts#seoIndexAssessments|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups/<callback>|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|1

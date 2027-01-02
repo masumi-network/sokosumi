@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import * as utils from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 
-/** One sample call per note builder; the web reads each built note back. */
+/** One sample call per note builder. */
 const BUILDERS: Record<string, () => string> = {
   seoStatisticsScopeNote: () => utils.seoStatisticsScopeNote(10, 12),
   seoStatisticsQueryRowsCutNote: () => utils.seoStatisticsQueryRowsCutNote(500),
@@ -102,10 +102,6 @@ describe("statistics notes", () => {
         ? BUILDERS[identifier]?.()
         : (exports[identifier] as string | undefined);
       expect(typeof note, `${file}: ${arg}`).toBe("string");
-      expect(
-        utils.readSeoStatisticsNote(note ?? ""),
-        `${file}: ${arg}`,
-      ).not.toBeNull();
     }
   });
 });

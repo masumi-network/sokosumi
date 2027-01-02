@@ -1,8 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import {
-  readSeoStatisticsNote,
-  type SeoStatisticsNoteGap,
-} from "@sokosumi/utils";
+import { isSeoStatisticsGapNote } from "@sokosumi/utils";
 import { seoIndexAssessments } from "./seo-index-triage-model";
 import { latestSeoMeasurements } from "./seo-statistics-model";
 
@@ -13,29 +10,19 @@ export type SeoAuditGapFix =
   | "sync"
   | "run_check";
 
-export type SeoAuditGap = {
+type SeoCustomerAuditGap = {
   /** A message key under "App.Seo.improve.gaps". */
   message:
     | "noSearchConsole"
     | "noSearchTraffic"
     | "noAnalytics"
     | "noEvents"
-    | "statisticsUnavailable"
-    | SeoStatisticsNoteGap
-    | "note"
-    | "queriesTruncated"
+    | "statisticsIncomplete"
+    | "checksIncomplete"
     | "noCheck"
-    | "notChecked"
-    | "failed"
-    | "modulesNotRequested"
-    | "modulesFailed"
     | "paidOff"
     | "historyLimited";
-  /** A stored note Core wrote in English, for a note the note catalog does not know. */
-  note?: string;
   count?: number;
-  /** Module or keyword names, for the reader's list format. */
-  names?: string[];
   fix: SeoAuditGapFix | null;
 };
 
@@ -111,20 +98,19 @@ export function seoHelpContext(
 
 /**
  * What the data of these pages leaves out, from what the workspace already holds: the Google sources with no
- * sync, the notes of the last sync, the search rows Google cut, the tests of the newest check without a result,
- * the optional checks it did not run, paid data that is off and history that is cut. A fix shows only where the
- * reader may take it.
+ * sync, a last sync with missing data or cut search rows, a newest check with tests or optional checks that
+ * gave no result, paid data that is off and history that is cut. Each gap shows once and never carries a
+ * stored provider error or module name. A fix shows only where the reader may take it.
  */
-export function seoAuditGaps(
+export function seoCustomerAuditGaps(
   data: ProjectSeoWorkspace,
   narrowed = false,
-): SeoAuditGap[] {
+): SeoCustomerAuditGap[] {
   const { canSyncMetrics, canRequestAnalysis, canUsePaidSearchData } =
     data.availableActions;
-  const sync = canSyncMetrics ? "sync" : null;
   const check = canRequestAnalysis ? "run_check" : null;
   const connected = connectedSources(data);
-  const gaps: SeoAuditGap[] = [];
+  const gaps: SeoCustomerAuditGap[] = [];
   // A narrowed view says nothing about a source it does not show.
   if (!connected.search_console && !narrowed) {
     const inspected = seoIndexAssessments(data).some(
@@ -141,29 +127,16 @@ export function seoAuditGaps(
       fix: canSyncMetrics ? "connect_ga4" : null,
     });
   // Core says "unavailable" whenever there are no statistics; only a sync that read nothing is this gap.
-  const latest = latestSeoMeasurements(data.metrics);
-  if (latest.some((metric) => metric.coverage === "unavailable"))
-    gaps.push({ message: "statisticsUnavailable", fix: sync });
-  const notes = new Set(latest.flatMap((metric) => metric.notes));
-  // A routine note comes with every sync, and a flag note repeats a field read below (the cut query rows).
-  for (const note of notes) {
-    const reading = readSeoStatisticsNote(note);
-    if (!reading) gaps.push({ message: "note", note, fix: sync });
-    else if (reading.kind === "gap") {
-      const { gap: message, count, names } = reading;
-      gaps.push({
-        message,
-        ...(count === undefined ? {} : { count }),
-        ...(names ? { names } : {}),
-        fix: sync,
-      });
-    }
-  }
-  if (data.searchQueries?.truncated)
+  const syncGap = latestSeoMeasurements(data.metrics).some(
+    (metric) =>
+      metric.coverage === "unavailable" ||
+      metric.notes.some(isSeoStatisticsGapNote),
+  );
+  // A new sync can fill a sync's gap, but Google cuts the query rows again.
+  if (syncGap || data.searchQueries?.truncated)
     gaps.push({
-      message: "queriesTruncated",
-      count: data.searchQueries.rowLimit,
-      fix: null,
+      message: "statisticsIncomplete",
+      fix: syncGap && canSyncMetrics ? "sync" : null,
     });
   // Observations come newest first; a statistics sync has no tests.
   const newest = latestSeoCheck(data);
@@ -176,21 +149,13 @@ export function seoAuditGaps(
       gaps.push({ message: "noCheck", fix: check });
   } else {
     const { skipped, failed, modules } = newest.coverage;
-    if (skipped > 0)
-      gaps.push({ message: "notChecked", count: skipped, fix: check });
-    if (failed > 0) gaps.push({ message: "failed", count: failed, fix: check });
-    if (modules?.notRequestedNames?.length)
-      gaps.push({
-        message: "modulesNotRequested",
-        names: modules.notRequestedNames,
-        fix: check,
-      });
-    if (modules?.failedNames?.length)
-      gaps.push({
-        message: "modulesFailed",
-        names: modules.failedNames,
-        fix: check,
-      });
+    if (
+      skipped > 0 ||
+      failed > 0 ||
+      modules?.notRequestedNames?.length ||
+      modules?.failedNames?.length
+    )
+      gaps.push({ message: "checksIncomplete", fix: check });
   }
   if (canUsePaidSearchData === false)
     gaps.push({ message: "paidOff", fix: null });
@@ -201,59 +166,4 @@ export function seoAuditGaps(
       fix: null,
     });
   return gaps;
-}
-
-type CustomerAuditGap = {
-  message:
-    | "noSearchConsole"
-    | "noSearchTraffic"
-    | "noAnalytics"
-    | "noEvents"
-    | "statisticsIncomplete"
-    | "checksIncomplete"
-    | "noCheck"
-    | "paidOff"
-    | "historyLimited";
-  count?: number;
-  fix: SeoAuditGapFix | null;
-};
-
-/** Deduplicate technical collection details and never display stored provider errors or module names. */
-export function seoCustomerAuditGaps(
-  data: ProjectSeoWorkspace,
-  narrowed = false,
-): CustomerAuditGap[] {
-  const summarized = new Map<CustomerAuditGap["message"], CustomerAuditGap>();
-  for (const gap of seoAuditGaps(data, narrowed)) {
-    switch (gap.message) {
-      case "noSearchConsole":
-      case "noSearchTraffic":
-      case "noAnalytics":
-      case "noEvents":
-      case "noCheck":
-      case "paidOff":
-      case "historyLimited":
-        summarized.set(gap.message, {
-          message: gap.message,
-          fix: gap.fix,
-          ...(gap.count === undefined ? {} : { count: gap.count }),
-        });
-        break;
-      case "notChecked":
-      case "failed":
-      case "modulesNotRequested":
-      case "modulesFailed":
-        summarized.set("checksIncomplete", {
-          message: "checksIncomplete",
-          fix: gap.fix,
-        });
-        break;
-      default:
-        summarized.set("statisticsIncomplete", {
-          message: "statisticsIncomplete",
-          fix: gap.fix ?? summarized.get("statisticsIncomplete")?.fix ?? null,
-        });
-    }
-  }
-  return [...summarized.values()];
 }
