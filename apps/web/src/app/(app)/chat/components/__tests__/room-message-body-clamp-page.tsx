@@ -28,7 +28,7 @@ const CLAMP_IMAGE_URL = "https://image-fixture.invalid/chart.png";
 
 /**
  * The first five run well past 16 lines; tables and code blocks scroll
- * sideways. `photo` and `captioned` must fit.
+ * sideways. `reply`, `photo` and `captioned` must fit.
  */
 const CLAMP_BODIES = {
   paragraphs: numbered(40, (index) => `Paragraph ${index}\n`),
@@ -38,6 +38,8 @@ const CLAMP_BODIES = {
   image: `${numbered(40, (index) => `Finding ${index}\n`)}\n[chart.png](${CLAMP_IMAGE_URL})`,
   /** A Soko Bot stand-up, which renders as a brief card. */
   brief: `Stand-up ready.\n\n### Results\n\n| # | Result |\n| - | - |\n${numbered(40, (index) => `| ${index} | Row ${index} |`)}`,
+  /** A Soko Bot answer: 9 lines on a desktop, about 25 on a phone. */
+  reply: `${"A short opening line about the week ahead. ".repeat(4)}\n\n${numbered(3, (index) => `- **Step ${index}:** ${"Do this one small thing first. ".repeat(5)}`)}\n\nWhich one should I start with?`,
   photo: `[chart.png](${CLAMP_IMAGE_URL})`,
   captioned: `Here is last week's chart.\n\n[chart.png](${CLAMP_IMAGE_URL})`,
 } as const;

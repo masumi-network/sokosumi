@@ -218,13 +218,16 @@ export default function SocialButtons({
             // contrast; handleClick already ignores clicks while waiting.
             disabled={isWaiting && !isPending}
             className={cn(
-              "text-foreground! m-0! flex h-auto! min-h-10! w-full! rounded-md! border! px-4! py-1! text-sm! shadow-none! transition-colors! duration-300! disabled:pointer-events-none! disabled:opacity-50! [&>div]:justify-center! [&>div]:gap-2! [&>div_div]:w-auto!",
+              "text-foreground! m-0! flex h-auto! min-h-10! w-full! rounded-md! border! px-4! py-1! text-sm! shadow-none! transition-colors! duration-300! disabled:pointer-events-none! disabled:opacity-50! [&>div]:justify-center! [&>div]:gap-2! [&>div_div]:w-auto! [&>div>div:nth-child(2)]:hidden!",
               isPending && "cursor-progress!",
               isLastUsed
                 ? "border-border! bg-muted! hover:bg-quinary!"
                 : "bg-senary! hover:bg-quinary! border-transparent!",
             )}
             align="center"
+            // Its own 26px logo and spacer sit far from the label. The logos
+            // carry padding, so 20px draws them as big as Passkey's 16px key.
+            iconSize="20px"
             {...(socialButton.icon ? { icon: socialButton.icon } : {})}
             iconColor={
               socialButton.key === "twitter" ? "currentColor" : undefined

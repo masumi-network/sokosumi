@@ -208,6 +208,9 @@ export function AvatarStudio({
   // Setup pins Create to the foot, right under More details, so its fold opens
   // below the screen. Once the fold has its height, bring it up.
   const moreDetailsRef = useRef<HTMLButtonElement>(null);
+  // Setup hides this step with CSS; showing it again replays the open fold's
+  // animation, and only the run that the opening press started may scroll.
+  const openingRef = useRef<"pressed" | "running" | null>(null);
   const showMoreDetails = (behavior: ScrollBehavior) =>
     moreDetailsRef.current?.scrollIntoView({ block: "start", behavior });
   const code = formatAvatarCode(look);
@@ -387,6 +390,7 @@ export function AvatarStudio({
             <Collapsible
               onOpenChange={(open) => {
                 onMoreDetailsChange?.(open);
+                openingRef.current = open ? "pressed" : null;
                 // Without motion there is no animation to wait for.
                 if (open && matchesMediaQuery(REDUCED_MOTION_MEDIA_QUERY))
                   requestAnimationFrame(() => showMoreDetails("auto"));
@@ -408,10 +412,15 @@ export function AvatarStudio({
               {/* Room in the fold's own clip box for the 4 px selected and focus rings. */}
               <DisclosureContent
                 className="-mx-2 px-2"
+                onAnimationStart={(event) => {
+                  if (event.target === event.currentTarget)
+                    openingRef.current =
+                      openingRef.current === "pressed" ? "running" : null;
+                }}
                 onAnimationEnd={(event) => {
                   if (
                     event.target === event.currentTarget &&
-                    event.currentTarget.dataset.state === "open"
+                    openingRef.current === "running"
                   )
                     showMoreDetails("smooth");
                 }}

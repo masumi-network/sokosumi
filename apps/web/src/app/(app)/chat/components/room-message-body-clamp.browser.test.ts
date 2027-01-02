@@ -1,7 +1,7 @@
 import "@/test/chat-browser-mocks";
 import { render } from "@testing-library/react";
 import { createElement } from "react";
-import { beforeAll, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { ClampPage } from "./__tests__/room-message-body-clamp-page";
 
@@ -17,6 +17,17 @@ beforeAll(async () => {
   await commands.serveClampPicture();
 });
 
+// The caps are rem. WebKit's default root is under 16px, where shorter lines
+// let a body fit that a phone would fold.
+beforeEach(() => {
+  const { style } = document.documentElement;
+  const previous = style.fontSize;
+  style.fontSize = "16px";
+  return () => {
+    style.fontSize = previous;
+  };
+});
+
 it.each([
   ["paragraphs", "room-message-body"],
   ["table", "room-message-body"],
@@ -30,8 +41,9 @@ it.each([
     const body = page.getByTestId(bodyTestId);
     const more = page.getByRole("button", { name: "Show more" });
     await expect.element(more).toBeVisible();
-    // 16 lines at leading-6, including tables and code in sideways scrollers.
-    const cap = 16 * 24;
+    // 32 lines at leading-6 on a phone and 16 above it, including tables and
+    // code in sideways scrollers.
+    const cap = (window.innerWidth < 768 ? 32 : 16) * 24;
     expect(body.element().getBoundingClientRect().height).toBeLessThanOrEqual(
       cap + 1,
     );
@@ -48,6 +60,24 @@ it.each([
     );
   },
 );
+
+it("shows an ordinary answer whole on a phone and on a desktop", async () => {
+  const { innerWidth, innerHeight } = window;
+  render(createElement(ClampPage, { kind: "reply" }));
+  const body = page.getByTestId("room-message-body");
+  const more = page.getByRole("button", { name: "Show more" });
+  try {
+    for (const width of [375, 1440]) {
+      await page.viewport(width, 812);
+      await expect.element(body).toBeVisible();
+      await expect.element(more).not.toBeInTheDocument();
+      const { scrollHeight, clientHeight } = body.element();
+      expect(scrollHeight).toBeLessThanOrEqual(clientHeight + 1);
+    }
+  } finally {
+    await page.viewport(innerWidth, innerHeight);
+  }
+});
 
 it.each(["photo", "captioned"] as const)(
   "shows a %s body in full, with no Show more",
