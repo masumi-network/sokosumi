@@ -241,6 +241,12 @@ jobs:
         # files in the drift suite), which exceeded vitest's 30 s hook timeout.
         # Keep template copies in memory on this runner. Test Packages uses
         # its own disk-backed container for the larger migration fixtures.
+        # max_pred_locks_per_transaction: PostgreSQL keeps a Serializable
+        # transaction's predicate locks while any overlapping one is open, in
+        # any worker's database, so parallel files fill one lock table (53200,
+        # by file order). At the default 64 it is too small; 1024 holds the
+        # whole suite. max_pred_locks_per_relation=31 keeps the default's
+        # promotion to a relation lock, which would otherwise rise with it.
         # The pull gets a loop of its own: Docker Hub sometimes refuses it.
         # "Wait for PostgreSQL" ends the job when the database never comes up.
         run: >-
@@ -248,7 +254,8 @@ jobs:
           exec docker run --name postgres --publish 5432:5432
           --tmpfs /var/lib/postgresql/data:rw,size=3g
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
-          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off' > /tmp/postgres.log 2>&1 &
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off
+          -c max_pred_locks_per_transaction=1024 -c max_pred_locks_per_relation=31' > /tmp/postgres.log 2>&1 &
 
       - name: Start Redis
         if: matrix.shard == 1
