@@ -77,3 +77,50 @@ test("new rows start with a column's default value", async ({
   await expectNoSidewaysScroll(page);
   expect(errors).toEqual([]);
 });
+
+test("new rows count up from a column's first number", async ({
+  signedInPage: page,
+}) => {
+  const errors = collectPageErrors(page);
+
+  await page.goto("/tables");
+  await rejectNonEssentialCookies(page);
+
+  await page.getByRole("button", { name: "New table" }).click();
+  const create = page.getByRole("dialog", { name: "New table" });
+  await create.getByLabel("Title").fill("Invoices");
+  await create.locator('input[type="file"]').setInputFiles({
+    name: "invoices.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(FIRST),
+  });
+  await expect(create.getByText("invoices.csv")).toBeVisible();
+  await create.getByRole("button", { name: "Create table" }).click();
+  await expect(page).toHaveURL(/\/tables\/[^/?]+$/);
+
+  await page.getByRole("button", { name: "Add column" }).click();
+  const column = page.getByRole("dialog", { name: "Add column" });
+  await column.getByLabel("Column name").fill("Invoice");
+  await column.getByLabel("Count up for each new row").click();
+  await column.getByLabel("First number").fill("INV-0001");
+  await expect(column.getByText(/Then INV-0002, INV-0003/)).toBeVisible();
+  await column.getByRole("button", { name: "Save" }).click();
+  await expect(column).toBeHidden();
+
+  const grid = page.getByRole("grid");
+  for (const number of ["INV-0001", "INV-0002"]) {
+    await page.getByRole("button", { name: "New row" }).click();
+    await expect(grid.getByText(number, { exact: true })).toBeVisible();
+  }
+
+  // A copy gets its own number, not the one of the row it copies.
+  await grid
+    .getByRole("gridcell", { name: "INV-0002", exact: true })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Duplicate row" }).click();
+  await expect(grid.getByText("INV-0003", { exact: true })).toBeVisible();
+  await expect(grid.getByText("INV-0002", { exact: true })).toHaveCount(1);
+
+  await expectNoSidewaysScroll(page);
+  expect(errors).toEqual([]);
+});

@@ -26801,6 +26801,19 @@ export const TableColumnSchema = {
                 },
                 {
                     type: 'null'
+                },
+                {
+                    type: 'object',
+                    properties: {
+                        countFrom: {
+                            type: 'string',
+                            maxLength: 200,
+                            pattern: '^(?:.*\\D)?\\d{1,9}$'
+                        }
+                    },
+                    required: [
+                        'countFrom'
+                    ]
                 }
             ]
         },

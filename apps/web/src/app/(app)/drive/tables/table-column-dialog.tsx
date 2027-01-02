@@ -1,9 +1,11 @@
 "use client";
 import type { DataTable, TableColumn } from "@sokosumi/core-client";
+import { tableCount, tableCountText } from "@sokosumi/utils";
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -39,8 +41,9 @@ export function TableColumnDialog({
   const [type, setType] = useState<TableColumn["type"]>(column?.type ?? "text");
   const [options, setOptions] = useState(column?.options?.join("; ") ?? "");
   const [defaultText, setDefaultText] = useState(() =>
-    tableValueText(column?.defaultValue ?? null),
+    defaultValueText(column?.defaultValue ?? null),
   );
+  const [counts, setCounts] = useState(() => isCounting(column?.defaultValue));
   // An untouched default is left out of the save, so Core keeps the latest one.
   const defaultTouched = useRef(false);
   const [defaultInvalid, setDefaultInvalid] = useState(false);
@@ -72,7 +75,14 @@ export function TableColumnDialog({
   async function handleSave() {
     const optionList = splitOptions(options);
     let defaultValue: TableColumn["defaultValue"] = null;
-    if (type !== "last_updated")
+    if (counts) {
+      defaultValue = { countFrom: defaultText.trim() };
+      if (!tableCount({ type, defaultValue })) {
+        setDefaultInvalid(true);
+        document.getElementById("column-default")?.focus();
+        return;
+      }
+    } else if (type !== "last_updated")
       try {
         defaultValue = parseTableInput(
           { type, options: optionList },
@@ -144,7 +154,7 @@ export function TableColumnDialog({
                 <li key={item.id}>
                   {item.name} · {t(`types.${item.type}`)}
                   {item.defaultValue != null &&
-                    ` · ${t("defaultValue")}: ${tableValueText(item.defaultValue)}`}
+                    ` · ${t("defaultValue")}: ${defaultValueText(item.defaultValue)}`}
                 </li>
               ))}
             </ul>
@@ -198,6 +208,7 @@ export function TableColumnDialog({
               onChange={(event) => {
                 setType(event.target.value as TableColumn["type"]);
                 changeDefault("");
+                setCounts(false);
               }}
             >
               {TABLE_TYPES.map((type) => (
@@ -228,7 +239,12 @@ export function TableColumnDialog({
               options={splitOptions(options)}
               value={defaultText}
               invalid={defaultInvalid}
+              counts={counts}
               onChange={changeDefault}
+              onCountsChange={(next) => {
+                setCounts(next);
+                changeDefault(defaultText);
+              }}
             />
           )}
           {error && (
@@ -258,21 +274,37 @@ function splitOptions(text: string) {
     .filter(Boolean);
 }
 
+function isCounting(
+  value: TableColumn["defaultValue"] | undefined,
+): value is { countFrom: string } {
+  return !!value && typeof value === "object" && "countFrom" in value;
+}
+function defaultValueText(value: TableColumn["defaultValue"]) {
+  return isCounting(value) ? value.countFrom : tableValueText(value);
+}
+
 /** The value a new row starts with, typed as a cell of this column. */
 function ColumnDefaultField({
   type,
   options,
   value,
   invalid,
+  counts,
   onChange,
+  onCountsChange,
 }: {
   type: TableColumn["type"];
   options: string[];
   value: string;
   invalid: boolean;
+  counts: boolean;
   onChange: (value: string) => void;
+  onCountsChange: (counts: boolean) => void;
 }) {
   const t = useTranslations("App.Tables");
+  const count = counts
+    ? tableCount({ type, defaultValue: { countFrom: value.trim() } })
+    : null;
   const offered =
     type === "checkbox"
       ? [
@@ -297,7 +329,9 @@ function ColumnDefaultField({
   };
   return (
     <div className="grid gap-2">
-      <Label htmlFor="column-default">{t("defaultValue")}</Label>
+      <Label htmlFor="column-default">
+        {t(counts ? "countFirst" : "defaultValue")}
+      </Label>
       {choices ? (
         <select
           {...shared}
@@ -328,12 +362,42 @@ function ColumnDefaultField({
           className="text-destructive flex items-start gap-2 text-sm font-medium"
         >
           <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <span>{t("defaultValueInvalid")}</span>
+          <span>
+            {t(
+              !counts
+                ? "defaultValueInvalid"
+                : type === "number"
+                  ? "countInvalidNumber"
+                  : "countInvalid",
+            )}
+          </span>
         </p>
       )}
       <p id="column-default-hint" className="text-muted-foreground text-sm">
-        {t("defaultValueHint")}
+        {!counts
+          ? t("defaultValueHint")
+          : count
+            ? t("countHint", {
+                next: [1, 2]
+                  .map((step) =>
+                    type === "number"
+                      ? String(count.start + step)
+                      : tableCountText(count, count.start + step),
+                  )
+                  .join(", "),
+              })
+            : t("countHintEmpty")}
       </p>
+      {(type === "text" || type === "number") && (
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="column-counts"
+            checked={counts}
+            onCheckedChange={(checked) => onCountsChange(checked === true)}
+          />
+          <Label htmlFor="column-counts">{t("countUp")}</Label>
+        </div>
+      )}
     </div>
   );
 }

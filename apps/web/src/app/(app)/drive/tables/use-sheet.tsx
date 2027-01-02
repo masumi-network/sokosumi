@@ -81,7 +81,7 @@ export function useSheet({
 }: {
   rows: TableRow[];
   columns: TableColumn[];
-  /** Every column that stores a value, also those a view hides: a copy keeps them. */
+  /** The columns a copied row keeps: all that store a value, also those a view hides, but none that counts up. */
   storedColumnIds: string[];
   readOnly: boolean;
   /** Rows have their own order (no sort or filter), so they can be moved. */

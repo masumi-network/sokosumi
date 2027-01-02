@@ -289,6 +289,7 @@ export {
   createDataTableWithDefaultsSchema,
   TABLE_COLUMN_WIDTH,
   tableBatchSchema,
+  tableColumnDefaultSchema,
   tableColumnInputSchema,
   tableColumnWithDefaultInputSchema,
   tableEvidenceSchema,
@@ -642,6 +643,8 @@ export {
 export { productBrief } from "./studio-product-brief.js";
 export { encodeTableCsv, parseTableCsv, readCsvRows } from "./table-csv.js";
 export {
+  tableCount,
+  tableCountText,
   validateTableValues,
   withColumnDefaults,
 } from "./table-value-validation.js";

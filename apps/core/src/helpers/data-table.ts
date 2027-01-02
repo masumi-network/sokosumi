@@ -6,8 +6,10 @@ import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   createDataTableSchema,
   createDataTableWithDefaultsSchema,
+  withColumnDefaults as fillColumnDefaults,
   tableBatchSchema,
   tableColumnWithDefaultInputSchema,
+  tableCount,
   tableEvidenceSchema,
   tableInsertRowSchema,
   tableMutationSchema,
@@ -16,7 +18,6 @@ import {
   tableValuesSchema,
   tableViewDefinitionSchema,
   validateTableValues as validateValues,
-  withColumnDefaults,
 } from "@sokosumi/utils";
 import { z } from "zod";
 import {
@@ -41,15 +42,22 @@ import {
 } from "@/schemas/data-table.schema";
 import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 
-function validateTableValues(...args: Parameters<typeof validateValues>): void {
-  try {
-    validateValues(...args);
-  } catch (error) {
-    throw unprocessableEntity(
-      error instanceof Error ? error.message : "Invalid table values",
-    );
-  }
+/** Answers a shared table rule's error as 422. */
+function asUnprocessable<Args extends unknown[], Result>(
+  rule: (...args: Args) => Result,
+) {
+  return (...args: Args): Result => {
+    try {
+      return rule(...args);
+    } catch (error) {
+      throw unprocessableEntity(
+        error instanceof Error ? error.message : "Invalid table values",
+      );
+    }
+  };
 }
+const validateTableValues = asUnprocessable(validateValues);
+const withColumnDefaults = asUnprocessable(fillColumnDefaults);
 
 export interface TableActor {
   workspaceId: string;
@@ -372,7 +380,8 @@ function assertDefaultFits(
   column: z.output<typeof tableColumnWithDefaultInputSchema> & { id: string },
   defaultValue: unknown,
 ) {
-  if (defaultValue == null) return;
+  if (defaultValue == null || tableCount({ type: column.type, defaultValue }))
+    return;
   const parsed = tableValuesSchema.safeParse({ [column.id]: defaultValue });
   try {
     if (!parsed.success) throw new Error();
@@ -394,6 +403,47 @@ function rowData({
     values: jsonInput(values),
     evidence: jsonInput(evidence),
   };
+}
+/**
+ * The highest number each counting column holds, archived rows included, so a
+ * deleted row's number is not given out again. Two writers never read the same
+ * one: every batch also updates its table, inside a serializable transaction.
+ */
+async function highestCounts(
+  tx: Prisma.TransactionClient,
+  tableId: string,
+  columns: readonly { id: string; type: string; defaultValue?: unknown }[],
+): Promise<Map<string, number>> {
+  const counting = columns.flatMap((column) => {
+    const count = tableCount(column);
+    if (!count) return [];
+    // A checked UUID, so safe as a quoted name; a name cannot be a parameter.
+    return [{ id: column.id, name: PrismaRaw.raw(`"${column.id}"`), ...count }];
+  });
+  if (!counting.length) return new Map();
+  // One scan that unpacks each row once: reading column by column took 3 s for
+  // 90 counting columns on a full table.
+  const [{ max }] = await tx.$queryRaw<[{ max: (number | null)[] }]>(
+    PrismaRaw.sql`
+      SELECT ARRAY[${PrismaRaw.join(
+        counting.map(({ name, prefix }) => {
+          const digits = PrismaRaw.sql`substr(cells.${name}, length(${prefix}::text) + 1)`;
+          return PrismaRaw.sql`MAX(CASE WHEN starts_with(cells.${name}, ${prefix}::text) AND ${digits} ~ '^[0-9]{1,15}$' THEN ${digits}::bigint END)::double precision`;
+        }),
+      )}] AS max
+      FROM ${sharedTable("table_row")} AS r,
+        jsonb_to_record(r."values") AS cells(${PrismaRaw.join(
+          counting.map(({ name }) => PrismaRaw.sql`${name} text`),
+        )})
+      WHERE r."tableId" = ${tableId}::uuid
+    `,
+  );
+  return new Map(
+    counting.flatMap(({ id }, index) => {
+      const number = max[index];
+      return number == null ? [] : [[id, number]];
+    }),
+  );
 }
 function assertEditable(table: { archivedAt: Date | null }) {
   if (table.archivedAt) throw conflict("Restore this table before editing");
@@ -500,9 +550,13 @@ export async function createDataTable(
       }));
       for (const column of parsedColumns)
         assertDefaultFits(column, column.defaultValue);
-      const rows = body.rows.map((row) => ({
+      const values = withColumnDefaults(
+        parsedColumns,
+        body.rows.map((row) => row.values),
+      );
+      const rows = body.rows.map((row, index) => ({
         ...row,
-        values: withColumnDefaults(parsedColumns, row.values),
+        values: values[index]!,
       }));
       for (const row of rows)
         validateTableValues(parsedColumns, row.values, row.evidence);
@@ -947,11 +1001,13 @@ export async function batchTableRows(
         );
       const rows = [];
       const audit: Prisma.TableChangeCreateManyInput[] = [];
-      for (const insert of body.insert) {
-        const row = {
-          ...insert,
-          values: withColumnDefaults(columns, insert.values),
-        };
+      const inserted = withColumnDefaults(
+        columns,
+        body.insert.map((row) => row.values),
+        body.insert.length ? await highestCounts(tx, id, columns) : undefined,
+      );
+      for (const [index, insert] of body.insert.entries()) {
+        const row = { ...insert, values: inserted[index]! };
         validateTableValues(columns, row.values, row.evidence);
         const created = await tx.tableRow.create({
           data: { ...rowData(row), tableId: id },

@@ -271,4 +271,173 @@ describe.runIf(enabled)("table column defaults on PostgreSQL", () => {
     });
     expect(created.columns[0]).toMatchObject({ defaultValue: null });
   });
+
+  it("counts up without repeating a number, across archived rows and two writers", async () => {
+    const column = {
+      id: randomUUID(),
+      name: "Invoice",
+      type: "text" as const,
+      description: "",
+      options: [],
+      defaultValue: { countFrom: "INV-0001" },
+    };
+    const table = await createDataTable(actor, {
+      key: randomUUID(),
+      title: "Invoices",
+      description: "",
+      columns: [column],
+      rows: [{ values: {}, evidence: {} }],
+    });
+    expect(table.columns[0]).toMatchObject({
+      defaultValue: { countFrom: "INV-0001" },
+    });
+    const add = async (...values: Record<string, string | null>[]) =>
+      (
+        await batchTableRows(actor, table.id, {
+          key: randomUUID(),
+          insert: values.map((value) => ({ values: value, evidence: {} })),
+          patch: [],
+        })
+      ).rows;
+    const [second] = await add({});
+    expect(second.values[column.id]).toBe("INV-0002");
+    await batchTableRows(actor, table.id, {
+      key: randomUUID(),
+      insert: [],
+      patch: [
+        {
+          id: second.id,
+          version: second.version,
+          values: {},
+          evidence: {},
+          archived: true,
+        },
+      ],
+    });
+    await add({ [column.id]: "Draft 900" }, { [column.id]: null });
+    const both = await Promise.all([add({}), add({})]);
+    expect(both.map(([row]) => row.values[column.id]).sort()).toEqual([
+      "INV-0003",
+      "INV-0004",
+    ]);
+  });
+
+  it("keeps several counting columns apart, each after its own highest", async () => {
+    const [invoice, order, unused] = [randomUUID(), randomUUID(), randomUUID()];
+    const column = { description: "", options: [] };
+    const table = await createDataTable(actor, {
+      key: randomUUID(),
+      title: "Several counts",
+      description: "",
+      columns: [
+        {
+          ...column,
+          id: invoice,
+          name: "Invoice",
+          type: "text",
+          defaultValue: { countFrom: "INV-01" },
+        },
+        {
+          ...column,
+          id: order,
+          name: "Order",
+          type: "number",
+          defaultValue: { countFrom: "5" },
+        },
+        {
+          ...column,
+          id: unused,
+          name: "Quote's",
+          type: "text",
+          defaultValue: { countFrom: "Q'%-7" },
+        },
+      ],
+      rows: [
+        {
+          values: { [invoice]: "INV-41", [order]: 90, [unused]: null },
+          evidence: {},
+        },
+        {
+          values: { [invoice]: "OLD-99", [order]: 1.5, [unused]: null },
+          evidence: {},
+        },
+      ],
+    });
+    const { rows } = await batchTableRows(actor, table.id, {
+      key: randomUUID(),
+      insert: [{ values: {}, evidence: {} }],
+      patch: [],
+    });
+    expect(rows[0].values).toEqual({
+      [invoice]: "INV-42",
+      [order]: 91,
+      [unused]: "Q'%-7",
+    });
+  });
+
+  it("answers 422 when a count has no 15-digit number left", async () => {
+    const id = randomUUID();
+    const table = await createDataTable(actor, {
+      key: randomUUID(),
+      title: "Full count",
+      description: "",
+      columns: [
+        {
+          id,
+          name: "Invoice",
+          type: "text",
+          description: "",
+          options: [],
+          defaultValue: { countFrom: "INV-1" },
+        },
+      ],
+      rows: [{ values: { [id]: "INV-999999999999999" }, evidence: {} }],
+    });
+    await expect(
+      batchTableRows(actor, table.id, {
+        key: randomUUID(),
+        insert: [{ values: {}, evidence: {} }],
+        patch: [],
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(await prisma.tableRow.count({ where: { tableId: table.id } })).toBe(
+      1,
+    );
+  });
+
+  it("counts whole numbers in a number column and refuses a count that does not fit", async () => {
+    const column = {
+      id: randomUUID(),
+      name: "Order",
+      type: "number" as const,
+      description: "",
+      options: [],
+    };
+    const create = (countFrom: string) =>
+      createDataTable(actor, {
+        key: randomUUID(),
+        title: "Orders",
+        description: "",
+        columns: [{ ...column, id: randomUUID(), defaultValue: { countFrom } }],
+        rows: [],
+      });
+    await expect(create("A-1")).rejects.toThrow("does not fit this column");
+    const table = await create("100");
+    const id = table.columns[0].id;
+    const { rows } = await batchTableRows(actor, table.id, {
+      key: randomUUID(),
+      insert: [{}, { [id]: 250.5 }, { [id]: 180 }, {}].map((values) => ({
+        values,
+        evidence: {},
+      })),
+      patch: [],
+    });
+    expect(rows.map((row) => row.values[id])).toEqual([181, 250.5, 180, 182]);
+    const next = await batchTableRows(actor, table.id, {
+      key: randomUUID(),
+      insert: [{ values: {}, evidence: {} }],
+      patch: [],
+    });
+    expect(next.rows[0].values[id]).toBe(183);
+  });
 });

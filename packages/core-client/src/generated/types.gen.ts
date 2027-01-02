@@ -7378,7 +7378,9 @@ export type TableColumn = {
     options?: Array<string>;
     width: number | null;
     wrap: boolean | null;
-    defaultValue: string | number | boolean | Array<string> | null;
+    defaultValue: string | number | boolean | Array<string> | null | {
+        countFrom: string;
+    };
     tableId: string;
     position: number;
     version: number;
@@ -62419,7 +62421,9 @@ export type PostDriveTablesData = {
             options?: Array<string>;
             width?: number | null;
             wrap?: boolean | null;
-            defaultValue?: string | number | boolean | Array<string> | null;
+            defaultValue?: string | number | boolean | Array<string> | null | {
+                countFrom: string;
+            };
         }>;
         rows?: Array<{
             id?: string;
@@ -62721,7 +62725,9 @@ export type PatchDriveTablesByIdData = {
             options?: Array<string>;
             width?: number | null;
             wrap?: boolean | null;
-            defaultValue?: string | number | boolean | Array<string> | null;
+            defaultValue?: string | number | boolean | Array<string> | null | {
+                countFrom: string;
+            };
         }>;
         /**
          * Puts the table on an open Project of this workspace; null takes it off. A person only: Coworkers and Soko Bots get 403. A CMO Project, as either end, gets 409 cmo_project_read_only.
