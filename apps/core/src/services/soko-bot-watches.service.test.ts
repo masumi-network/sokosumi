@@ -649,6 +649,7 @@ describe("syncSokoBotWatches", () => {
       });
       expect(db.sokoBotWatch.findMany.mock.calls[0][0].where).toEqual({
         status: "WAITING",
+        id: { notIn: expect.any(Array) },
         sokoBotId: "bot-1",
       });
       const start = startTurnMock.mock.calls[0][0];
@@ -746,6 +747,7 @@ describe("syncSokoBotWatches", () => {
       });
       expect(db.sokoBotWatch.findMany.mock.calls[0][0].where).toEqual({
         status: "WAITING",
+        id: { notIn: expect.any(Array) },
         sokoBotId: "bot-1",
       });
     });
@@ -1152,7 +1154,7 @@ describe("syncSokoBotWatches", () => {
         }) => {
           const row = store.get(args.where.id);
           if (!row || row.status !== args.where.status) return { count: 0 };
-          row.status = args.data.status;
+          row.status = args.data.status ?? row.status;
           row.firedAt = args.data.firedAt ?? row.firedAt;
           row.outcome = args.data.outcome ?? row.outcome;
           return { count: 1 };
@@ -1196,7 +1198,12 @@ describe("syncSokoBotWatches", () => {
       expect(startTurnMock).not.toHaveBeenCalled();
       expect(store.get("watch-pool-1")?.status).toBe("WAITING");
       expect(store.get("watch-pool-2")?.status).toBe("WAITING");
-      expect(db.sokoBotWatch.updateMany).not.toHaveBeenCalled();
+      // Only the checked stamp was written, never a status.
+      expect(db.sokoBotWatch.updateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: expect.anything() }),
+        }),
+      );
       expect(db.sokoBotWatch.update).not.toHaveBeenCalled();
 
       // Tick 2: pool recovers; both WAITING watches are checked and fired.
@@ -1326,7 +1333,7 @@ describe("syncSokoBotWatches", () => {
           }) => {
             const row = store.get(args.where.id);
             if (!row || row.status !== args.where.status) return { count: 0 };
-            row.status = args.data.status;
+            row.status = args.data.status ?? row.status;
             row.firedAt = args.data.firedAt ?? row.firedAt;
             row.outcome = args.data.outcome ?? row.outcome;
             return { count: 1 };
@@ -1394,7 +1401,12 @@ describe("syncSokoBotWatches", () => {
         expect(startTurnMock).not.toHaveBeenCalled();
         expect(store.get("watch-adapter-1")?.status).toBe("WAITING");
         expect(store.get("watch-adapter-2")?.status).toBe("WAITING");
-        expect(db.sokoBotWatch.updateMany).not.toHaveBeenCalled();
+        // Only the checked stamp was written, never a status.
+        expect(db.sokoBotWatch.updateMany).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ status: expect.anything() }),
+          }),
+        );
         expect(db.sokoBotWatch.update).not.toHaveBeenCalled();
 
         // Recovery tick: the database responds and both waiting watches fire.
