@@ -46,6 +46,7 @@
     "soko-bot:trace": "tsx --env-file=.env scripts/soko-bot-trace.mts",
     "cmo:lab": "tsx --env-file=.env scripts/cmo-lab.mts",
     "cmo:workbench": "tsx --env-file=.env scripts/cmo-workbench.mts",
+    "cmo:bakeoff": "vitest run --config scripts/cmo-model-bakeoff.vitest.config.mts",
     "cmo:reel-lab": "vitest run --config scripts/cmo-reel-lab.vitest.config.mts",
     "cmo:commercial-lab": "vitest run --config scripts/cmo-commercial-lab.vitest.config.mts",
     "cmo:launch-film-lab": "vitest run --config scripts/cmo-launch-film-lab.vitest.config.mts",
