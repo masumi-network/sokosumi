@@ -73,6 +73,8 @@ overrides:
   "@hey-api/shared>cross-spawn": "7.1.2"
   # GHSA-rfgr-cjwv-66j6: Remove once Hey API pins semver >=7.8.6.
   "@hey-api/shared>semver": "7.8.6"
+  # domutils GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf and four medium, patched in 4.1.0: html-to-text 10 stays on htmlparser2 ^10, which declares domutils ^3.
+  "htmlparser2@10>domutils": "4.1.2"
   # `pdfjs-dist` declares `@napi-rs/canvas` as an optional dependency, for
   # rendering PDF pages to images. Files extraction reads the **text layer
   # only** and never rasterizes, so nothing here calls it.
